@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useSalePaymentCharges } from "@/lib/queries/payment-charges";
+import { usePaymentChargesAvailability, useSalePaymentCharges } from "@/lib/queries/payment-charges";
 import { Button } from "@/components/ui/button";
 import { formatToMoney } from "@/lib/formatting";
 import { getErrorMessage } from "@/lib/errors";
@@ -29,13 +29,14 @@ export default function SalePaymentCharges({
 	payments?: { id: string; valor: number; dataEfetivacao?: Date | string | null; provedorStatus?: string | null; tipo?: string }[];
 }) {
 	const query = useSalePaymentCharges(saleId);
+	const availability = usePaymentChargesAvailability();
 	const router = useRouter();
 	const [action, setAction] = useState<{
 		action: "GERAR" | "CANCELAR" | "RECEBER" | "ALTERAR_VENCIMENTO" | "REEMITIR";
 		chargeId?: string;
 		transactionId?: string;
 	} | null>(null);
-	const pending = payments.filter(
+	const pending = (availability.enabled ? payments : []).filter(
 		(payment) =>
 			!payment.dataEfetivacao &&
 			payment.tipo !== "SAIDA" &&

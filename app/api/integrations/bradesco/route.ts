@@ -1,3 +1,4 @@
+import { assertPaymentChargesEnabled, isPaymentChargesEnabled } from "@/lib/payment-charges/release";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
@@ -183,10 +184,15 @@ async function requireIntegrationSession(manage: boolean) {
 	return session;
 }
 async function getRoute() {
-	return NextResponse.json(await getBradescoIntegrations({ session: await requireIntegrationSession(false) }));
+	const session = await requireIntegrationSession(false);
+	// Release gate: nothing to choose from while the feature is off for this organization.
+	if (!isPaymentChargesEnabled(session.membership!.organizacao.id))
+		return NextResponse.json({ data: [], message: "Integrações consultadas com sucesso." } satisfies TGetBradescoIntegrationsOutput);
+	return NextResponse.json(await getBradescoIntegrations({ session }));
 }
 async function postRoute(request: NextRequest) {
 	const session = await requireIntegrationSession(true);
+	assertPaymentChargesEnabled(session.membership!.organizacao.id);
 	return NextResponse.json(await createBradescoIntegration({ input: CreateBradescoIntegrationInputSchema.parse(await request.json()), session }));
 }
 async function deleteRoute(request: NextRequest) {
@@ -195,6 +201,7 @@ async function deleteRoute(request: NextRequest) {
 }
 async function patchRoute(request: NextRequest) {
 	const session = await requireIntegrationSession(true);
+	assertPaymentChargesEnabled(session.membership!.organizacao.id);
 	return NextResponse.json(await updateBradescoCredentials({ input: UpdateBradescoCredentialsInputSchema.parse(await request.json()), session }));
 }
 export const GET = appApiHandler({ GET: getRoute });

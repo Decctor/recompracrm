@@ -1,4 +1,5 @@
 "use client";
+import { usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useBradescoIntegrations } from "@/lib/queries/bradesco";
@@ -12,6 +13,7 @@ export default function BradescoConnections({ canManage }: { canManage: boolean 
 	const [open, setOpen] = useState(false);
 	const [renew, setRenew] = useState<{ id: string; clientId: string } | null>(null);
 	const query = useBradescoIntegrations();
+	const availability = usePaymentChargesAvailability();
 	const disconnect = useMutation({
 		mutationFn: deleteBradescoIntegration,
 		onSuccess: () => {
@@ -19,6 +21,7 @@ export default function BradescoConnections({ canManage }: { canManage: boolean 
 		},
 		onError: (error) => toast.error(getErrorMessage(error)),
 	});
+	if (!availability.enabled) return null;
 	return (
 		<section className="flex flex-col gap-3 rounded-xl border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">

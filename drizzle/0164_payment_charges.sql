@@ -1,11 +1,11 @@
--- Fundação de cobranças remotas. NÃO usar runner que envolve o arquivo em uma transação
--- (scripts/apply-sql-migration.ts embrulha tudo num BEGIN e NÃO serve aqui).
--- Executar com autocommit, um statement por vez: valores novos de enum precisam estar commitados
--- antes do uso e o CREATE INDEX CONCURRENTLY do fim não roda dentro de transação.
--- Fora dos crons da madrugada (23:00–03:00 BRT). As FKs das tabelas novas pegam um lock curto em
--- ampmais_sales/ampmais_financial_transactions; o lock_timeout faz o statement falhar em vez de
--- enfileirar escritas atrás de uma transação longa (incidente da 0146). Se falhar, rodar de novo.
-SET lock_timeout = '5s';
+-- Fundação de cobranças remotas, parte 1 de 3 (0164 → 0165 → 0166, nesta ordem).
+-- Aplicar com scripts/apply-sql-migration.ts: tudo aqui roda numa transação só (PostgreSQL ≥ 12
+-- aceita ALTER TYPE ... ADD VALUE em transação; os valores novos não são usados neste arquivo).
+-- Fora dos crons da madrugada (23:00–03:00 BRT). As FKs das tabelas novas e o ADD COLUMN pegam locks
+-- curtos em ampmais_sales/ampmais_financial_transactions, mantidos até o COMMIT (milissegundos: as
+-- tabelas novas estão vazias). O lock_timeout faz o arquivo falhar em vez de enfileirar escritas
+-- atrás de uma transação longa (incidente da 0146). Se falhar, rodar de novo: é idempotente.
+SET LOCAL lock_timeout = '5s';
 
 ALTER TYPE "integration_type" ADD VALUE IF NOT EXISTS 'PAGARME';
 ALTER TYPE "integration_type" ADD VALUE IF NOT EXISTS 'BRADESCO_COBRANCA';
@@ -118,15 +118,3 @@ DO $$ BEGIN
             CHECK ("tentativa_pagamento_id" IS NULL OR "cobranca_id" IS NULL) NOT VALID;
     END IF;
 END $$;
-
--- VALIDATE varre a tabela com SHARE UPDATE EXCLUSIVE: leituras e escritas seguem. A coluna é toda
--- nula, então a varredura só confirma. Idempotente: validar de novo é no-op.
-ALTER TABLE "ampmais_financial_transactions" VALIDATE CONSTRAINT "fk_financial_transactions_cobranca";
-ALTER TABLE "ampmais_financial_transactions" VALIDATE CONSTRAINT "chk_financial_transactions_executor_exclusivo";
-
--- Fora de transação. Se falhar no meio, deixa um índice INVALID: DROP INDEX CONCURRENTLY
--- "idx_financial_transactions_cobranca" e rodar de novo. Conferir pg_index.indisvalid = true.
--- Sem lock_timeout aqui: o CONCURRENTLY espera as transações antigas terminarem SEM bloquear
--- escritas, e o timeout de 5s o derrubaria à toa.
-RESET lock_timeout;
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "idx_financial_transactions_cobranca" ON "ampmais_financial_transactions" ("cobranca_id") WHERE "cobranca_id" IS NOT NULL;

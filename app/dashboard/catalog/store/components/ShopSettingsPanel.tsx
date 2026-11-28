@@ -1,6 +1,6 @@
 "use client";
 
-import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
+import { usePagarmeIntegrations, usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -360,6 +360,7 @@ function PaymentSection({
 }) {
 	const selected = config.pagamento.metodosAceitos;
 	const { data: integrations, isLoading } = usePagarmeIntegrations();
+	const availability = usePaymentChargesAvailability();
 	const online = config.pagamento.online ?? {
 		ativo: false,
 		integracaoId: null,
@@ -380,64 +381,66 @@ function PaymentSection({
 
 	return (
 		<SectionIntro title="Pagamento" description="Escolha as formas de pagamento que o cliente pode selecionar no checkout da loja digital.">
-			<div className="flex flex-col gap-4 rounded-2xl border p-4">
-				<div className="flex items-center justify-between gap-3">
-					<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me</Label>
-					<Switch
-						id="shop-online-enabled"
-						checked={online.ativo}
-						disabled={isLoading || (!online.ativo && !integrations?.length)}
-						onCheckedChange={(ativo) => updateOnline({ ativo, integracaoId: online.integracaoId ?? integrations?.[0]?.id ?? null })}
-					/>
-				</div>
-				{!integrations?.length ? (
-					<p className="text-sm text-muted-foreground">Conecte uma integração Pagar.me ativa em Integrações para habilitar o pagamento online.</p>
-				) : null}
-				{online.ativo ? (
-					<>
-						<Label htmlFor="shop-online-integration">Integração</Label>
-						<Select value={online.integracaoId ?? ""} onValueChange={(integracaoId) => updateOnline({ integracaoId })}>
-							<SelectTrigger id="shop-online-integration">
-								<SelectValue placeholder="Selecione uma integração" />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectGroup>
-									{integrations?.map((item) => (
-										<SelectItem key={item.id} value={item.id}>
-											{item.apelido ?? "Pagar.me"}
-										</SelectItem>
-									))}
-								</SelectGroup>
-							</SelectContent>
-						</Select>
-						{(["PIX", "CARTAO_CREDITO"] as const).map((method) => (
-							<div key={method} className="flex items-center justify-between gap-3">
-								<Label htmlFor={`shop-online-${method}`}>{method === "PIX" ? "Pix" : "Cartão de crédito"}</Label>
-								<Switch
-									id={`shop-online-${method}`}
-									checked={online.metodos.includes(method)}
-									onCheckedChange={(enabled) => {
-										const metodos = enabled ? [...online.metodos, method] : online.metodos.filter((item) => item !== method);
-										if (metodos.length) updateOnline({ metodos });
-									}}
-								/>
-							</div>
-						))}
-						<Label htmlFor="shop-online-expiry">Prazo para pagar (minutos)</Label>
-						<Input
-							id="shop-online-expiry"
-							type="number"
-							min={1}
-							max={1440}
-							value={online.validadeMinutos}
-							onChange={(e) => updateOnline({ validadeMinutos: Number(e.target.value) })}
+			{availability.enabled || online.ativo ? (
+				<div className="flex flex-col gap-4 rounded-2xl border p-4">
+					<div className="flex items-center justify-between gap-3">
+						<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me</Label>
+						<Switch
+							id="shop-online-enabled"
+							checked={online.ativo}
+							disabled={isLoading || (!online.ativo && !integrations?.length)}
+							onCheckedChange={(ativo) => updateOnline({ ativo, integracaoId: online.integracaoId ?? integrations?.[0]?.id ?? null })}
 						/>
-						<p className="text-sm text-muted-foreground">
-							O pedido só entra no atendimento após o pagamento. Ao vencer, o pedido é cancelado e os benefícios são devolvidos.
-						</p>
-					</>
-				) : null}
-			</div>
+					</div>
+					{!integrations?.length ? (
+						<p className="text-sm text-muted-foreground">Conecte uma integração Pagar.me ativa em Integrações para habilitar o pagamento online.</p>
+					) : null}
+					{online.ativo ? (
+						<>
+							<Label htmlFor="shop-online-integration">Integração</Label>
+							<Select value={online.integracaoId ?? ""} onValueChange={(integracaoId) => updateOnline({ integracaoId })}>
+								<SelectTrigger id="shop-online-integration">
+									<SelectValue placeholder="Selecione uma integração" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectGroup>
+										{integrations?.map((item) => (
+											<SelectItem key={item.id} value={item.id}>
+												{item.apelido ?? "Pagar.me"}
+											</SelectItem>
+										))}
+									</SelectGroup>
+								</SelectContent>
+							</Select>
+							{(["PIX", "CARTAO_CREDITO"] as const).map((method) => (
+								<div key={method} className="flex items-center justify-between gap-3">
+									<Label htmlFor={`shop-online-${method}`}>{method === "PIX" ? "Pix" : "Cartão de crédito"}</Label>
+									<Switch
+										id={`shop-online-${method}`}
+										checked={online.metodos.includes(method)}
+										onCheckedChange={(enabled) => {
+											const metodos = enabled ? [...online.metodos, method] : online.metodos.filter((item) => item !== method);
+											if (metodos.length) updateOnline({ metodos });
+										}}
+									/>
+								</div>
+							))}
+							<Label htmlFor="shop-online-expiry">Prazo para pagar (minutos)</Label>
+							<Input
+								id="shop-online-expiry"
+								type="number"
+								min={1}
+								max={1440}
+								value={online.validadeMinutos}
+								onChange={(e) => updateOnline({ validadeMinutos: Number(e.target.value) })}
+							/>
+							<p className="text-sm text-muted-foreground">
+								O pedido só entra no atendimento após o pagamento. Ao vencer, o pedido é cancelado e os benefícios são devolvidos.
+							</p>
+						</>
+					) : null}
+				</div>
+			) : null}
 			<p className="text-sm font-bold">Pagamento na entrega/retirada</p>
 			<div className="divide-y rounded-2xl border">
 				{SHOP_PAYMENT_METHOD_OPTIONS.map((method) => {

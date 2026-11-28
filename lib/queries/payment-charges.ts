@@ -2,6 +2,18 @@ import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
 import type { TGetSalePaymentChargesOutput } from "@/app/api/pos/sales/payment-charges/route";
+import type { TGetPaymentChargesAvailabilityOutput } from "@/app/api/payment-charges/availability/route";
+
+/** Release gate (lib/payment-charges/release.ts). `false` while loading, so nothing flashes in. */
+export function usePaymentChargesAvailability() {
+	const queryKey = ["payment-charges-availability"];
+	const query = useQuery({
+		queryKey,
+		queryFn: async () => (await axios.get<TGetPaymentChargesAvailabilityOutput>("/api/payment-charges/availability")).data.data,
+		staleTime: 5 * 60_000,
+	});
+	return { ...query, enabled: query.data?.enabled ?? false, queryKey };
+}
 
 export function usePagarmeIntegrations(enabled = true) {
 	const queryKey = ["pagarme-integrations"];

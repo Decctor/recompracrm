@@ -3,6 +3,7 @@ import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createPaymentCharge } from "@/lib/payment-charges/create";
 import { cancelPaymentCharge, CANCELLATION_REQUEST_EVENT } from "@/lib/payment-charges/cancel";
+import { assertPaymentChargesEnabled } from "@/lib/payment-charges/release";
 import { consumePaidPaymentCharge } from "@/lib/payment-charges/consume";
 import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { isOpenPaymentChargeStatus } from "@/lib/payment-charges/state-machine";
@@ -92,6 +93,7 @@ async function runPaymentChargeAction({ input, session }: { input: TPaymentCharg
 	if (input.action === "RECEBER" && !canEditFinances(session.membership!.permissoes))
 		throw new createHttpError.Forbidden("Você não possui permissão para editar lançamentos financeiros.");
 	if (input.action === "GERAR") {
+		assertPaymentChargesEnabled(organizationId);
 		if (!input.transactionId || !input.integrationId || !input.methods || !input.idempotencyKey)
 			throw new createHttpError.BadRequest("Informe transação, integração, métodos e chave de idempotência.");
 		const result = await db.transaction((tx) =>

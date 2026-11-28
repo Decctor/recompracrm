@@ -1,4 +1,5 @@
 "use client";
+import { usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
@@ -11,6 +12,7 @@ import { toast } from "sonner";
 export default function PagarmeConnections({ canManage }: { canManage: boolean }) {
 	const [open, setOpen] = useState(false);
 	const query = usePagarmeIntegrations();
+	const availability = usePaymentChargesAvailability();
 	const client = useQueryClient();
 	const refresh = () => void client.invalidateQueries({ queryKey: query.queryKey });
 	const disconnect = useMutation({
@@ -21,6 +23,7 @@ export default function PagarmeConnections({ canManage }: { canManage: boolean }
 		},
 		onError: (error) => toast.error(getErrorMessage(error)),
 	});
+	if (!availability.enabled) return null;
 	return (
 		<section className="flex flex-col gap-3 rounded-xl border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">

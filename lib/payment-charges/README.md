@@ -73,18 +73,27 @@ Conta de repasse: `FIRST_PARTY_ACCOUNT_KEYS.PAGARME(integracaoId)` e
 `ensureFirstPartyFinancialAccount(tx, { organizationId, key, alias })`. O apelido monta
 “Pagar.me — <apelido>”. `taxasCobranca` resolve e provisiona contas do seed para organizações antigas.
 
-## Deploy (não executado nesta implementação)
+## Liberação: desligado por padrão
+
+`lib/payment-charges/release.ts` é a trava enquanto a homologação dos provedores está pendente.
+Sem `PAYMENT_CHARGES_ORGANIZATIONS`, nenhuma organização conecta Pagar.me ou Bradesco, gera
+cobrança, nem liga o checkout online da loja; as telas escondem os recursos
+(`usePaymentChargesAvailability`, `GET /api/payment-charges/availability`). Ids separados por vírgula
+liberam só essas organizações (homologação em produção); `*` libera todas. Cobranças já criadas
+continuam sincronizadas pelo cron. Ao liberar para todos, remover a trava.
+
+## Deploy
 
 1. Provisionar `INTEGRATION_SECRETS_KEY` em cada ambiente: exatamente 32 bytes aleatórios em base64.
    Gerar e armazenar no gerenciador de segredos. Preservar a chave enquanto houver dados cifrados;
    rotação exige decifrar e recifrar os registros. Nenhuma credencial existente foi migrada.
-2. Revisar e aplicar `drizzle/0164_payment_charges.sql` por conexão administrativa com **autocommit**.
-   Não usar `scripts/apply-sql-migration.ts`, que envolve o arquivo inteiro em uma transação.
-   Os `ALTER TYPE ... ADD VALUE` precisam estar commitados antes de referências aos novos valores.
-   Arquivo reexecutável com `IF NOT EXISTS`; não exige backfill de vendas. Em
-   `ampmais_financial_transactions` nada varre a tabela sob lock exclusivo: FK e CHECK entram
-   `NOT VALID` e são validadas em seguida (`SHARE UPDATE EXCLUSIVE`), o índice único é
-   `CONCURRENTLY` e o arquivo roda com `lock_timeout = 5s` (exceto o índice). Fora da madrugada.
+2. Migração: **aplicada em produção em 2026-11-28 (17h BRT)** com `scripts/apply-sql-migration.ts`,
+   em três arquivos e nesta ordem: `0164_payment_charges.sql` (uma transação, `SET LOCAL
+   lock_timeout = 5s`, FK e CHECK `NOT VALID`), `0165_payment_charges_validate.sql` (`VALIDATE` em
+   transação própria, `SHARE UPDATE EXCLUSIVE`) e `0166_payment_charges_transaction_index.sql`
+   (`CREATE UNIQUE INDEX CONCURRENTLY`; o marcador `-- apply-sql-migration: no-transaction` faz o
+   script rodar em autocommit). Conferido: colunas e tipos iguais ao Drizzle, constraints
+   `convalidated`, índice `indisvalid`. Os arquivos são idempotentes para outros ambientes.
 3. Publicar o código após as tabelas/coluna existirem. Validar terminal e operações financeiras
    existentes antes de habilitar qualquer criação de cobrança na fase 1.
 
