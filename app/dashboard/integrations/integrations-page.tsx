@@ -4,6 +4,7 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { DATA_SOURCE_INTEGRATION_PROVIDERS } from "@/lib/integrations/data-source-providers";
 import { useDataSourceIntegrationConnect } from "@/lib/integrations/use-data-source-integration-connect";
 import { IntegrationProviderCard, type TIntegrationProviderCardModel } from "./_components/IntegrationProviderCard";
+import PagarmeConnections from "@/components/PaymentCharges/PagarmeConnections";
 
 const PROVIDERS: TIntegrationProviderCardModel[] = DATA_SOURCE_INTEGRATION_PROVIDERS.map((provider) => ({
 	id: provider.id,
@@ -36,9 +37,7 @@ export default function IntegrationsPage({ sessionUser: _sessionUser, membership
 
 			<div className="flex w-full flex-wrap items-stretch gap-x-6 gap-y-4">
 				{PROVIDERS.map((provider) => {
-					const isConnected = membership.organizacao.integracoes.some(
-						(integration) => integration.ativo && integration.tipo === provider.id,
-					);
+					const isConnected = membership.organizacao.integracoes.some((integration) => integration.ativo && integration.tipo === provider.id);
 
 					return (
 						<IntegrationProviderCard
@@ -52,6 +51,7 @@ export default function IntegrationsPage({ sessionUser: _sessionUser, membership
 				})}
 			</div>
 
+			<PagarmeConnections canManage={canManage} />
 			{connectDialogs}
 		</div>
 	);

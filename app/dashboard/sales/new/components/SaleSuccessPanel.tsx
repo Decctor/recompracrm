@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import TerminalChargeStatus from "./TerminalChargeStatus";
+import PaymentChargeShare from "@/components/PaymentCharges/PaymentChargeShare";
 
 const DELIVERY_LABELS: Record<TSaleSuccess["entregaModalidade"], string> = {
 	PRESENCIAL: "Presencial",
@@ -113,6 +114,7 @@ export default function SaleSuccessPanel({ success, onStartNewSale }: SaleSucces
 						</div>
 					</div>
 
+					{success.cobrancasRemotas?.map((charge) => (charge.url ? <PaymentChargeShare key={charge.id} chargeId={charge.id} url={charge.url} /> : null))}
 					{success.tentativaPagamento ? (
 						<div className="border-t border-border pt-3">
 							<TerminalChargeStatus saleId={success.saleId} dispositivoNome={success.tentativaPagamento.dispositivoNome} />

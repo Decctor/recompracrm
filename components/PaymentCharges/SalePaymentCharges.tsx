@@ -1,0 +1,124 @@
+"use client";
+import { useState } from "react";
+import { useSalePaymentCharges } from "@/lib/queries/payment-charges";
+import { Button } from "@/components/ui/button";
+import { formatToMoney } from "@/lib/formatting";
+import { getErrorMessage } from "@/lib/errors";
+import PaymentChargeShare from "./PaymentChargeShare";
+import ControlPaymentCharge from "@/components/Modals/Sales/ControlPaymentCharge";
+import { useRouter } from "next/navigation";
+import { appRoutes } from "@/lib/navigation/routes";
+
+const labels = {
+	ABERTA: "Link disponível",
+	PAGA: "Pago, confirmando recebimento",
+	CONSUMIDA: "Pagamento confirmado",
+	INCERTA: "Pagamento exige conciliação",
+	CANCELADA: "Cobrança cancelada",
+	EXPIRADA: "Link expirado",
+	ESTORNADA: "Pagamento devolvido",
+};
+export default function SalePaymentCharges({
+	saleId,
+	canManage = false,
+	payments = [],
+}: {
+	saleId: string;
+	canManage?: boolean;
+	payments?: { id: string; valor: number; dataEfetivacao?: Date | string | null; provedorStatus?: string | null; tipo?: string }[];
+}) {
+	const query = useSalePaymentCharges(saleId);
+	const router = useRouter();
+	const [links, setLinks] = useState<Record<string, string>>({});
+	const [action, setAction] = useState<{ action: "GERAR" | "CANCELAR" | "RECEBER"; chargeId?: string; transactionId?: string } | null>(null);
+	const availableLinks = { ...links };
+	if (typeof window !== "undefined")
+		for (const charge of query.data ?? []) {
+			const url = sessionStorage.getItem(`payment-charge-url:${charge.id}`);
+			if (url) availableLinks[charge.id] = url;
+		}
+	const pending = payments.filter(
+		(payment) =>
+			!payment.dataEfetivacao &&
+			payment.tipo !== "SAIDA" &&
+			!["CANCELADO", "ESTORNADO"].includes(payment.provedorStatus ?? "") &&
+			!query.data?.some((charge) => charge.transacaoFinanceiraId === payment.id && ["ABERTA", "PAGA", "INCERTA"].includes(charge.status)),
+	);
+	if (!query.data?.length && !pending.length && !query.isError) return null;
+	return (
+		<section className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+			<h2 className="font-semibold">Cobrança</h2>
+			{query.isError ? (
+				<p role="alert" className="text-sm text-destructive">
+					{getErrorMessage(query.error)}
+				</p>
+			) : null}
+			{query.data?.map((charge) => (
+				<article className="flex min-w-0 flex-col gap-3 border-t pt-3" key={charge.id}>
+					<div className="flex flex-wrap justify-between gap-2 text-sm">
+						<p>{labels[charge.status]}</p>
+						<strong>{formatToMoney(charge.valor)}</strong>
+					</div>
+					{charge.excedente ? (
+						<p className="text-sm text-destructive">
+							Recebido a mais: consulte o pedido no portal Pagar.me para devolver o excedente. Não receba esta venda novamente.
+						</p>
+					) : null}
+					{availableLinks[charge.id] && charge.status === "ABERTA" ? (
+						<PaymentChargeShare url={availableLinks[charge.id]} chargeId={charge.id} />
+					) : charge.status === "ABERTA" ? (
+						<p className="text-xs text-muted-foreground">
+							O link foi exibido na criação. Para reenviar, use o navegador em que a cobrança foi gerada ou a mensagem já compartilhada.
+						</p>
+					) : null}
+					<details className="text-xs">
+						<summary className="cursor-pointer">Histórico de registros ({charge.registros.length})</summary>
+						{charge.registros.map((order) => (
+							<p className="mt-2 break-all text-muted-foreground" key={order.id}>
+								{order.provedorPedidoId ?? "Aguardando registro"} · {order.status}
+								{order.erroMensagem ? ` · ${order.erroMensagem}` : ""}
+							</p>
+						))}
+					</details>
+					{canManage && charge.status === "ABERTA" ? (
+						<div className="flex flex-wrap gap-2">
+							<Button size="sm" variant="outline" onClick={() => setAction({ action: "CANCELAR", chargeId: charge.id })}>
+								Cancelar cobrança e editar
+							</Button>
+							<Button size="sm" variant="outline" onClick={() => setAction({ action: "RECEBER", chargeId: charge.id })}>
+								Receber de outra forma
+							</Button>
+						</div>
+					) : null}
+					{canManage && ["CANCELADA", "EXPIRADA"].includes(charge.status) && charge.transacaoFinanceiraId ? (
+						<Button size="sm" variant="outline" onClick={() => setAction({ action: "GERAR", transactionId: charge.transacaoFinanceiraId! })}>
+							Gerar de novo
+						</Button>
+					) : null}
+				</article>
+			))}
+			{canManage
+				? pending.map((payment) => (
+						<Button variant="outline" key={payment.id} onClick={() => setAction({ action: "GERAR", transactionId: payment.id })}>
+							Gerar cobrança de {formatToMoney(payment.valor)}
+						</Button>
+					))
+				: null}
+			{action ? (
+				<ControlPaymentCharge
+					{...action}
+					saleId={saleId}
+					closeModal={() => setAction(null)}
+					onSuccess={(result) => {
+						if (result.url) {
+							sessionStorage.setItem(`payment-charge-url:${result.id}`, result.url);
+							setLinks((current) => ({ ...current, [result.id]: result.url! }));
+						}
+						void query.refetch();
+						if (action.action === "CANCELAR") router.push(appRoutes.sales.edit(saleId));
+					}}
+				/>
+			) : null}
+		</section>
+	);
+}

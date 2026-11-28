@@ -54,6 +54,7 @@ import { FaWhatsapp } from "react-icons/fa6";
 import { toast } from "sonner";
 import { CancelConfirmedSaleDialog } from "./CancelConfirmedSaleDialog";
 import { ReassignSaleClientDialog } from "./ReassignSaleClientDialog";
+import SalePaymentCharges from "@/components/PaymentCharges/SalePaymentCharges";
 
 type SaleFulfillmentDetailsMenuProps = {
 	saleId: string;
@@ -265,6 +266,7 @@ function SaleFulfillmentDetailsContent({
 				) : null}
 			</section>
 			<OrderDetails sale={sale} />
+			<SalePaymentCharges saleId={sale.id} canManage={canEditSales} payments={sale.pagamentos} />
 			<SaleActionsFooter sale={sale} canEditSales={canEditSales} canDeleteSales={canDeleteSales} />
 		</div>
 	);
