@@ -173,6 +173,8 @@ function buildItemMetadataSnapshot(item: TEditSaleItemInput) {
 }
 
 export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx: DBTransaction; input: TProcessConfirmedSaleEditInput }) {
+	if (input.pagamentos.some((payment) => payment.cobrancaRemota))
+		throw new createHttpError.BadRequest("Confirme a edição e gere o link de cobrança na transação pendente da venda.");
 	const organizationId = input.organization.id;
 
 	// Lock da linha da venda: serializa contra transições de atendimento e edições concorrentes —

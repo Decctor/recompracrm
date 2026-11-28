@@ -52,8 +52,20 @@ test("installments before a terminal payment retain their input payment associat
 	const results = await new LocalPaymentProvider().processPayments(
 		{
 			pagamentos: [
-				{ metodo: "CARTAO_CREDITO", valor: 60, totalParcelas: 3, efetivacaoTipo: "PENDENTE", condicoesRecebimento: { versao: 1, comportamentoParcelas: "TRANSACOES_PARCELADAS", intervaloMeses: 1 } },
-				{ metodo: "CARTAO_DEBITO", valor: 40, dispositivoId: "terminal", efetivacaoTipo: "PENDENTE", condicoesRecebimento: { versao: 1, comportamentoParcelas: "TRANSACAO_UNICA", intervaloMeses: null } },
+				{
+					metodo: "CARTAO_CREDITO",
+					valor: 60,
+					totalParcelas: 3,
+					efetivacaoTipo: "PENDENTE",
+					condicoesRecebimento: { versao: 1, comportamentoParcelas: "TRANSACOES_PARCELADAS", intervaloMeses: 1 },
+				},
+				{
+					metodo: "CARTAO_DEBITO",
+					valor: 40,
+					dispositivoId: "terminal",
+					efetivacaoTipo: "PENDENTE",
+					condicoesRecebimento: { versao: 1, comportamentoParcelas: "TRANSACAO_UNICA", intervaloMeses: null },
+				},
 			],
 		},
 		tx,
@@ -75,12 +87,13 @@ test("sale cancellation locks and cancels every card leg, and refuses any starte
 		const attempts = statuses.map((status, index) => ({ id: String(index), status }));
 		const tx: any = {
 			select: () => ({
-				from: () => ({
+				from: (table: unknown) => ({
 					where: () => ({
+						for: async () => [{ statusVenda: "CONFIRMADA" }],
 						orderBy: () => ({
 							for: async () => {
 								locked = true;
-								return attempts;
+								return table === schema.paymentAttempts ? attempts : [];
 							},
 						}),
 					}),
@@ -89,7 +102,12 @@ test("sale cancellation locks and cancels every card leg, and refuses any starte
 			query: { couponRedemptions: { findMany: async () => [] } },
 			update: () => ({ set: () => ({ where: async () => undefined }) }),
 		};
-		const schema = Object.fromEntries(["paymentAttempts", "couponRedemptions", "saleItems", "sales"].map((key) => [key, {}]));
+		const schema = Object.fromEntries(
+			["paymentAttempts", "paymentCharges", "paymentChargeOrders", "paymentChargeEvents", "couponRedemptions", "saleItems", "sales"].map((key) => [
+				key,
+				{},
+			]),
+		);
 		const service = loadService("lib/sales/sale-processing/process-confirmed-sale-cancellation.ts", {
 			"@/services/drizzle": {
 				db: {

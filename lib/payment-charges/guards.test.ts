@@ -45,7 +45,7 @@ test("manual settlement refuses live remote charges before any write", async () 
 		assert.equal(written, false);
 	}
 });
-test("sale cancellation cancels only open charges without active orders, including system authorship", async () => {
+test("sale cancellation final gate cancels open charges without active orders and keeps unsupported refunds blocked", async () => {
 	for (const status of ["ABERTA", "PAGA", "INCERTA", "CONSUMIDA"]) {
 		for (const activeOrder of [false, true]) {
 			const chargeTable = {};
@@ -54,7 +54,12 @@ test("sale cancellation cancels only open charges without active orders, includi
 			const events: any[] = [];
 			const tx: any = {
 				select: () => ({
-					from: (table: any) => ({ where: () => ({ orderBy: () => ({ for: async () => (table === chargeTable ? [{ id: "charge", status }] : []) }) }) }),
+					from: (table: any) => ({
+						where: () => ({
+							for: async () => [{ statusVenda: "CONFIRMADA" }],
+							orderBy: () => ({ for: async () => (table === chargeTable ? [{ id: "charge", status }] : []) }),
+						}),
+					}),
 				}),
 				query: {
 					paymentChargeOrders: { findFirst: async () => (activeOrder ? { id: "order" } : null) },
@@ -77,6 +82,7 @@ test("sale cancellation cancels only open charges without active orders, includi
 				"@/services/drizzle": {
 					db: {
 						query: {
+							paymentCharges: { findMany: async () => [] },
 							sales: {
 								findFirst: async () => ({
 									statusVenda: "CONFIRMADA",
@@ -103,6 +109,11 @@ test("sale cancellation cancels only open charges without active orders, includi
 				"@/lib/sales-sessions": { resolveCashRefundSession: async () => null },
 				"@/lib/sales/sale-processing/attendance": { attendanceStatusValues: () => ({}) },
 				"@/lib/payment-attempts": { OPEN_PAYMENT_ATTEMPT_STATUSES: [] },
+				"@/lib/payment-charges/refund": {
+					recordRefundRequestInTransaction: async () => {
+						throw Object.assign(new Error("Estorno integrado não disponível."), { statusCode: 409 });
+					},
+				},
 			});
 			const run = () => processConfirmedSaleCancellation({ organizationId: "org", saleId: "sale", authorId: null, reason: "expired" });
 			if (status === "ABERTA" && !activeOrder) {

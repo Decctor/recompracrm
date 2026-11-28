@@ -26,10 +26,11 @@ export class LocalPaymentProvider implements IPaymentProvider {
 			// Cobrança na maquininha: uma única transação PENDENTE, mesmo parcelada — a aprovação no
 			// terminal efetiva tudo de uma vez (lib/payment-attempts/consume.ts). Parcelas mensais
 			// no contas-a-receber são do crédito "a receber do emissor", não do terminal.
-			const isTerminalPayment = Boolean(pagamento.dispositivoId);
+			const isTerminalPayment = Boolean(pagamento.dispositivoId || pagamento.cobrancaRemota);
 			const grupoPagamentoId = crypto.randomUUID();
 			const condicoesRecebimento = PaymentReceiptConditionsSchema.parse(pagamento.condicoesRecebimento);
-			const isInstallmentPayment = !isTerminalPayment && condicoesRecebimento.comportamentoParcelas === "TRANSACOES_PARCELADAS" && (pagamento.totalParcelas ?? 1) > 1;
+			const isInstallmentPayment =
+				!isTerminalPayment && condicoesRecebimento.comportamentoParcelas === "TRANSACOES_PARCELADAS" && (pagamento.totalParcelas ?? 1) > 1;
 
 			if (isInstallmentPayment) {
 				const totalParcelas = pagamento.totalParcelas ?? 1;
@@ -93,7 +94,7 @@ export class LocalPaymentProvider implements IPaymentProvider {
 					organizacaoId: input.organizacaoId,
 					lancamentoContabilId: input.lancamentoContabilId,
 					contaFinanceiraId: pagamento.contaFinanceiraId ?? null,
-					sessaoVendaId: input.sessaoVendaId ?? null,
+					sessaoVendaId: pagamento.cobrancaRemota ? null : (input.sessaoVendaId ?? null),
 					titulo: buildTransactionTitle(pagamento.metodo, pagamento.observacoes, input.saleLabel),
 					tipo: "ENTRADA",
 					...normalizeFinancialTransactionValue({ valor: pagamento.valor }),

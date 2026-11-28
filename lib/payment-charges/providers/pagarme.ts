@@ -1,0 +1,99 @@
+import "server-only";
+import { createPagarmeClient } from "@/lib/integrations/pagarme/client";
+import { buildPagarmeOrder, mapPagarmeOrder, PagarmeOrderSchema } from "@/lib/integrations/pagarme/mapping";
+import type { TChargeOrderRef, TPaymentChargeProviderAdapter } from "./types";
+import { z } from "zod";
+
+function client(ref: TChargeOrderRef) {
+	if (ref.configuracao.tipo !== "PAGARME") throw new Error("Configuração Pagar.me inválida.");
+	return createPagarmeClient(ref.configuracao);
+}
+async function read(ref: TChargeOrderRef) {
+	if (ref.provedorPedidoId) return PagarmeOrderSchema.parse(await client(ref).getOrder(ref.provedorPedidoId));
+	const result = z.object({ data: z.array(PagarmeOrderSchema) }).parse(await client(ref).findOrders(ref.numeroProvedor));
+	// Never match an unrelated order if the provider ignores an unsupported code filter.
+	return result.data.find((order) => order.code === String(ref.numeroProvedor)) ?? null;
+}
+export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
+	provider: "PAGARME",
+	capabilities: {
+		metodos: ["PIX", "CARTAO_CREDITO", "BOLETO"],
+		registroNaAbertura: true,
+		alteraVencimento: false,
+		estorno: true,
+		webhook: "CONSULTAR",
+		divisao: false,
+	},
+	async register(input) {
+		const existing = await read(input);
+		return mapPagarmeOrder(existing ?? (await client(input).createOrder(buildPagarmeOrder(input), `payment-charge-order:${input.registroId}`)));
+	},
+	async fetch(ref) {
+		const order = await read(ref);
+		if (!order) throw new Error("Pedido ainda não localizado na Pagar.me.");
+		return mapPagarmeOrder(order);
+	},
+	async cancel(ref) {
+		const order = await read(ref);
+		if (!order) throw new Error("Não foi possível confirmar o cancelamento do pedido na Pagar.me.");
+		if (order.status === "paid" || order.charges.some((item) => item.status === "paid")) return mapPagarmeOrder(order);
+		for (const charge of order.charges.filter((item) => !["canceled", "refunded"].includes(item.status))) await client(ref).refundCharge(charge.id);
+		await client(ref).cancelOrder(order.id);
+		return mapPagarmeOrder(await client(ref).getOrder(order.id));
+	},
+	async refund(ref, valor) {
+		const order = await read(ref);
+		if (!order) throw new Error("Pedido não localizado para estorno.");
+		const paid = order.charges.filter((charge) => charge.status === "paid");
+		if (paid.length !== 1 || Math.abs(paid[0].amount / 100 - valor) > 0.005)
+			throw new Error("Estorno requer conciliação do pagamento no portal Pagar.me.");
+		await client(ref).refundCharge(paid[0].id, Math.round(valor * 100));
+		return mapPagarmeOrder(await client(ref).getOrder(order.id));
+	},
+	async fetchFees(ref) {
+		const order = await read(ref);
+		if (!order) return [];
+		const fees = [];
+		for (const charge of order.charges.filter((item) => ["paid", "refunded"].includes(item.status))) {
+			let cursor: string | undefined;
+			const seen = new Set<string>();
+			do {
+				const params = new URLSearchParams({ charge_id: charge.id, size: "100" });
+				if (cursor) params.set("forward_cursor", cursor);
+				const page = z
+					.object({
+						data: z.array(
+							z.object({
+								id: z.union([z.string(), z.number()]),
+								fee: z.number().default(0),
+								anticipation_fee: z.number().default(0),
+								fraud_coverage_fee: z.number().default(0),
+								payment_date: z.string().nullable().optional(),
+								status: z.string(),
+							}),
+						),
+						paging: z.object({ next: z.string().nullable().optional(), forward_cursor: z.string().nullable().optional() }).optional(),
+					})
+					.parse(await client(ref).request(`/payables?${params}`));
+				for (const payable of page.data) {
+					if (payable.status === "canceled") continue;
+					fees.push({
+						referencia: String(payable.id),
+						valor: (payable.fee + payable.anticipation_fee + payable.fraud_coverage_fee) / 100,
+						dataDisponibilidade: payable.payment_date ? new Date(payable.payment_date) : null,
+					});
+				}
+				cursor =
+					page.paging?.forward_cursor ?? (page.paging?.next ? (new URL(page.paging.next).searchParams.get("forward_cursor") ?? undefined) : undefined);
+				if (cursor && seen.has(cursor)) throw new Error("Cursor repetido na consulta de recebíveis.");
+				if (cursor) seen.add(cursor);
+			} while (cursor);
+		}
+		return [...new Map(fees.map((fee) => [fee.referencia, fee])).values()];
+	},
+	async resolveWebhook(request) {
+		const payload = z.object({ data: z.object({ id: z.string(), order: z.object({ id: z.string() }).optional() }) }).parse(await request.json());
+		const parts = new URL(request.url).pathname.split("/");
+		return { integrationId: parts.at(-2)!, providerOrderId: payload.data.order?.id ?? (payload.data.id.startsWith("or_") ? payload.data.id : null) };
+	},
+};

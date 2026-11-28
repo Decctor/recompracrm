@@ -18,6 +18,7 @@ import { processCouponRedemption } from "@/lib/coupons/redemption";
 import { readShopDeliveryFee } from "@/lib/shop/config";
 import { processSaleCupomAutoPrintIfEligible, processSalePreparationTicketAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
 import { createAssignedPaymentAttempt, normalizePaymentsForTerminal, resolvePaymentTerminalAssignments } from "@/lib/payment-attempts";
+import { createPaymentCharge } from "@/lib/payment-charges/create";
 import { type TResolvedPaymentSplit, LocalPaymentProvider } from "@/lib/payments";
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
 import { SALE_CHANGE_TOLERANCE } from "@/lib/sales/sale-change";
@@ -360,6 +361,24 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	}
 	// Compatibilidade: quem só conhece uma cobrança por venda lê a primeira.
 	const tentativaPagamento = tentativasPagamento[0] ?? null;
+	const cobrancasRemotas = [];
+	for (const [index, payment] of salePayments.entries()) {
+		if (!payment.cobrancaRemota) continue;
+		const transactionId = paymentResults.find((result) => result.indicePagamento === index)?.transacaoId;
+		if (!transactionId) throw new createHttpError.InternalServerError("Transação da cobrança remota não criada.");
+		cobrancasRemotas.push(
+			await createPaymentCharge({
+				tx,
+				organizationId: input.organization.id,
+				saleId: input.saleId,
+				transactionId,
+				integrationId: payment.cobrancaRemota.integracaoId,
+				methods: payment.cobrancaRemota.metodosAceitos,
+				dueDate: payment.cobrancaRemota.dataVencimento ? new Date(payment.cobrancaRemota.dataVencimento) : null,
+				authorId: input.saleAuthorId,
+			}),
+		);
+	}
 
 	// Pagamentos entram pelo valor entregue pelo cliente; o excesso sobre o total vira uma SAÍDA
 	// de troco em dinheiro no mesmo lançamento (valida as regras e lança, ou aborta a confirmação).
@@ -822,6 +841,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 		vendaId: input.saleId,
 		lancamentoContabilId: entry.id,
 		pagamentos: paymentResults,
+		cobrancasRemotas,
 		tentativaPagamento,
 		tentativasPagamento,
 		troco: change?.valor ?? 0,

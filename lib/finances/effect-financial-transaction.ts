@@ -18,6 +18,7 @@ export async function effectFinancialTransactionCore({
 	contaFinanceiraId,
 	metodo,
 	origem = "MANUAL",
+	cancelledChargeId,
 }: {
 	transactionId: string;
 	orgId: string;
@@ -27,6 +28,7 @@ export async function effectFinancialTransactionCore({
 	metodo?: TPaymentMethodEnum | null;
 	/** MANUAL no menu de efetivação; CONCILIACAO quando quem confirma é a conciliação bancária. */
 	origem?: Extract<TFinancialTransactionSettlementOriginEnum, "MANUAL" | "CONCILIACAO">;
+	cancelledChargeId?: string;
 }) {
 	const result = await db.transaction(async (tx) => {
 		// Serialize executor creation/exchange and manual settlement on the pending transaction.
@@ -78,7 +80,20 @@ export async function effectFinancialTransactionCore({
 		}
 
 		const effectiveMethod = metodo ?? transaction.metodo;
-		if (transaction.metodo !== "A_DEFINIR" && metodo && metodo !== transaction.metodo) {
+		const cancelledCharge = cancelledChargeId
+			? await tx.query.paymentCharges.findFirst({
+					where: (fields, { and, eq }) =>
+						and(
+							eq(fields.id, cancelledChargeId),
+							eq(fields.organizacaoId, orgId),
+							eq(fields.transacaoFinanceiraId, transactionId),
+							eq(fields.status, "CANCELADA"),
+						),
+					columns: { id: true },
+				})
+			: null;
+		if (cancelledChargeId && !cancelledCharge) throw new createHttpError.Conflict("Cobrança ainda não cancelada para receber de outra forma.");
+		if (!cancelledCharge && transaction.metodo !== "A_DEFINIR" && metodo && metodo !== transaction.metodo) {
 			throw new createHttpError.BadRequest(`Somente transações com método "A DEFINIR" podem trocar o método na efetivação.`);
 		}
 

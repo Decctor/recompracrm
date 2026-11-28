@@ -15,6 +15,25 @@ const realClock: TClock = {
 
 export type TIntervalLimiter = { acquire: () => Promise<void> };
 
+/** Bounded per-process admission guard for public routes (also enforce distributed limits at the edge). */
+export function createPublicRequestLimiter({ limit, windowMs, maxKeys = 10_000 }: { limit: number; windowMs: number; maxKeys?: number }) {
+	const windows = new Map<string, { count: number; until: number }>();
+	return {
+		allow(key: string, now = Date.now()) {
+			let bucket = windows.get(key);
+			if (!bucket || bucket.until <= now) {
+				if (windows.size >= maxKeys) {
+					for (const [entry, value] of windows) if (value.until <= now) windows.delete(entry);
+					if (windows.size >= maxKeys) return false;
+				}
+				bucket = { count: 0, until: now + windowMs };
+				windows.set(key, bucket);
+			}
+			return ++bucket.count <= limit;
+		},
+	};
+}
+
 /**
  * Espaça as chamadas em 1000/ratePerSecond ms. Cada `acquire` reserva o próximo horário livre na
  * hora da chamada (síncrono), então chamadas concorrentes recebem horários distintos em ordem.

@@ -19,6 +19,8 @@ export type TRegisterChargeOrderInput = TChargeOrderRef & {
 	divisao: TPaymentChargeSplit | null;
 	dataVencimento: Date | null;
 	dataExpiracao: Date | null;
+	/** Checkout return URL is transient; never persist the public bearer token in provider evidence. */
+	urlRetorno?: string;
 };
 export type TPaymentChargeFee = { referencia: string; valor: number; dataDisponibilidade: Date | null };
 export type TPaymentChargeProviderAdapter = {
