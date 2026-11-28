@@ -285,8 +285,25 @@ export const BradescoCobrancaIntegrationConfigSchema = z.object({
 });
 export type TBradescoCobrancaIntegrationConfig = z.infer<typeof BradescoCobrancaIntegrationConfigSchema>;
 
+export const StripeConnectIntegrationConfigSchema = z.object({
+	tipo: z.literal("STRIPE_CONNECT", { required_error: "Tipo não informado.", invalid_type_error: "Tipo inválido." }),
+	contaStripeId: chargeText("Conta Stripe").startsWith("acct_"),
+	livemode: z.boolean({ required_error: "Ambiente não informado.", invalid_type_error: "Ambiente inválido." }),
+	contaFinanceiraId: chargeText("Conta financeira"),
+	cobranca: z.object(
+		{
+			metodos: PagarmeIntegrationConfigSchema.shape.cobranca.shape.metodos,
+			validadeRegistroMinutos: chargeNumber("Validade do registro").int().positive(),
+		},
+		{ required_error: "Configuração de cobrança não informada.", invalid_type_error: "Configuração de cobrança inválida." },
+	),
+	taxaPlataformaBps: chargeNumber("Taxa da plataforma").int().max(10000).default(0),
+});
+export type TStripeConnectIntegrationConfig = z.infer<typeof StripeConnectIntegrationConfigSchema>;
+
 export const IntegrationConfigSchema = z.discriminatedUnion("tipo", [
 	PagarmeIntegrationConfigSchema,
+	StripeConnectIntegrationConfigSchema,
 	BradescoCobrancaIntegrationConfigSchema,
 	MetaAdsIntegrationConfigSchema,
 	// MetaCapiIntegrationConfigSchema, TrackingIntegrationConfigSchema — fases futuras.

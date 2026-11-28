@@ -1,4 +1,4 @@
-# Cobranças remotas — Pagar.me e boleto híbrido Bradesco
+# Cobranças remotas — Pagar.me, Stripe Connect e boleto híbrido Bradesco
 
 Plano: `docs/dev-planning/payment-charges-integrations-plan.md`.
 
@@ -351,3 +351,114 @@ perdida durante a validação externa.
 Testes locais sem `.env`, rede ou banco: `npm run test:bradesco`, além das suítes de cobranças e
 tentativas. Concorrência PostgreSQL real, homologação e QA de impressão/mobile permanecem manuais
 em ambiente isolado.
+
+## Stripe Connect
+
+Terceiro executor remoto, liberado pelo mesmo `PAYMENT_CHARGES_ORGANIZATIONS`. GET devolve lista
+vazia e a UI oculta o cartão quando desligado; início/callback OAuth, alteração e desconexão
+exigem a liberação. Webhook e cron continuam conciliando cobranças existentes mesmo sem liberação.
+Não altera o billing da plataforma nem `/api/integrations/stripe/webhook`.
+
+- Plataforma fixa **RECOMPRACRM**, `getStripeClient("RECOMPRACRM")`. Cada loja autoriza sua conta
+  **Standard** por OAuth `read_write`, com state aleatório em cookie httpOnly, SameSite=Lax,
+  validade de 10 minutos e vínculo com a organização atual. Callback sempre redireciona para
+  `/dashboard/integrations?stripe=conectado|expirado|recusado|erro`. Tokens e chave da loja nunca
+  são persistidos. Reconectar reutiliza a integração e suas configurações. Uma conta não pode ser
+  vinculada a duas organizações; advisory lock serializa esse vínculo.
+- Direct charges: todas as chamadas de loja usam `{ stripeAccount: contaStripeId }`. Dinheiro e
+  custos ficam na conta da loja. `taxaPlataformaBps` nasce em zero; somente valores positivos
+  acrescentam `payment_intent_data.application_fee_amount`. Não há edição dessa taxa na UI.
+- Checkout é `mode=payment`, BRL, um item, cartão **à vista na v1**, Pix e/ou boleto habilitados na
+  configuração. `client_reference_id` é nosso número, metadata contém registro/cobrança. Retorno
+  de sucesso e cancelamento volta ao link público existente. Validade entre 30 minutos e 24 horas.
+  Registro usa `payment-charge-order:<registroId>`; lookup pagina desde a inserção menos 5 minutos
+  e nunca cria. Cartão é o único método habilitado no primeiro vínculo; a loja habilita os demais.
+- Consulta expande PaymentIntent, latest_charge, refunds e balance_transaction. `amount_received`
+  divergente segue como PAGO e vira INCERTA pelo núcleo. Sem expansão/valor confiável, não se
+  inventa o valor nominal. Completo mas não pago continua REGISTRADO; o voucher de boleto substitui
+  o link e limpa a expiração da sessão, pois o pagamento assíncrono ainda pode chegar. Estorno
+  parcial/pendente e disputa continuam PAGO com aviso no admin. ESTORNADO exige charge integralmente
+  estornada. Nenhuma data de pagamento é inferida da data de criação da charge.
+- Cancelar sessão aberta usa expire; boleto completo/não pago solicita cancelamento do
+  PaymentIntent. Ambos reconsultam, inclusive após recusa: pagamento vence a corrida. Cancelar nunca
+  chama refunds. Estorno integrado aceita apenas o valor pago único e exato; parcial/divergente
+  exige portal. Chave `charge-refund:<registroId>:<centavos>` e consulta de pending evitam duplicação.
+- Clearing provisionada como `STRIPE:<integracaoId>`. Taxas: balance_transaction.fee mais
+  application_fee_amount, com available_on como disponibilidade. Recebível ausente devolve `[]`,
+  preservando o backoff e o limite de 7 dias existentes. Mudança de conta financeira exige conta
+  ativa da organização e ausência de cobranças abertas. Não há tabela nova: a exclusão de organização
+  já remove integrações, contas financeiras e external_events identificados pela organização.
+
+### Configuração e deploy
+
+**Migração 0167 aplicada em produção em 28/11/2026 (18h39 BRT):**
+`drizzle/0167_stripe_connect_integration.sql` foi executada com `scripts/apply-sql-migration.ts`.
+Uma consulta ao catálogo confirmou STRIPE_CONNECT em integration_type após o commit da transação.
+Nenhuma chamada real a provedor foi executada. A publicação do código permanece uma etapa separada.
+
+**Configuração de produção em 28/11/2026 (18h49 BRT):** Stripe CLI confirmou a conta RECOMPRACRM
+`acct_1UD7IHPt9IsQgVf7` em modo live. Endpoint Connect `we_1UgtTyPt9IsQgVf7qmQ4LZYa` criado com os
+sete eventos abaixo e API version `2026-06-24.dahlia`; segredo salvo como variável sensível
+`STRIPE_RECOMPRACRM_CONNECT_WEBHOOK_SECRET` somente no ambiente Production do projeto Vercel
+`recompracrm`. Webhooks de billing existentes preservados. O endpoint Connect permanece **disabled**:
+a rota pública ainda responde 404, pois o código não foi publicado. Habilitar após o deploy da rota.
+`PAYMENT_CHARGES_ORGANIZATIONS` continua ausente em Production (recurso bloqueado).
+OAuth/Client ID e redirect URI ainda precisam ser configurados; a Stripe CLI não expôs operação
+para esses ajustes. Nenhum pagamento ou cliente foi criado durante a configuração.
+
+**Aprovação da plataforma pendente:** o suporte Stripe confirmou que a solicitação da RECOMPRACRM
+está `submitted`, em análise, sem pendências cadastrais ou de identidade. Client ID live e OAuth
+Standard permanecem indisponíveis até a aprovação. Não há prazo publicado para essa análise.
+O código pode ser publicado com o gate desligado; manter o webhook Connect desabilitado e não
+liberar organizações enquanto aprovação, OAuth e homologação estiverem pendentes.
+
+Além da chave RECOMPRACRM existente (`STRIPE_RECOMPRACRM_SECRET_KEY`), provisionar:
+
+- `STRIPE_RECOMPRACRM_CONNECT_CLIENT_ID`: client ID OAuth da plataforma RECOMPRACRM.
+- `STRIPE_RECOMPRACRM_CONNECT_WEBHOOK_SECRET`: segredo exclusivo do endpoint Connect.
+- `NEXT_PUBLIC_APP_URL`: origem canônica do callback e dos links públicos.
+
+No Dashboard Stripe da **RECOMPRACRM**, registrar o redirect OAuth
+`https://<dominio>/api/integrations/stripe-connect/oauth/callback`. Criar endpoint para eventos de
+**contas conectadas** em `https://<dominio>/api/integrations/stripe-connect/webhook`, com:
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+- `charge.refunded`
+- `charge.dispute.created`
+- `account.application.deauthorized`
+
+Assinatura é verificada sobre corpo bruto por constructEvent. event.account resolve a integração;
+conta desconhecida recebe 200 sem trabalho. Eventos conhecidos são arquivados com origem
+STRIPE_CONNECT em external_events antes do waitUntil. Sessão/charge são relidas na conta conectada;
+metadata da consulta recupera inclusive resposta de registro perdida. Pagamentos de uma conta
+Standard sem correlação com o módulo são ignorados. Deautorização só desativa a integração.
+
+### Brasil e homologação pendente
+
+- Pix é tratado como **invite-only**: habilitar e confirmar elegibilidade em cada conta da loja.
+  Recusa StripeInvalidRequestError (inclusive método não habilitado) é definitiva. Rede, 5xx e
+  rate limit são retentáveis. A documentação pública de disponibilidade pode evoluir; não inferir
+  habilitação de uma conta específica a partir dela.
+- Boleto: **R$ 5 a R$ 49.999,99**, com validação local antes do transporte. Pix e boleto têm retenção
+  de **2 dias** antes do repasse; usar available_on real para o financeiro.
+- Validar Checkout Standard brasileiro com cartão à vista, Pix habilitado e boleto; coleta de
+  CPF/CNPJ/endereço no checkout, retorno/voucher e expiração assíncrona, inclusive após prazo da loja.
+- Validar cancelamento de boleto completo/não pago: a [referência de cancelamento de PaymentIntent](https://docs.stripe.com/api/payment_intents/cancel)
+  restringe cancelamento direto de intents de Checkout. A operação solicitada pelo plano é tentada;
+  recusa sem pagamento mantém o registro aberto e interrompe o cancelamento comercial. Não há
+  fallback que devolva dinheiro nem confirmação local inventada.
+- [Boleto não oferece estorno via API](https://docs.stripe.com/payments/boleto). Uma recusa definitiva
+  chega ao tratamento de estorno falho/manual existente; validar o procedimento de devolução assistida.
+- Conferir composição de balance_transaction.fee/fee_details e application_fee_amount antes de
+  habilitar taxa de plataforma, para garantir ausência de dupla contagem; permanece zero na v1.
+- Validar corridas pagar/cancelar, estorno pendente, eventos charge/dispute e deautorização, e quando
+  balance_transaction fica disponível. Testes locais usam clientes falsos e assinatura SDK offline,
+  sem carregar `.env`, banco ou rede. QA de OAuth/checkout móvel depende de ambiente isolado.
+
+Referências: [Checkout Session](https://docs.stripe.com/api/checkout/sessions/create),
+[direct charges](https://docs.stripe.com/connect/direct-charges?platform=web&ui=stripe-hosted),
+[Pix](https://docs.stripe.com/payments/pix), [boleto](https://docs.stripe.com/payments/boleto),
+[repasses no Brasil](https://support.stripe.com/questions/brazil-specific-payout-schedule-and-payment-availability?locale=pt-BR).

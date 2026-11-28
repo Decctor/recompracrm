@@ -742,6 +742,7 @@ export const IntegrationTipoEnum = z.enum([
 	"PHIBO",
 	"PAGARME",
 	"BRADESCO_COBRANCA",
+	"STRIPE_CONNECT",
 ]);
 // Subconjunto de fonte de dados — espelha DATA_SOURCE_INTEGRATION_TYPES em lib/integrations/data-sources.ts.
 export const DataSourceIntegrationTipoEnum = z.enum([
@@ -1099,7 +1100,7 @@ export type TAccessEventTypeEnum = z.infer<typeof AccessEventTypeEnum>;
 
 // Origem de um evento externo arquivado no inbox (ampmais_external_events). Espelha o
 // varchar do schema — nova origem entra aqui sem migração de enum no Postgres.
-export const ExternalEventSourceEnum = z.enum(["META-WHATSAPP", "WHATSAPP-GATEWAY", "STRIPE", "SPEDY", "PAGARME", "BRADESCO"]);
+export const ExternalEventSourceEnum = z.enum(["META-WHATSAPP", "WHATSAPP-GATEWAY", "STRIPE", "SPEDY", "PAGARME", "BRADESCO", "STRIPE_CONNECT"]);
 export type TExternalEventSourceEnum = z.infer<typeof ExternalEventSourceEnum>;
 
 export const ExternalEventProcessingStatusEnum = z.enum(["RECEBIDO", "PROCESSADO", "FALHOU"]);

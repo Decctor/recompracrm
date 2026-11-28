@@ -112,6 +112,7 @@ export const integrationTypeEnum = pgEnum("integration_type", [
 	"PHIBO",
 	"PAGARME",
 	"BRADESCO_COBRANCA",
+	"STRIPE_CONNECT",
 ]);
 export const integrationStatusEnum = pgEnum("integration_status", ["CONECTADO", "EXPIRADO", "ERRO"]);
 

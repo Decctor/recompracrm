@@ -23,6 +23,8 @@ export type TMaskedIntegrationConfig =
 export function maskIntegrationConfig(config: TIntegrationConfig | null | undefined): TMaskedIntegrationConfig | null {
 	if (!config) return null;
 	switch (config.tipo) {
+		case "STRIPE_CONNECT":
+			return omitPaymentSecrets(config);
 		case "PAGARME":
 			return omitPaymentSecrets(config);
 		case "BRADESCO_COBRANCA":

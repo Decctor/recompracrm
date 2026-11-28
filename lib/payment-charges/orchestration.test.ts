@@ -40,6 +40,40 @@ function serialDatabase(tx: any) {
 		},
 	};
 }
+test("expired local Stripe checkout re-fetches an issued async boleto without canceling or replacing", async () => {
+	const charge = { id: "charge", status: "ABERTA", dataExpiracao: null, integracaoId: "integration" };
+	const order = { id: "order", cobrancaId: "charge", status: "REGISTRADO", dataExpiracao: new Date(0), cobranca: charge };
+	let reads = 0,
+		observations = 0;
+	const tx = {
+		select: () => ({ from: () => ({ where: () => ({ for: async () => [charge] }) }) }),
+		query: { paymentChargeOrders: { findFirst: async () => order } },
+	};
+	const service = loadService("lib/payment-charges/register.ts", {
+		"@/services/drizzle": { db: { transaction: (run: any) => run(tx), query: tx.query } },
+		"@/services/drizzle/schema": { paymentCharges: {}, paymentChargeOrders: {}, paymentChargeEvents: {} },
+		"./create": {
+			loadChargeIntegration: async () => ({ integration: { tipo: "STRIPE_CONNECT", id: "integration" }, config: { tipo: "STRIPE_CONNECT" } }),
+		},
+		"./providers": {
+			getPaymentChargeProvider: () => ({
+				lookup: async () => {
+					reads++;
+					return { status: "REGISTRADO", dataExpiracao: null, artefatos: { urlPagamento: "https://payments.stripe.com/voucher/test" } };
+				},
+			}),
+		},
+		"./observe": {
+			observePaymentCharge: async () => {
+				observations++;
+			},
+		},
+	});
+	const result = await service.registerPaymentCharge({ organizationId: "org", chargeId: "charge" });
+	assert.equal(result.url, "https://payments.stripe.com/voucher/test");
+	assert.equal(reads, 1);
+	assert.equal(observations, 1);
+});
 test("concurrent consumers settle once and preserve PAGA if settlement fails", async () => {
 	for (const fail of [false, true]) {
 		const charge = {

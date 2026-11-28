@@ -18,7 +18,11 @@ import { OPEN_PAYMENT_CHARGE_STATUSES } from "./state-machine";
 import { buildPaymentChargePublicUrl, getPaymentChargeToken, hashPaymentChargeToken } from "./tokens";
 import type { TPaymentMethodEnum } from "@/schemas/enums";
 import { PaymentChargePayerSchema, type TPaymentChargePayer } from "@/schemas/payment-charges";
-import { PagarmeIntegrationConfigSchema, BradescoCobrancaIntegrationConfigSchema } from "@/schemas/integrations";
+import {
+	PagarmeIntegrationConfigSchema,
+	BradescoCobrancaIntegrationConfigSchema,
+	StripeConnectIntegrationConfigSchema,
+} from "@/schemas/integrations";
 import { isValidCpfCnpj } from "@/lib/validation";
 
 export async function loadChargeIntegration(tx: Pick<DBTransaction, "query">, organizationId: string, integrationId: string, requireActive = true) {
@@ -31,7 +35,9 @@ export async function loadChargeIntegration(tx: Pick<DBTransaction, "query">, or
 			? PagarmeIntegrationConfigSchema.parse(integration.configuracao)
 			: integration.tipo === "BRADESCO_COBRANCA"
 				? BradescoCobrancaIntegrationConfigSchema.parse(integration.configuracao)
-				: null;
+				: integration.tipo === "STRIPE_CONNECT"
+					? StripeConnectIntegrationConfigSchema.parse(integration.configuracao)
+					: null;
 	if (!config) throw new createHttpError.BadRequest("Integração não permite cobranças remotas.");
 	return { integration, config };
 }
@@ -145,10 +151,10 @@ export async function createPaymentCharge({
 			payer = snapshot.success ? snapshot.data : null;
 		}
 	}
-	const supported = config.tipo === "PAGARME" ? config.cobranca.metodos : ["BOLETO", "PIX"];
+	const supported = config.tipo !== "BRADESCO_COBRANCA" ? config.cobranca.metodos : ["BOLETO", "PIX"];
 	if (!methods.length || new Set(methods).size !== methods.length || methods.some((method) => !supported.includes(method as never)))
 		throw new createHttpError.BadRequest("Métodos não aceitos por esta integração.");
-	if (methods.includes("BOLETO") && (!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId))
+	if (config.tipo !== "STRIPE_CONNECT" && methods.includes("BOLETO") && (!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId))
 		throw new createHttpError.BadRequest("Boleto exige cliente com documento, endereço e vencimento.");
 	if (
 		config.tipo === "BRADESCO_COBRANCA" &&

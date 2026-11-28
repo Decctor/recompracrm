@@ -1,6 +1,6 @@
 import type { TPaymentMethodEnum } from "@/schemas/enums";
 import type { TPaymentChargeObservation, TPaymentChargePayer, TPaymentChargeSplit, TPaymentChargeOrderArtifacts } from "@/schemas/payment-charges";
-import type { TPagarmeIntegrationConfig, TBradescoCobrancaIntegrationConfig } from "@/schemas/integrations";
+import type { TPagarmeIntegrationConfig, TBradescoCobrancaIntegrationConfig, TStripeConnectIntegrationConfig } from "@/schemas/integrations";
 
 export type TChargeOrderRef = {
 	integracaoId: string;
@@ -10,7 +10,8 @@ export type TChargeOrderRef = {
 	artefatos?: TPaymentChargeOrderArtifacts | null;
 	/** Immutable registered face value; Bradesco does not report received amount. */
 	valor?: number;
-	configuracao: TPagarmeIntegrationConfig | TBradescoCobrancaIntegrationConfig;
+	dataInsercao?: Date;
+	configuracao: TPagarmeIntegrationConfig | TBradescoCobrancaIntegrationConfig | TStripeConnectIntegrationConfig;
 };
 export type TRegisterChargeOrderInput = TChargeOrderRef & {
 	cobrancaId: string;
@@ -27,7 +28,7 @@ export type TRegisterChargeOrderInput = TChargeOrderRef & {
 };
 export type TPaymentChargeFee = { referencia: string; valor: number; dataDisponibilidade: Date | null };
 export type TPaymentChargeProviderAdapter = {
-	provider: "PAGARME" | "BRADESCO";
+	provider: "PAGARME" | "BRADESCO" | "STRIPE_CONNECT";
 	capabilities: {
 		metodos: TPaymentMethodEnum[];
 		registroNaAbertura: boolean;

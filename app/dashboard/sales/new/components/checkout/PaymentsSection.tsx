@@ -22,7 +22,7 @@ import type { TUseSaleState } from "@/state-hooks/use-sale-state";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
 import { CalendarClock, Check, CheckCheck, Clock, Landmark, Plus, Wallet, X } from "lucide-react";
 import TerminalPicker from "./TerminalPicker";
-import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
+import { useOnlinePaymentIntegrations } from "@/lib/queries/payment-charges";
 import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
 import { useBradescoIntegrations } from "@/lib/queries/bradesco";
 import { useClientById } from "@/lib/queries/clients";
@@ -264,8 +264,9 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 								});
 								return;
 							}
-							if (config?.tipo !== "PAGARME") return;
-							const methods = option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO"];
+							if (config?.tipo !== "PAGARME" && config?.tipo !== "STRIPE_CONNECT") return;
+							const methods =
+								option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO" | "BOLETO"];
 							saleState.updatePagamento(payment.id, {
 								cobrancaRemota: { integracaoId: id, metodosAceitos: methods },
 								metodo: methods.length === 1 ? methods[0] : "A_DEFINIR",
@@ -279,8 +280,13 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 					>
 						<option value="LOCAL">Receber na loja</option>
 						{integrations.flatMap((integration) =>
-							integration.configuracao?.tipo === "PAGARME"
+							integration.configuracao?.tipo === "PAGARME" || integration.configuracao?.tipo === "STRIPE_CONNECT"
 								? [
+										integration.configuracao.tipo === "STRIPE_CONNECT" && integration.configuracao.cobranca.metodos.includes("BOLETO") ? (
+											<option key={`${integration.id}:BOLETO`} value={`${integration.id}:BOLETO`}>
+												Enviar link boleto · {integration.apelido}
+											</option>
+										) : null,
 										integration.configuracao.cobranca.metodos.includes("PIX") ? (
 											<option key={`${integration.id}:PIX`} value={`${integration.id}:PIX`}>
 												Enviar link Pix · {integration.apelido}
@@ -309,7 +315,8 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 					</select>
 				</label>
 			) : null}
-			{payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") ? (
+			{payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") &&
+			integrations.find((row) => row.id === payment.cobrancaRemota?.integracaoId)?.configuracao?.tipo === "BRADESCO_COBRANCA" ? (
 				<label className="flex flex-col gap-1 text-xs">
 					Vencimento do boleto
 					<input
@@ -436,7 +443,7 @@ export default function PaymentsSection({ saleState, pagamentosEfetivados, allow
 	const hasSettledPayments = (pagamentosEfetivados?.length ?? 0) > 0;
 	// Uma consulta por checkout; organização sem maquininha recebe lista vazia e nenhum controle novo.
 	const { data: terminals = [] } = usePaymentTerminals({ enabled: allowTerminal });
-	const { data: remoteIntegrations = [] } = usePagarmeIntegrations(allowTerminal);
+	const { data: remoteIntegrations = [] } = useOnlinePaymentIntegrations(allowTerminal);
 	const { data: boletoIntegrations = [] } = useBradescoIntegrations(allowTerminal);
 	const { data: boletoClient } = useClientById({ id: boletoIntegrations.length ? (saleState.state.cliente?.id ?? "") : "" });
 	const boletoBlockedReason = !saleState.state.cliente

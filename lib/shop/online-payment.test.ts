@@ -44,6 +44,21 @@ function serialDatabase(tx: any) {
 	};
 }
 
+test("online payment accepts active Stripe and Pagar.me methods and rejects unsupported providers", async () => {
+	for (const tipo of ["STRIPE_CONNECT", "PAGARME", "BRADESCO_COBRANCA"]) {
+		const service = loadService("lib/shop/online-payment.ts", {
+			"@/services/drizzle": { db: {} },
+			"@/lib/payment-charges/create": { loadChargeIntegration: async () => ({ config: { tipo, cobranca: { metodos: ["CARTAO_CREDITO"] } } }) },
+		});
+		const online = { ativo: true, integracaoId: "integration", metodos: ["CARTAO_CREDITO"], validadeMinutos: 30 };
+		if (tipo === "BRADESCO_COBRANCA") await assert.rejects(service.validateShopOnlinePayment("org", online));
+		else {
+			assert.equal((await service.validateShopOnlinePayment("org", online)).integracaoId, "integration");
+			await assert.rejects(service.validateShopOnlinePayment("org", { ...online, metodos: ["PIX"] }));
+		}
+	}
+});
+
 test("legacy payment JSON remains offline; online validity defaults to thirty minutes", () => {
 	assert.equal(ShopPaymentConfigurationSchema.parse({ metodosAceitos: ["PIX"] }).online, null);
 	assert.equal(ShopPaymentConfigurationSchema.parse({ online: { ativo: false } }).online?.validadeMinutos, 30);
@@ -52,11 +67,15 @@ test("legacy payment JSON remains offline; online validity defaults to thirty mi
 });
 
 test("offline idempotency hashes remain compatible with pre-online checkout requests", () => {
-	const service = loadService("app/api/shop/[orgId]/orders/route.ts", {
-		"next/server": {},
-		"@/lib/app-api": { appApiHandler: (value: unknown) => value },
-		"@/lib/sales/sale-reward-redemption": { resolveRewardRedemptionLinesInput: () => undefined },
-	}, "\nexport { hashShopOrderPayload };\n");
+	const service = loadService(
+		"app/api/shop/[orgId]/orders/route.ts",
+		{
+			"next/server": {},
+			"@/lib/app-api": { appApiHandler: (value: unknown) => value },
+			"@/lib/sales/sale-reward-redemption": { resolveRewardRedemptionLinesInput: () => undefined },
+		},
+		"\nexport { hashShopOrderPayload };\n",
+	);
 	const legacy = { idempotencyKey: "request", pagamento: { metodo: "PIX", observacoes: null } };
 	const expected = createHash("sha256").update(JSON.stringify(legacy)).digest("hex");
 	assert.equal(service.hashShopOrderPayload({ ...legacy, pagamento: { online: false, email: null, ...legacy.pagamento } }), expected);

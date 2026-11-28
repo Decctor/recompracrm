@@ -88,7 +88,7 @@ export async function processConfirmedSaleCancellation({
 		if (charge.status === "CONSUMIDA") {
 			const { integration } = await loadChargeIntegration(db, organizationId, charge.integracaoId, false);
 			if (
-				!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno &&
+				!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT").capabilities.estorno &&
 				!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id)
 			)
 				throw new createHttpError.Conflict("Informe como o dinheiro desta cobrança foi devolvido antes de cancelar.");
@@ -120,7 +120,7 @@ export async function processConfirmedSaleCancellation({
 		for (const charge of charges) {
 			if (charge.status === "CONSUMIDA") {
 				const { integration } = await loadChargeIntegration(tx, organizationId, charge.integracaoId, false);
-				if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
+				if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT").capabilities.estorno)
 					await recordRefundRequestInTransaction(tx, charge, authorId);
 				else if (!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id))
 					throw new createHttpError.Conflict("Informe a devolução manual desta cobrança.");
