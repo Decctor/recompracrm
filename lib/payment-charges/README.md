@@ -406,6 +406,12 @@ a rota pública ainda responde 404, pois o código não foi publicado. Habilitar
 OAuth/Client ID e redirect URI ainda precisam ser configurados; a Stripe CLI não expôs operação
 para esses ajustes. Nenhum pagamento ou cliente foi criado durante a configuração.
 
+**Aprovação da plataforma pendente:** o suporte Stripe confirmou que a solicitação da RECOMPRACRM
+está `submitted`, em análise, sem pendências cadastrais ou de identidade. Client ID live e OAuth
+Standard permanecem indisponíveis até a aprovação. Não há prazo publicado para essa análise.
+O código pode ser publicado com o gate desligado; manter o webhook Connect desabilitado e não
+liberar organizações enquanto aprovação, OAuth e homologação estiverem pendentes.
+
 Além da chave RECOMPRACRM existente (`STRIPE_RECOMPRACRM_SECRET_KEY`), provisionar:
 
 - `STRIPE_RECOMPRACRM_CONNECT_CLIENT_ID`: client ID OAuth da plataforma RECOMPRACRM.
