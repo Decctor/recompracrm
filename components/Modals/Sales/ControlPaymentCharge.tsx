@@ -8,6 +8,7 @@ import axios from "axios";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "sonner";
 import type { TGetFinancialAccountsOutput } from "@/app/api/finances/financial-accounts/route";
+import { Input } from "@/components/ui/input";
 
 export default function ControlPaymentCharge({
 	saleId,
@@ -20,7 +21,7 @@ export default function ControlPaymentCharge({
 	saleId: string;
 	chargeId?: string;
 	transactionId?: string;
-	action: "GERAR" | "CANCELAR" | "RECEBER";
+	action: "GERAR" | "CANCELAR" | "RECEBER" | "ALTERAR_VENCIMENTO" | "REEMITIR";
 	closeModal: () => void;
 	onSuccess: (data: { id: string; urlPublica: string | null }) => void;
 }) {
@@ -43,9 +44,27 @@ export default function ControlPaymentCharge({
 	});
 	return (
 		<ResponsiveMenu
-			menuTitle={action === "GERAR" ? "Gerar cobrança" : action === "RECEBER" ? "Receber de outra forma" : "Cancelar cobrança"}
+			menuTitle={
+				action === "ALTERAR_VENCIMENTO"
+					? "Alterar vencimento"
+					: action === "REEMITIR"
+						? "Emitir novo boleto"
+						: action === "GERAR"
+							? "Gerar cobrança"
+							: action === "RECEBER"
+								? "Receber de outra forma"
+								: "Cancelar cobrança"
+			}
 			menuDescription="O pagamento externo precisa ser encerrado antes de mudar a forma de recebimento."
-			menuActionButtonText={action === "GERAR" ? "GERAR LINK" : action === "RECEBER" ? "RECEBER" : "CANCELAR COBRANÇA"}
+			menuActionButtonText={
+				action === "ALTERAR_VENCIMENTO" || action === "REEMITIR"
+					? "CONFIRMAR"
+					: action === "GERAR"
+						? "GERAR LINK"
+						: action === "RECEBER"
+							? "RECEBER"
+							: "CANCELAR COBRANÇA"
+			}
 			menuCancelButtonText="VOLTAR"
 			actionFunction={() =>
 				mutation.mutate({
@@ -58,6 +77,7 @@ export default function ControlPaymentCharge({
 					idempotencyKey: state.chaveIdempotencia,
 					metodo: state.metodo,
 					contaFinanceiraId: state.contaFinanceiraId || undefined,
+					dataVencimento: state.dataVencimento ? `${state.dataVencimento}T12:00:00.000Z` : undefined,
 				})
 			}
 			actionIsLoading={mutation.isPending}
@@ -65,7 +85,19 @@ export default function ControlPaymentCharge({
 			closeMenu={closeModal}
 		>
 			<div className="flex flex-col gap-4 text-sm">
-				{action === "GERAR" ? (
+				{action === "ALTERAR_VENCIMENTO" || action === "REEMITIR" ? (
+					<>
+						<p>
+							{action === "REEMITIR"
+								? "O título atual será baixado no banco antes de emitir outro. O link permanece o mesmo."
+								: "O vencimento só será atualizado após confirmação do banco."}
+						</p>
+						<label className="flex flex-col gap-1">
+							Novo vencimento
+							<Input type="date" value={state.dataVencimento} onChange={(event) => updateCharge({ dataVencimento: event.target.value })} />
+						</label>
+					</>
+				) : action === "GERAR" ? (
 					<>
 						<label className="space-y-1">
 							Conta Pagar.me

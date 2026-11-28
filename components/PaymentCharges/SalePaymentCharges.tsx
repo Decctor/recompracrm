@@ -8,6 +8,7 @@ import PaymentChargeShare from "./PaymentChargeShare";
 import ControlPaymentCharge from "@/components/Modals/Sales/ControlPaymentCharge";
 import { useRouter } from "next/navigation";
 import { appRoutes } from "@/lib/navigation/routes";
+import { toast } from "sonner";
 
 const labels = {
 	ABERTA: "Link disponível",
@@ -29,7 +30,11 @@ export default function SalePaymentCharges({
 }) {
 	const query = useSalePaymentCharges(saleId);
 	const router = useRouter();
-	const [action, setAction] = useState<{ action: "GERAR" | "CANCELAR" | "RECEBER"; chargeId?: string; transactionId?: string } | null>(null);
+	const [action, setAction] = useState<{
+		action: "GERAR" | "CANCELAR" | "RECEBER" | "ALTERAR_VENCIMENTO" | "REEMITIR";
+		chargeId?: string;
+		transactionId?: string;
+	} | null>(null);
 	const pending = payments.filter(
 		(payment) =>
 			!payment.dataEfetivacao &&
@@ -49,7 +54,11 @@ export default function SalePaymentCharges({
 			{query.data?.map((charge) => (
 				<article className="flex min-w-0 flex-col gap-3 border-t pt-3" key={charge.id}>
 					<div className="flex flex-wrap justify-between gap-2 text-sm">
-						<p>{labels[charge.status]}</p>
+						<p>
+							{charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.dataVencimento
+								? `Boleto vence ${new Date(charge.registros[0].dataVencimento).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`
+								: labels[charge.status]}
+						</p>
 						<strong>{formatToMoney(charge.valor)}</strong>
 					</div>
 					{charge.excedente ? (
@@ -58,6 +67,27 @@ export default function SalePaymentCharges({
 						</p>
 					) : null}
 					{charge.urlPublica && charge.status === "ABERTA" ? <PaymentChargeShare url={charge.urlPublica} /> : null}
+					{charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.linhaDigitavel ? (
+						<div className="flex min-w-0 flex-col gap-2">
+							<p className="break-all font-mono text-xs">{charge.registros[0].linhaDigitavel}</p>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => void navigator.clipboard.writeText(charge.registros[0].linhaDigitavel!).then(() => toast.success("Linha digitável copiada."))}
+								>
+									Copiar linha digitável
+								</Button>
+								{charge.urlPublica ? (
+									<Button size="sm" variant="outline" asChild>
+										<a target="_blank" rel="noreferrer" href={charge.urlPublica}>
+											Abrir para imprimir
+										</a>
+									</Button>
+								) : null}
+							</div>
+						</div>
+					) : null}
 					<details className="text-xs">
 						<summary className="cursor-pointer">Histórico de registros ({charge.registros.length})</summary>
 						{charge.registros.map((order) => (
@@ -69,6 +99,16 @@ export default function SalePaymentCharges({
 					</details>
 					{canManage && charge.status === "ABERTA" ? (
 						<div className="flex flex-wrap gap-2">
+							{charge.boleto ? (
+								<>
+									<Button size="sm" variant="outline" onClick={() => setAction({ action: "ALTERAR_VENCIMENTO", chargeId: charge.id })}>
+										Alterar vencimento
+									</Button>
+									<Button size="sm" variant="outline" onClick={() => setAction({ action: "REEMITIR", chargeId: charge.id })}>
+										Emitir novo boleto
+									</Button>
+								</>
+							) : null}
 							<Button size="sm" variant="outline" onClick={() => setAction({ action: "CANCELAR", chargeId: charge.id })}>
 								Cancelar cobrança e editar
 							</Button>

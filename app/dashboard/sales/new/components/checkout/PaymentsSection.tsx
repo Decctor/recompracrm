@@ -24,6 +24,9 @@ import { CalendarClock, Check, CheckCheck, Clock, Landmark, Plus, Wallet, X } fr
 import TerminalPicker from "./TerminalPicker";
 import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
 import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
+import { useBradescoIntegrations } from "@/lib/queries/bradesco";
+import { useClientById } from "@/lib/queries/clients";
+import { isValidCpfCnpj } from "@/lib/validation";
 
 type PaymentsSectionProps = {
 	saleState: TUseSaleState;
@@ -40,6 +43,7 @@ type PaymentCardProps = {
 	payment: TUseSaleState["state"]["pagamentos"][number];
 	terminals: TPaymentTerminalListItem[];
 	integrations: TGetPagarmeIntegrationsOutput["data"];
+	boletoBlockedReason?: string | null;
 	storeCredit?: TStoreCreditGuard | null;
 };
 
@@ -81,7 +85,7 @@ function resolveTerminalBlockedReason(saleState: TUseSaleState, payment: Payment
 	return null;
 }
 
-function PaymentCard({ saleState, payment, terminals, integrations, storeCredit }: PaymentCardProps) {
+function PaymentCard({ saleState, payment, terminals, integrations, storeCredit, boletoBlockedReason }: PaymentCardProps) {
 	const paymentMethodConfig = saleState.organizationPaymentMethodsConfig[payment.metodo];
 	const selectedMethod = SalePaymentMethodsOptions.find((method) => method.value === payment.metodo);
 	const selectedForecastDate = payment.dataPrevisao ? new Date(payment.dataPrevisao) : undefined;
@@ -244,6 +248,22 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit 
 							}
 							const [id, option] = event.target.value.split(":");
 							const config = integrations.find((integration) => integration.id === id)?.configuracao;
+							if (config?.tipo === "BRADESCO_COBRANCA") {
+								if (boletoBlockedReason) return;
+								const due = new Date();
+								due.setDate(due.getDate() + config.cobranca.prazoVencimentoDias);
+								const date = due.toISOString().slice(0, 10);
+								saleState.updatePagamento(payment.id, {
+									cobrancaRemota: { integracaoId: id, metodosAceitos: ["BOLETO", "PIX"], dataVencimento: `${date}T12:00:00.000Z` },
+									metodo: "BOLETO",
+									dispositivoId: null,
+									efetivacaoTipo: "PENDENTE",
+									totalParcelas: null,
+									contaFinanceiraId: config.contaFinanceiraId,
+									dataPrevisao: date,
+								});
+								return;
+							}
 							if (config?.tipo !== "PAGARME") return;
 							const methods = option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO"];
 							saleState.updatePagamento(payment.id, {
@@ -277,10 +297,45 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit 
 											</option>
 										) : null,
 									]
-								: [],
+								: integration.configuracao?.tipo === "BRADESCO_COBRANCA"
+									? [
+											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`} disabled={!!boletoBlockedReason}>
+												Emitir boleto · {integration.apelido}
+												{boletoBlockedReason ? ` · ${boletoBlockedReason}` : ""}
+											</option>,
+										]
+									: [],
 						)}
 					</select>
 				</label>
+			) : null}
+			{payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") ? (
+				<label className="flex flex-col gap-1 text-xs">
+					Vencimento do boleto
+					<input
+						type="date"
+						value={payment.cobrancaRemota.dataVencimento?.slice(0, 10) ?? ""}
+						onChange={(event) =>
+							saleState.updatePagamento(payment.id, {
+								cobrancaRemota: { ...payment.cobrancaRemota!, dataVencimento: `${event.target.value}T12:00:00.000Z` },
+								dataPrevisao: event.target.value,
+							})
+						}
+					/>
+				</label>
+			) : null}
+			{boletoBlockedReason && integrations.some((row) => row.configuracao?.tipo === "BRADESCO_COBRANCA") ? (
+				<p className="text-xs text-muted-foreground">
+					{boletoBlockedReason}.{" "}
+					<a
+						className="underline"
+						href={saleState.state.cliente ? `/dashboard/customers/${encodeURIComponent(saleState.state.cliente.id)}` : "/dashboard/customers?view=database"}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Completar cadastro do cliente
+					</a>
+				</p>
 			) : null}
 
 			{shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
@@ -382,6 +437,19 @@ export default function PaymentsSection({ saleState, pagamentosEfetivados, allow
 	// Uma consulta por checkout; organização sem maquininha recebe lista vazia e nenhum controle novo.
 	const { data: terminals = [] } = usePaymentTerminals({ enabled: allowTerminal });
 	const { data: remoteIntegrations = [] } = usePagarmeIntegrations(allowTerminal);
+	const { data: boletoIntegrations = [] } = useBradescoIntegrations(allowTerminal);
+	const { data: boletoClient } = useClientById({ id: boletoIntegrations.length ? (saleState.state.cliente?.id ?? "") : "" });
+	const boletoBlockedReason = !saleState.state.cliente
+		? "Selecione um cliente"
+		: !isValidCpfCnpj(boletoClient?.cpfCnpj ?? "") ||
+			  !boletoClient?.localizacaoLogradouro ||
+			  !boletoClient.localizacaoNumero ||
+			  !boletoClient.localizacaoBairro ||
+			  !boletoClient.localizacaoCidade ||
+			  !boletoClient.localizacaoEstado ||
+			  !boletoClient.localizacaoCep
+			? "Cliente precisa de CPF/CNPJ válido e endereço completo"
+			: null;
 	const hasTerminalCharge = saleState.state.pagamentos.some((payment) => payment.dispositivoId);
 
 	return (
@@ -459,7 +527,8 @@ export default function PaymentsSection({ saleState, pagamentosEfetivados, allow
 					saleState={saleState}
 					payment={payment}
 					terminals={allowTerminal ? terminals : []}
-					integrations={allowTerminal ? remoteIntegrations : []}
+					integrations={allowTerminal ? [...remoteIntegrations, ...boletoIntegrations] : []}
+					boletoBlockedReason={boletoBlockedReason}
 					storeCredit={storeCredit}
 				/>
 			))}

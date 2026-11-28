@@ -37,9 +37,21 @@ export async function editConfirmedSale(input: TEditConfirmedSaleInput) {
 
 // Cancelamento com estorno de venda CONFIRMADA (financeiro, estoque, cashback e cupons).
 // A mesma rota trata rascunhos, mas para CONFIRMADA exige permissoes.vendas.excluir no servidor.
-export async function cancelConfirmedSale({ id, reason, saleSessionId }: { id: string; reason: string; saleSessionId?: string | null }) {
+export async function cancelConfirmedSale({
+	id,
+	reason,
+	saleSessionId,
+	devolucoesManuais,
+}: {
+	id: string;
+	reason: string;
+	saleSessionId?: string | null;
+	devolucoesManuais?: import("@/schemas/payment-charge-refunds").TManualPaymentChargeRefund[];
+}) {
 	const searchParams = new URLSearchParams({ id, reason });
 	if (saleSessionId) searchParams.set("saleSessionId", saleSessionId);
-	const { data } = await axios.post<{ data: { saleId: string }; message: string }>(`/api/pos/sales/cancel?${searchParams.toString()}`);
+	const { data } = await axios.post<{ data: { saleId: string }; message: string }>(`/api/pos/sales/cancel?${searchParams.toString()}`, {
+		devolucoesManuais,
+	});
 	return data;
 }

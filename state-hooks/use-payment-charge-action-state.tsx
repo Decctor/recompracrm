@@ -9,6 +9,7 @@ export function usePaymentChargeActionState() {
 		metodo: "PIX" as TPaymentMethodEnum,
 		contaFinanceiraId: "",
 		transacaoFinanceiraId: "",
+		dataVencimento: "",
 	}));
 	const updateCharge = useCallback((updates: Partial<typeof state>) => setState((current) => ({ ...current, ...updates })), []);
 	return { state, updateCharge };

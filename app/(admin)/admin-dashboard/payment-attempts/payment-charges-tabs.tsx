@@ -29,6 +29,11 @@ function RemoteCharges() {
 			{query.data?.length === 0 ? <p className="p-6 text-muted-foreground">Nenhuma cobrança exige atenção.</p> : null}
 			{query.data?.map((charge) => (
 				<article key={charge.id} className="flex flex-col gap-3 rounded-xl border p-4">
+					{charge.avisoCertificado ? (
+						<p role="alert" className="text-sm text-destructive">
+							{charge.avisoCertificado}
+						</p>
+					) : null}
 					<div className="flex flex-wrap justify-between gap-2">
 						<div>
 							<p className="font-semibold">
