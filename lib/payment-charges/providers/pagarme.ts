@@ -1,6 +1,7 @@
 import "server-only";
 import { createPagarmeClient } from "@/lib/integrations/pagarme/client";
-import { buildPagarmeOrder, mapPagarmeOrder, PagarmeOrderSchema } from "@/lib/integrations/pagarme/mapping";
+import { buildPagarmeOrder, isPagarmePaidChargeStatus, mapPagarmeOrder, PagarmeOrderSchema } from "@/lib/integrations/pagarme/mapping";
+import { PaymentChargeProviderError } from "./errors";
 import type { TChargeOrderRef, TPaymentChargeProviderAdapter } from "./types";
 import { z } from "zod";
 
@@ -33,10 +34,14 @@ export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
 		if (!order) throw new Error("Pedido ainda não localizado na Pagar.me.");
 		return mapPagarmeOrder(order);
 	},
+	async lookup(ref) {
+		const order = await read(ref);
+		return order ? mapPagarmeOrder(order) : null;
+	},
 	async cancel(ref) {
 		const order = await read(ref);
 		if (!order) throw new Error("Não foi possível confirmar o cancelamento do pedido na Pagar.me.");
-		if (order.status === "paid" || order.charges.some((item) => item.status === "paid")) return mapPagarmeOrder(order);
+		if (order.status === "paid" || order.charges.some((item) => isPagarmePaidChargeStatus(item.status))) return mapPagarmeOrder(order);
 		for (const charge of order.charges.filter((item) => !["canceled", "refunded"].includes(item.status))) await client(ref).refundCharge(charge.id);
 		await client(ref).cancelOrder(order.id);
 		return mapPagarmeOrder(await client(ref).getOrder(order.id));
@@ -44,9 +49,12 @@ export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
 	async refund(ref, valor) {
 		const order = await read(ref);
 		if (!order) throw new Error("Pedido não localizado para estorno.");
-		const paid = order.charges.filter((charge) => charge.status === "paid");
-		if (paid.length !== 1 || Math.abs(paid[0].amount / 100 - valor) > 0.005)
-			throw new Error("Estorno requer conciliação do pagamento no portal Pagar.me.");
+		// A refund already in flight is not requested twice; the next sync observes its outcome.
+		if (order.charges.some((charge) => charge.status === "pending_refund")) return mapPagarmeOrder(order);
+		const paid = order.charges.filter((charge) => isPagarmePaidChargeStatus(charge.status));
+		// Divergent amounts (underpaid/overpaid) and several paid legs are settled by a person in the portal.
+		if (paid.length !== 1 || paid[0].status !== "paid" || Math.abs((paid[0].paid_amount ?? paid[0].amount) / 100 - valor) > 0.005)
+			throw new PaymentChargeProviderError("Estorno requer conciliação do pagamento no portal Pagar.me.", true);
 		await client(ref).refundCharge(paid[0].id, Math.round(valor * 100));
 		return mapPagarmeOrder(await client(ref).getOrder(order.id));
 	},
@@ -54,7 +62,7 @@ export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
 		const order = await read(ref);
 		if (!order) return [];
 		const fees = [];
-		for (const charge of order.charges.filter((item) => ["paid", "refunded"].includes(item.status))) {
+		for (const charge of order.charges.filter((item) => isPagarmePaidChargeStatus(item.status) || item.status === "refunded")) {
 			let cursor: string | undefined;
 			const seen = new Set<string>();
 			do {

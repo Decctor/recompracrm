@@ -38,6 +38,11 @@ export type TPaymentChargeProviderAdapter = {
 	};
 	register(input: TRegisterChargeOrderInput): Promise<TPaymentChargeObservation>;
 	fetch(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
+	/**
+	 * Same as fetch, but `null` when the provider authoritatively says the order does not exist
+	 * (searched by our number). Never registers. Transport and ambiguous errors still throw.
+	 */
+	lookup(ref: TChargeOrderRef): Promise<TPaymentChargeObservation | null>;
 	cancel(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
 	changeDueDate?(ref: TChargeOrderRef, dataVencimento: Date): Promise<TPaymentChargeObservation>;
 	refund?(ref: TChargeOrderRef, valor: number): Promise<TPaymentChargeObservation>;

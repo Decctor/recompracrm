@@ -212,3 +212,156 @@ test("remote local-provider transactions are pending, single and outside the cas
 	assert.equal(rows[0].dataEfetivacao, null);
 	assert.equal(rows[0].provedorStatus, "PENDENTE");
 });
+
+class TestProviderError extends Error {
+	constructor(
+		message: string,
+		public readonly definitive: boolean,
+	) {
+		super(message);
+	}
+}
+function loadRegister({ order, adapter, updates, events, observed }: { order: any; adapter: any; updates: any[]; events: any[]; observed: any[] }) {
+	const tx = {
+		select: () => ({ from: () => ({ where: () => ({ for: async () => [{ id: order.cobrancaId, status: "ABERTA" }] }) }) }),
+		update: () => ({
+			set: (data: any) => ({
+				where: () => {
+					updates.push(data);
+					const result: any = Promise.resolve([]);
+					result.returning = async () => [{ id: order.id }];
+					return result;
+				},
+			}),
+		}),
+		insert: () => ({ values: async (data: unknown) => events.push(data) }),
+	};
+	const noop = () => null;
+	return loadService("lib/payment-charges/register.ts", {
+		"drizzle-orm": { and: noop, eq: noop, inArray: noop, isNull: noop, lt: noop, or: noop, sql: noop },
+		"@/services/drizzle": { db: { ...serialDatabase(tx), update: tx.update, query: { paymentChargeOrders: { findFirst: async () => order } } } },
+		"@/services/drizzle/schema": { paymentCharges: {}, paymentChargeOrders: {}, paymentChargeEvents: {} },
+		"./create": { loadChargeIntegration: async () => ({ integration: { id: "integration", tipo: "PAGARME" }, config: { tipo: "PAGARME" } }) },
+		"./providers": { getPaymentChargeProvider: () => adapter },
+		"./observe": { observePaymentCharge: async (input: unknown) => observed.push(input) },
+		"./providers/errors": { PaymentChargeProviderError: TestProviderError },
+		"./tokens": { buildPaymentChargePublicUrl: () => "https://example.test/pagamento/token" },
+		"@/lib/integrations/bradesco/contracts": { bradescoPollingDate: () => new Date() },
+	});
+}
+const pendingOrder = {
+	id: "order",
+	cobrancaId: "charge",
+	status: "PENDENTE_REGISTRO",
+	numeroProvedor: 7,
+	provedorPedidoId: null,
+	valor: 10,
+	tentativasSincronizacao: 0,
+	cobranca: { moeda: "BRL" },
+};
+const observationOf = (status: string) =>
+	PaymentChargeObservationSchema.parse({
+		versao: 1,
+		status,
+		provedorStatus: status.toLowerCase(),
+		provedorPedidoId: "or_remote",
+		valorPago: status === "PAGO" ? 10 : null,
+		metodo: status === "PAGO" ? "PIX" : null,
+		parcelas: null,
+		dataPagamento: null,
+		artefatos: null,
+	});
+function refusingAdapter(lookup: () => Promise<unknown>, calls: string[]) {
+	return {
+		lookup: async () => {
+			calls.push("lookup");
+			return lookup();
+		},
+		register: async () => {
+			throw new Error("closing must never register");
+		},
+		cancel: async (ref: any) => {
+			calls.push(`cancel:${ref.provedorPedidoId}`);
+			return observationOf("CANCELADO");
+		},
+	};
+}
+test("closing a registration the provider never received closes it locally without registering", async () => {
+	const updates: any[] = [];
+	const events: any[] = [];
+	const observed: any[] = [];
+	const calls: string[] = [];
+	const service = loadRegister({ order: { ...pendingOrder }, adapter: refusingAdapter(async () => null, calls), updates, events, observed });
+	assert.equal(await service.closePaymentChargeOrder("org", "order", "CANCELAMENTO"), "CANCELADO");
+	assert.deepEqual(calls, ["lookup"]);
+	assert.equal(updates[0].status, "CANCELADO");
+	assert.equal(events[0].tipo, "REGISTRO_DESCARTADO");
+	assert.equal(observed.length, 0);
+});
+test("closing a pending registration the provider did receive cancels that provider order", async () => {
+	const calls: string[] = [];
+	const observed: any[] = [];
+	const service = loadRegister({
+		order: { ...pendingOrder },
+		adapter: refusingAdapter(async () => observationOf("REGISTRADO"), calls),
+		updates: [],
+		events: [],
+		observed,
+	});
+	assert.equal(await service.closePaymentChargeOrder("org", "order", "CANCELAMENTO"), "CANCELADO");
+	assert.deepEqual(calls, ["lookup", "cancel:or_remote"]);
+	assert.equal(observed.length, 2);
+});
+test("closing a pending registration that was already paid stops before cancelling", async () => {
+	const calls: string[] = [];
+	const service = loadRegister({
+		order: { ...pendingOrder },
+		adapter: refusingAdapter(async () => observationOf("PAGO"), calls),
+		updates: [],
+		events: [],
+		observed: [],
+	});
+	assert.equal(await service.closePaymentChargeOrder("org", "order", "CANCELAMENTO"), "PAGO");
+	assert.deepEqual(calls, ["lookup"]);
+});
+test("a refund the provider refuses for good stops retrying and asks for a person", async () => {
+	const updates: any[] = [];
+	const service = loadRegister({
+		order: { ...pendingOrder, status: "ESTORNO_SOLICITADO" },
+		adapter: {
+			capabilities: { estorno: true },
+			fetch: async () => observationOf("PAGO"),
+			refund: async () => {
+				throw new TestProviderError("Estorno requer conciliação do pagamento no portal Pagar.me.", true);
+			},
+		},
+		updates,
+		events: [],
+		observed: [],
+	});
+	await assert.rejects(service.synchronizePaymentChargeOrder("org", "order"));
+	assert.equal(updates.at(-1).erroCodigo, "ESTORNO_FALHOU");
+	assert.equal(updates.at(-1).proximaSincronizacaoEm, null);
+});
+test("a refund that keeps failing transiently gives up after the attempt budget", async () => {
+	const updates: any[] = [];
+	const failing = (attempts: number) =>
+		loadRegister({
+			order: { ...pendingOrder, status: "ESTORNO_SOLICITADO", tentativasSincronizacao: attempts },
+			adapter: {
+				capabilities: { estorno: true },
+				fetch: async () => {
+					throw new Error("timeout");
+				},
+			},
+			updates,
+			events: [],
+			observed: [],
+		});
+	await assert.rejects(failing(0).synchronizePaymentChargeOrder("org", "order"));
+	assert.equal(updates.at(-1).erroCodigo, "ESTORNO_PENDENTE");
+	assert.ok(updates.at(-1).proximaSincronizacaoEm instanceof Date);
+	await assert.rejects(failing(11).synchronizePaymentChargeOrder("org", "order"));
+	assert.equal(updates.at(-1).erroCodigo, "ESTORNO_FALHOU");
+	assert.equal(updates.at(-1).proximaSincronizacaoEm, null);
+});

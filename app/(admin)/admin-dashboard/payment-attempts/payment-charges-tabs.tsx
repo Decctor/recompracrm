@@ -5,7 +5,7 @@ import axios from "axios";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { formatToMoney } from "@/lib/formatting";
-import type { TGetAdminPaymentChargesOutput, TResumePaymentChargeOutput } from "@/app/api/admin/payment-charges/route";
+import type { TGetAdminPaymentChargesOutput, TResumePaymentChargeInput, TResumePaymentChargeOutput } from "@/app/api/admin/payment-charges/route";
 import PaymentAttemptsAdminPage from "./payment-attempts-page";
 
 function RemoteCharges() {
@@ -15,7 +15,7 @@ function RemoteCharges() {
 		refetchInterval: 15_000,
 	});
 	const resume = useMutation({
-		mutationFn: async (chargeId: string) => (await axios.post<TResumePaymentChargeOutput>("/api/admin/payment-charges", { chargeId })).data,
+		mutationFn: async (input: TResumePaymentChargeInput) => (await axios.post<TResumePaymentChargeOutput>("/api/admin/payment-charges", input)).data,
 		onSuccess: () => void query.refetch(),
 	});
 	return (
@@ -44,11 +44,26 @@ function RemoteCharges() {
 							</p>
 						</div>
 						{charge.status === "PAGA" ? (
-							<Button disabled={resume.isPending} onClick={() => resume.mutate(charge.id)}>
+							<Button disabled={resume.isPending} onClick={() => resume.mutate({ chargeId: charge.id, action: "RETOMAR_CONSUMO" })}>
 								Retomar consumo
 							</Button>
 						) : null}
+						{charge.estornoPendente ? (
+							<Button variant="outline" disabled={resume.isPending} onClick={() => resume.mutate({ chargeId: charge.id, action: "RETENTAR_ESTORNO" })}>
+								Consultar devolução de novo
+							</Button>
+						) : null}
 					</div>
+					{charge.estornoPendente ? (
+						<p className="text-sm text-destructive">
+							{charge.estornoFalhou
+								? "Venda cancelada e devolução não concluída. Devolva pelo portal do provedor e consulte de novo para fechar a cobrança."
+								: "Venda cancelada com devolução ainda sem confirmação do provedor."}
+						</p>
+					) : null}
+					{charge.contestado ? (
+						<p className="text-sm text-destructive">Pagamento contestado (chargeback). Acompanhe a disputa no portal Pagar.me.</p>
+					) : null}
 					{charge.excedente ? (
 						<p className="text-sm text-destructive">Pagamento excedente: concilie a devolução no portal do provedor. Não efetive a venda novamente.</p>
 					) : null}

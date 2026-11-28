@@ -1,6 +1,6 @@
 import { cancelExpiredShopOrders } from "@/lib/shop/payment-lifecycle";
 import "server-only";
-import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { db } from "@/services/drizzle";
 import { paymentCharges, paymentChargeOrders, integrations } from "@/services/drizzle/schema";
 import { synchronizePaymentChargeOrder } from "./register";
@@ -22,7 +22,12 @@ export async function processPaymentCharges() {
 				and(
 					inArray(integrations.tipo, ENABLED_PAYMENT_CHARGE_INTEGRATIONS),
 					or(
-						inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO", "ESTORNO_SOLICITADO"]),
+						inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO"]),
+						// A refund that gave up waits for a person (admin "Cobranças" → tentar de novo).
+						and(
+							eq(paymentChargeOrders.status, "ESTORNO_SOLICITADO"),
+							or(isNull(paymentChargeOrders.erroCodigo), ne(paymentChargeOrders.erroCodigo, "ESTORNO_FALHOU")),
+						),
 						and(
 							inArray(paymentChargeOrders.status, ["PAGO", "ESTORNADO"]),
 							inArray(paymentCharges.status, ["CONSUMIDA", "ESTORNADA"]),

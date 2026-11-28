@@ -3,8 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "@/services/drizzle";
 import { paymentCharges, paymentChargeOrders, paymentChargeEvents } from "@/services/drizzle/schema";
-import { loadPaymentChargeOrder } from "./register";
-import { observePaymentCharge } from "./observe";
+import { closePaymentChargeOrder } from "./register";
 
 /** Close the local gate before HTTP. A claimed registration must finish/reconcile before cancellation. */
 export async function cancelPaymentCharge({
@@ -42,30 +41,11 @@ export async function cancelPaymentCharge({
 	});
 	if (active) {
 		try {
-			const { adapter, ref, order } = await loadPaymentChargeOrder(organizationId, active.id);
-			if (active.status === "PENDENTE_REGISTRO") {
-				// Resolve a lost registration with the SAME idempotency key before cancellation.
-				// Even if it was never submitted, this creates only the one order and then closes it.
-				const registered = await adapter.register({
-					...ref,
-					cobrancaId: order.cobrancaId,
-					valor: order.valor,
-					moeda: order.cobranca.moeda,
-					metodosAceitos: order.cobranca.metodosAceitos,
-					parcelasMaximas: order.cobranca.parcelasMaximas,
-					pagador: order.cobranca.pagador,
-					divisao: order.cobranca.divisao,
-					dataVencimento: order.dataVencimento,
-					dataExpiracao: order.dataExpiracao,
-				});
-				await observePaymentCharge({ organizationId, orderId: order.id, observation: registered, origin: "CANCELAMENTO" });
-				if (registered.status === "PAGO") throw new createHttpError.Conflict("Pagamento recebido. O cancelamento foi interrompido.");
-				ref.provedorPedidoId = registered.provedorPedidoId;
-			}
-			// Even pending orders may have been accepted after a timeout. Resolve by our number, never assume not registered.
-			const observation = await adapter.cancel(ref);
-			await observePaymentCharge({ organizationId, orderId: active.id, observation, origin: "CANCELAMENTO" });
-			if (!["CANCELADO", "EXPIRADO"].includes(observation.status))
+			// A pending registration is resolved by our number without registering: creating a provider
+			// order (or a bank título, with its fee) only to close it is never the way to cancel.
+			const status = await closePaymentChargeOrder(organizationId, active.id, "CANCELAMENTO");
+			if (status === "PAGO") throw new createHttpError.Conflict("Pagamento recebido. O cancelamento foi interrompido.");
+			if (!["CANCELADO", "EXPIRADO"].includes(status))
 				throw new createHttpError.Conflict("Pagamento recebido ou em processamento. O cancelamento foi interrompido.");
 		} finally {
 			await db.update(paymentChargeOrders).set({ bloqueadoEm: null }).where(eq(paymentChargeOrders.id, active.id));

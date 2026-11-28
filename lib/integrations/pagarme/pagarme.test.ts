@@ -141,3 +141,15 @@ test("remote checkout legs exclude terminals, immediate settlement and unsupport
 		false,
 	);
 });
+test("a payment with a different amount is observed as paid with the received value", () => {
+	const underpaid = mapPagarmeOrder({ ...order, status: "pending", charges: [{ ...order.charges[0], status: "underpaid", paid_amount: 10000 }] });
+	assert.equal(underpaid.status, "PAGO");
+	assert.equal(underpaid.valorPago, 100);
+	assert.equal(underpaid.provedorStatus, "underpaid");
+	const overpaid = mapPagarmeOrder({ ...order, charges: [{ ...order.charges[0], status: "overpaid", paid_amount: 15000 }] });
+	assert.equal(overpaid.status, "PAGO");
+	assert.equal(overpaid.valorPago, 150);
+	const chargeback = mapPagarmeOrder({ ...order, charges: [{ ...order.charges[0], status: "chargedback" }] });
+	assert.equal(chargeback.status, "PAGO");
+	assert.equal(chargeback.provedorStatus, "chargedback");
+});

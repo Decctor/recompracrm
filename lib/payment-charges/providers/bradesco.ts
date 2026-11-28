@@ -34,6 +34,15 @@ export function buildBradescoAdapter(makeClient = createBradescoClient): TPaymen
 			}
 		},
 		fetch: fetchTitle,
+		async lookup(ref) {
+			try {
+				return await fetchTitle(ref);
+			} catch (error) {
+				// TODO(bank): same not-found contract as register; ambiguous errors keep throwing.
+				if (error instanceof BradescoRequestError && error.status === 404) return null;
+				throw error;
+			}
+		},
 		async cancel(ref) {
 			const before = await fetchTitle(ref);
 			if (before.status !== "REGISTRADO") return before;

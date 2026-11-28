@@ -96,7 +96,7 @@ export async function recordRefundRequestInTransaction(tx: DBTransaction, charge
 	const paidOrder = await findPaidPaymentChargeOrder(tx, charge.organizacaoId, charge.id);
 	await tx
 		.update(paymentChargeOrders)
-		.set({ status: "ESTORNO_SOLICITADO", proximaSincronizacaoEm: new Date() })
+		.set({ status: "ESTORNO_SOLICITADO", proximaSincronizacaoEm: new Date(), tentativasSincronizacao: 0, erroCodigo: null, erroMensagem: null })
 		.where(and(eq(paymentChargeOrders.id, paidOrder.id), eq(paymentChargeOrders.status, "PAGO")));
 	await tx.insert(paymentChargeEvents).values({
 		organizacaoId: charge.organizacaoId,

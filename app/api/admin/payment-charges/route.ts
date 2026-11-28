@@ -1,9 +1,10 @@
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { consumePaidPaymentCharge } from "@/lib/payment-charges/consume";
+import { synchronizePaymentChargeOrder } from "@/lib/payment-charges/register";
 import { db } from "@/services/drizzle";
 import { paymentCharges, paymentChargeEvents, paymentChargeOrders, integrations } from "@/services/drizzle/schema";
-import { desc, eq, and, or, inArray, lt, exists, sql } from "drizzle-orm";
+import { desc, eq, and, or, inArray, isNotNull, lt, exists, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -11,6 +12,9 @@ import { certificateWarning } from "@/lib/integrations/bradesco/contracts";
 
 const ResumePaymentChargeInputSchema = z.object({
 	chargeId: z.string({ required_error: "Cobrança não informada.", invalid_type_error: "Cobrança inválida." }).min(1),
+	action: z
+		.enum(["RETOMAR_CONSUMO", "RETENTAR_ESTORNO"], { required_error: "Ação não informada.", invalid_type_error: "Ação inválida." })
+		.default("RETOMAR_CONSUMO"),
 });
 export type TResumePaymentChargeInput = z.infer<typeof ResumePaymentChargeInputSchema>;
 async function getAdminPaymentCharges() {
@@ -50,13 +54,47 @@ async function getAdminPaymentCharges() {
 					.from(paymentChargeEvents)
 					.where(and(eq(paymentChargeEvents.cobrancaId, paymentCharges.id), eq(paymentChargeEvents.tipo, "PAGAMENTO_EXCEDENTE"))),
 			),
+			// Sale cancelled, customer not refunded yet: a refund that failed or is taking over an hour.
+			exists(
+				db
+					.select({ id: paymentChargeOrders.id })
+					.from(paymentChargeOrders)
+					.where(
+						and(
+							eq(paymentChargeOrders.cobrancaId, paymentCharges.id),
+							eq(paymentChargeOrders.status, "ESTORNO_SOLICITADO"),
+							or(isNotNull(paymentChargeOrders.erroCodigo), lt(paymentChargeOrders.dataAtualizacao, new Date(Date.now() - 3_600_000))),
+						),
+					),
+			),
+			// The provider refused the registration of a charge that is still open.
+			and(
+				eq(paymentCharges.status, "ABERTA"),
+				exists(
+					db
+						.select({ id: paymentChargeOrders.id })
+						.from(paymentChargeOrders)
+						.where(and(eq(paymentChargeOrders.cobrancaId, paymentCharges.id), eq(paymentChargeOrders.status, "FALHOU"))),
+				),
+			),
+			// Paid, then disputed or refunded without the store asking.
+			exists(
+				db
+					.select({ id: paymentChargeOrders.id })
+					.from(paymentChargeOrders)
+					.where(
+						and(eq(paymentChargeOrders.cobrancaId, paymentCharges.id), inArray(paymentChargeOrders.provedorStatus, ["chargedback", "pending_refund"])),
+					),
+			),
 		),
 		orderBy: desc(paymentCharges.dataInsercao),
 		limit: 100,
 		with: {
 			integracao: { columns: { configuracao: true } },
 			organizacao: { columns: { nome: true } },
-			registros: { columns: { status: true, provedorPedidoId: true, erroMensagem: true, dataInsercao: true } },
+			registros: {
+				columns: { id: true, status: true, provedorPedidoId: true, provedorStatus: true, erroCodigo: true, erroMensagem: true, dataInsercao: true },
+			},
 			eventos: { where: (fields, { eq }) => eq(fields.tipo, "PAGAMENTO_EXCEDENTE"), columns: { id: true } },
 		},
 	});
@@ -71,6 +109,9 @@ async function getAdminPaymentCharges() {
 			valor: row.valor,
 			dataInsercao: row.dataInsercao,
 			excedente: row.eventos.length > 0,
+			estornoPendente: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO"),
+			estornoFalhou: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO" && order.erroCodigo === "ESTORNO_FALHOU"),
+			contestado: row.registros.some((order) => order.provedorStatus === "chargedback"),
 			registros: row.registros,
 		})),
 		message: "Cobranças consultadas com sucesso.",
@@ -80,6 +121,19 @@ export type TGetAdminPaymentChargesOutput = Awaited<ReturnType<typeof getAdminPa
 async function resumePaymentCharge({ input }: { input: TResumePaymentChargeInput }) {
 	const charge = await db.query.paymentCharges.findFirst({ where: eq(paymentCharges.id, input.chargeId), columns: { organizacaoId: true } });
 	if (!charge) throw new createHttpError.NotFound("Cobrança não encontrada.");
+	if (input.action === "RETENTAR_ESTORNO") {
+		const order = await db.query.paymentChargeOrders.findFirst({
+			where: and(eq(paymentChargeOrders.cobrancaId, input.chargeId), eq(paymentChargeOrders.status, "ESTORNO_SOLICITADO")),
+		});
+		if (!order) throw new createHttpError.Conflict("Esta cobrança não tem devolução pendente.");
+		// Fresh attempt budget. A refund already made in the portal is observed and closed here.
+		await db
+			.update(paymentChargeOrders)
+			.set({ tentativasSincronizacao: 0, erroCodigo: null, erroMensagem: null, proximaSincronizacaoEm: new Date() })
+			.where(eq(paymentChargeOrders.id, order.id));
+		await synchronizePaymentChargeOrder(charge.organizacaoId, order.id);
+		return { data: { chargeId: input.chargeId }, message: "Devolução consultada no provedor." };
+	}
 	return {
 		data: await consumePaidPaymentCharge({ organizationId: charge.organizacaoId, chargeId: input.chargeId }),
 		message: "Consumo retomado com sucesso.",

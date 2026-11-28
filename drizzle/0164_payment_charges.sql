@@ -1,5 +1,12 @@
--- Fundação de cobranças remotas. NÃO usar runner que envolve o arquivo em uma transação.
--- Executar com autocommit: valores novos de enum precisam estar commitados antes do uso.
+-- Fundação de cobranças remotas. NÃO usar runner que envolve o arquivo em uma transação
+-- (scripts/apply-sql-migration.ts embrulha tudo num BEGIN e NÃO serve aqui).
+-- Executar com autocommit, um statement por vez: valores novos de enum precisam estar commitados
+-- antes do uso e o CREATE INDEX CONCURRENTLY do fim não roda dentro de transação.
+-- Fora dos crons da madrugada (23:00–03:00 BRT). As FKs das tabelas novas pegam um lock curto em
+-- ampmais_sales/ampmais_financial_transactions; o lock_timeout faz o statement falhar em vez de
+-- enfileirar escritas atrás de uma transação longa (incidente da 0146). Se falhar, rodar de novo.
+SET lock_timeout = '5s';
+
 ALTER TYPE "integration_type" ADD VALUE IF NOT EXISTS 'PAGARME';
 ALTER TYPE "integration_type" ADD VALUE IF NOT EXISTS 'BRADESCO_COBRANCA';
 ALTER TYPE "sale_attendance_status" ADD VALUE IF NOT EXISTS 'AGUARDANDO_PAGAMENTO';
@@ -97,15 +104,29 @@ CREATE TABLE IF NOT EXISTS "ampmais_payment_charge_events" (
 CREATE INDEX IF NOT EXISTS "idx_payment_charge_events_cobranca" ON "ampmais_payment_charge_events" ("cobranca_id", "data_insercao");
 CREATE INDEX IF NOT EXISTS "idx_payment_charge_events_organizacao" ON "ampmais_payment_charge_events" ("organizacao_id");
 
+-- Coluna anulável e sem default: só catálogo, sem rewrite. O ACCESS EXCLUSIVE é instantâneo.
 ALTER TABLE "ampmais_financial_transactions" ADD COLUMN IF NOT EXISTS "cobranca_id" varchar(255);
+
+-- NOT VALID: as constraints valem para linhas novas sem varrer a tabela sob ACCESS EXCLUSIVE.
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_financial_transactions_cobranca') THEN
         ALTER TABLE "ampmais_financial_transactions" ADD CONSTRAINT "fk_financial_transactions_cobranca"
-            FOREIGN KEY ("cobranca_id") REFERENCES "ampmais_payment_charges"("id") ON DELETE set null;
+            FOREIGN KEY ("cobranca_id") REFERENCES "ampmais_payment_charges"("id") ON DELETE set null NOT VALID;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_financial_transactions_executor_exclusivo') THEN
         ALTER TABLE "ampmais_financial_transactions" ADD CONSTRAINT "chk_financial_transactions_executor_exclusivo"
-            CHECK ("tentativa_pagamento_id" IS NULL OR "cobranca_id" IS NULL);
+            CHECK ("tentativa_pagamento_id" IS NULL OR "cobranca_id" IS NULL) NOT VALID;
     END IF;
 END $$;
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_financial_transactions_cobranca" ON "ampmais_financial_transactions" ("cobranca_id") WHERE "cobranca_id" IS NOT NULL;
+
+-- VALIDATE varre a tabela com SHARE UPDATE EXCLUSIVE: leituras e escritas seguem. A coluna é toda
+-- nula, então a varredura só confirma. Idempotente: validar de novo é no-op.
+ALTER TABLE "ampmais_financial_transactions" VALIDATE CONSTRAINT "fk_financial_transactions_cobranca";
+ALTER TABLE "ampmais_financial_transactions" VALIDATE CONSTRAINT "chk_financial_transactions_executor_exclusivo";
+
+-- Fora de transação. Se falhar no meio, deixa um índice INVALID: DROP INDEX CONCURRENTLY
+-- "idx_financial_transactions_cobranca" e rodar de novo. Conferir pg_index.indisvalid = true.
+-- Sem lock_timeout aqui: o CONCURRENTLY espera as transações antigas terminarem SEM bloquear
+-- escritas, e o timeout de 5s o derrubaria à toa.
+RESET lock_timeout;
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "idx_financial_transactions_cobranca" ON "ampmais_financial_transactions" ("cobranca_id") WHERE "cobranca_id" IS NOT NULL;

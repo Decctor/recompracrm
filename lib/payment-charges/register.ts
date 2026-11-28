@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "@/services/drizzle";
-import { paymentCharges, paymentChargeOrders } from "@/services/drizzle/schema";
+import { paymentCharges, paymentChargeOrders, paymentChargeEvents } from "@/services/drizzle/schema";
 import type { TPaymentChargePayer } from "@/schemas/payment-charges";
 import { getPaymentChargeProvider } from "./providers";
 import { loadChargeIntegration } from "./create";
@@ -31,14 +31,106 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 	return { order, adapter, ref };
 }
 
+/**
+ * Resolve a PENDENTE_REGISTRO order by our number WITHOUT registering it. Paths that only want to
+ * close or check an order (cancellation, expiry, bank reconciliation) must never create a provider
+ * order or a bank título just to settle the doubt. `null` = the provider says it does not exist.
+ */
+export async function lookupPaymentChargeOrder(organizationId: string, orderId: string, origin: string) {
+	const { adapter, ref } = await loadPaymentChargeOrder(organizationId, orderId);
+	const observation = await adapter.lookup(ref);
+	if (observation) await observePaymentCharge({ organizationId, orderId, observation, origin });
+	return observation;
+}
+
+/**
+ * Close one provider order. A pending registration the provider never received is closed locally;
+ * a registered one is cancelled at the provider and only closed on its confirmation. Returns the
+ * final observed status, or PAGO when the payer got there first.
+ */
+export async function closePaymentChargeOrder(organizationId: string, orderId: string, origin: string) {
+	const { order, adapter, ref } = await loadPaymentChargeOrder(organizationId, orderId);
+	if (order.status === "PENDENTE_REGISTRO") {
+		const found = await adapter.lookup(ref);
+		if (!found) {
+			await db.transaction(async (tx) => {
+				const [charge] = await tx.select().from(paymentCharges).where(eq(paymentCharges.id, order.cobrancaId)).for("update");
+				const [closed] = await tx
+					.update(paymentChargeOrders)
+					.set({
+						status: "CANCELADO",
+						bloqueadoEm: null,
+						erroCodigo: null,
+						erroMensagem: null,
+						versao: sql`${paymentChargeOrders.versao} + 1`,
+					})
+					.where(and(eq(paymentChargeOrders.id, order.id), eq(paymentChargeOrders.status, "PENDENTE_REGISTRO")))
+					.returning({ id: paymentChargeOrders.id });
+				if (closed)
+					await tx.insert(paymentChargeEvents).values({
+						organizacaoId: organizationId,
+						cobrancaId: order.cobrancaId,
+						registroId: order.id,
+						origem: origin,
+						tipo: "REGISTRO_DESCARTADO",
+						statusAnterior: charge.status,
+						statusPosterior: charge.status,
+						descricao: "O provedor não tinha este registro. Encerrado sem registrar.",
+					});
+			});
+			return "CANCELADO" as const;
+		}
+		await observePaymentCharge({ organizationId, orderId, observation: found, origin });
+		if (found.status !== "REGISTRADO") return found.status;
+		ref.provedorPedidoId = found.provedorPedidoId;
+	}
+	if (order.status !== "PENDENTE_REGISTRO" && order.status !== "REGISTRADO") return order.status;
+	const observation = await adapter.cancel(ref);
+	await observePaymentCharge({ organizationId, orderId, observation, origin });
+	return observation.status;
+}
+
+/** Refund retries stop here; past it a person settles the refund (admin "Cobranças"). */
+export const MAX_REFUND_SYNC_ATTEMPTS = 12;
+
+async function recordRefundAttempt(
+	order: { id: string; tentativasSincronizacao: number },
+	{ giveUp: definitive, pending }: { giveUp: boolean; pending: boolean },
+) {
+	const attempts = order.tentativasSincronizacao + 1;
+	const giveUp = definitive || attempts >= MAX_REFUND_SYNC_ATTEMPTS;
+	const backoff = pending ? 5 * 60 : Math.min(3600, 30 * 2 ** Math.min(7, order.tentativasSincronizacao));
+	// Fixed copy: this message reaches the store's sale screen, provider error text stays in the logs.
+	await db
+		.update(paymentChargeOrders)
+		.set({
+			bloqueadoEm: null,
+			tentativasSincronizacao: attempts,
+			proximaSincronizacaoEm: giveUp ? null : new Date(Date.now() + backoff * 1000),
+			erroCodigo: giveUp ? "ESTORNO_FALHOU" : "ESTORNO_PENDENTE",
+			erroMensagem: giveUp
+				? "A devolução não foi concluída no provedor. Devolva pelo portal e consulte de novo pelo painel."
+				: "A devolução ainda não foi confirmada pelo provedor. Nova consulta automática.",
+		})
+		.where(and(eq(paymentChargeOrders.id, order.id), eq(paymentChargeOrders.status, "ESTORNO_SOLICITADO")));
+}
+
 /** A pending row survives every timeout; retry reuses its number and provider idempotency key. */
 export async function synchronizePaymentChargeOrder(organizationId: string, orderId: string) {
 	const { order, adapter, ref } = await loadPaymentChargeOrder(organizationId, orderId);
 	try {
 		if (order.status === "ESTORNO_SOLICITADO") {
 			const current = await adapter.fetch(ref);
-			if (current.status !== "ESTORNADO" && adapter.refund && adapter.capabilities.estorno) await adapter.refund(ref, order.valor);
-			await observePaymentCharge({ organizationId, orderId, observation: await adapter.fetch(ref), origin: "ESTORNO" });
+			if (current.status !== "ESTORNADO") {
+				if (!adapter.refund || !adapter.capabilities.estorno)
+					throw new PaymentChargeProviderError("Este provedor não faz estorno integrado. Devolva pelo banco e registre a devolução.", true);
+				await adapter.refund(ref, order.valor);
+			}
+			const after = await adapter.fetch(ref);
+			await observePaymentCharge({ organizationId, orderId, observation: after, origin: "ESTORNO" });
+			// Accepted but not finished at the provider: poll again, and count it so a refund that never
+			// completes reaches a person instead of polling forever.
+			if (after.status !== "ESTORNADO") await recordRefundAttempt(order, { giveUp: false, pending: true });
 			return;
 		}
 		const observation =
@@ -76,6 +168,11 @@ export async function synchronizePaymentChargeOrder(organizationId: string, orde
 				.where(eq(paymentChargeOrders.id, order.id));
 		}
 	} catch (error) {
+		if (order.status === "ESTORNO_SOLICITADO") {
+			console.error("[payment-charges] Estorno não concluído.", { orderId, error });
+			await recordRefundAttempt(order, { giveUp: error instanceof PaymentChargeProviderError && error.definitive, pending: false });
+			throw error;
+		}
 		if (order.status === "PENDENTE_REGISTRO" && error instanceof PaymentChargeProviderError && error.definitive) {
 			await db
 				.update(paymentChargeOrders)
@@ -154,11 +251,8 @@ export async function registerPaymentCharge({
 		return { ...active, expired: false };
 	});
 	if (order.expired) {
-		const { adapter, ref } = await loadPaymentChargeOrder(organizationId, order.id);
-		const observation = await adapter.cancel(ref);
-		await observePaymentCharge({ organizationId, orderId: order.id, observation, origin: "PAGINA_PUBLICA" });
-		if (!["CANCELADO", "EXPIRADO"].includes(observation.status))
-			throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");
+		const status = await closePaymentChargeOrder(organizationId, order.id, "PAGINA_PUBLICA");
+		if (!["CANCELADO", "EXPIRADO"].includes(status)) throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");
 		return registerPaymentCharge({ organizationId, chargeId, payer });
 	}
 	if (order.status === "PENDENTE_REGISTRO") {

@@ -4,7 +4,8 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import test from "node:test";
 import { z } from "zod";
-import { buildPagarmeOrder, mapPagarmeOrder, PagarmeOrderSchema } from "./mapping";
+import { buildPagarmeOrder, isPagarmePaidChargeStatus, mapPagarmeOrder, PagarmeOrderSchema } from "./mapping";
+import { PaymentChargeProviderError } from "../../payment-charges/providers/errors";
 
 function adapter(client: any) {
 	const testModule = { exports: {} as any };
@@ -19,10 +20,12 @@ function adapter(client: any) {
 			id === "zod"
 				? { z }
 				: id.endsWith("/mapping")
-					? { buildPagarmeOrder, mapPagarmeOrder, PagarmeOrderSchema }
-					: id.endsWith("/client")
-						? { createPagarmeClient: () => client }
-						: {},
+					? { buildPagarmeOrder, isPagarmePaidChargeStatus, mapPagarmeOrder, PagarmeOrderSchema }
+					: id.endsWith("/errors")
+						? { PaymentChargeProviderError }
+						: id.endsWith("/client")
+							? { createPagarmeClient: () => client }
+							: {},
 	});
 	return testModule.exports.pagarmePaymentChargeProvider;
 }
@@ -86,4 +89,36 @@ test("payables follow cursors and the current charge id after antifraud, aggrega
 test("an absent remote order cannot be assumed canceled after a timeout", async () => {
 	const provider = adapter({ findOrders: async () => ({ data: [] }) });
 	await assert.rejects(provider.cancel({ ...ref, provedorPedidoId: null }), /confirmar o cancelamento/);
+});
+test("lookup returns null for an order the provider never received, without creating one", async () => {
+	const provider = adapter({
+		findOrders: async () => ({ data: [] }),
+		createOrder: async () => {
+			throw new Error("must not create");
+		},
+	});
+	assert.equal(await provider.lookup({ ...ref, provedorPedidoId: null }), null);
+});
+test("cancel seeing an underpaid charge keeps the money and never refunds it", async () => {
+	const provider = adapter({
+		getOrder: async () => ({ ...paidOrder, status: "pending", charges: [{ ...paidOrder.charges[0], status: "underpaid", paid_amount: 9000 }] }),
+		cancelOrder: async () => {
+			throw new Error("must not cancel");
+		},
+		refundCharge: async () => {
+			throw new Error("must not refund");
+		},
+	});
+	const observation = await provider.cancel(ref);
+	assert.equal(observation.status, "PAGO");
+	assert.equal(observation.valorPago, 90);
+});
+test("refund of a divergent payment is definitive and left to the portal", async () => {
+	const provider = adapter({
+		getOrder: async () => ({ ...paidOrder, charges: [{ ...paidOrder.charges[0], status: "overpaid", paid_amount: 11000 }] }),
+		refundCharge: async () => {
+			throw new Error("must not refund");
+		},
+	});
+	await assert.rejects(provider.refund(ref, 100), (error: any) => error.definitive === true);
 });

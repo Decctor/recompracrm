@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "@/services/drizzle";
 import { paymentCharges, paymentChargeOrders, integrations } from "@/services/drizzle/schema";
-import { synchronizePaymentChargeOrder } from "./register";
+import { lookupPaymentChargeOrder, synchronizePaymentChargeOrder } from "./register";
 import { consumePaidPaymentCharge } from "./consume";
 
 /** Must run before reconciliation's financial transaction, never HTTP under a DB lock. */
@@ -24,7 +24,9 @@ export async function reconcileBradescoPaymentCharge(organizationId: string, tra
 		const order = await db.query.paymentChargeOrders.findFirst({
 			where: and(eq(paymentChargeOrders.cobrancaId, charge.id), inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO", "PAGO"])),
 		});
-		if (order) await synchronizePaymentChargeOrder(organizationId, order.id);
+		// Reconciliation checks the bank; it never registers a título that is still pending.
+		if (order?.status === "PENDENTE_REGISTRO") await lookupPaymentChargeOrder(organizationId, order.id, "CONCILIACAO");
+		else if (order) await synchronizePaymentChargeOrder(organizationId, order.id);
 	}
 	const current = await db.query.paymentCharges.findFirst({ where: eq(paymentCharges.id, charge.id) });
 	if (current?.status !== "CONSUMIDA")

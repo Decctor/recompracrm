@@ -57,10 +57,17 @@ export default function SalePaymentCharges({
 						<p>
 							{charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.dataVencimento
 								? `Boleto vence ${new Date(charge.registros[0].dataVencimento).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`
-								: labels[charge.status]}
+								: charge.devolucao
+									? "Devolução solicitada ao provedor"
+									: labels[charge.status]}
 						</p>
 						<strong>{formatToMoney(charge.valor)}</strong>
 					</div>
+					{charge.devolucao?.falhou ? (
+						<p role="alert" className="text-sm text-destructive">
+							A devolução ao cliente não foi concluída no provedor. Devolva pelo portal do provedor; o suporte fecha a cobrança em seguida.
+						</p>
+					) : null}
 					{charge.excedente ? (
 						<p className="text-sm text-destructive">
 							Recebido a mais: consulte o pedido no portal Pagar.me para devolver o excedente. Não receba esta venda novamente.

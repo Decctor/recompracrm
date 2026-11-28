@@ -81,7 +81,10 @@ Conta de repasse: `FIRST_PARTY_ACCOUNT_KEYS.PAGARME(integracaoId)` e
 2. Revisar e aplicar `drizzle/0164_payment_charges.sql` por conexão administrativa com **autocommit**.
    Não usar `scripts/apply-sql-migration.ts`, que envolve o arquivo inteiro em uma transação.
    Os `ALTER TYPE ... ADD VALUE` precisam estar commitados antes de referências aos novos valores.
-   Arquivo reexecutável com `IF NOT EXISTS`; não exige backfill de vendas.
+   Arquivo reexecutável com `IF NOT EXISTS`; não exige backfill de vendas. Em
+   `ampmais_financial_transactions` nada varre a tabela sob lock exclusivo: FK e CHECK entram
+   `NOT VALID` e são validadas em seguida (`SHARE UPDATE EXCLUSIVE`), o índice único é
+   `CONCURRENTLY` e o arquivo roda com `lock_timeout = 5s` (exceto o índice). Fora da madrugada.
 3. Publicar o código após as tabelas/coluna existirem. Validar terminal e operações financeiras
    existentes antes de habilitar qualquer criação de cobrança na fase 1.
 
@@ -136,7 +139,18 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
    suporte; o polling do cron é a rede de segurança. Não reinterprete o payload como prova de pagamento.
 7. Venda cancelada e ordem `ESTORNO_SOLICITADO`: a devolução ainda depende da confirmação externa.
    Cron reconsulta e retoma; só `ESTORNADA` comprova o lançamento de saída. A taxa original não é
-   apagada no cancelamento; eventuais devoluções de tarifa exigem conciliação.
+   apagada no cancelamento; eventuais devoluções de tarifa exigem conciliação. Cada consulta sem
+   `ESTORNADO` conta uma tentativa (`ESTORNO_PENDENTE`); depois de `MAX_REFUND_SYNC_ATTEMPTS`, ou de
+   uma recusa definitiva (pagamento divergente, provedor sem estorno), a ordem fica `ESTORNO_FALHOU`
+   e o cron para. Ela aparece no admin “Cobranças” e na venda (“a devolução não foi concluída”).
+   Devolva pelo portal e use “Consultar devolução de novo”: a consulta observa o estorno feito e fecha.
+8. Cancelar, expirar ou conciliar **nunca registra**. Ordem `PENDENTE_REGISTRO` é resolvida por
+   `adapter.lookup` (busca pelo nosso número): encontrada, é observada e cancelada no provedor;
+   ausente, vira `CANCELADO` localmente com evento `REGISTRO_DESCARTADO`. Registrar só para cancelar
+   criaria um título Bradesco (com tarifa) ou um pedido Pagar.me sem motivo.
+9. Pagar.me `underpaid`/`overpaid` chegam como `PAGO` com o `paid_amount` recebido; a máquina de
+   estados deixa a cobrança `INCERTA` (nunca consome valor divergente) e o estorno integrado recusa:
+   concilie pelo portal. `chargedback` e `pending_refund` ficam em `provedorStatus` e aparecem no admin.
 
 ## Deploy e homologação da fase 1
 

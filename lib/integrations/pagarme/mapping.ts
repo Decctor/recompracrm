@@ -87,14 +87,26 @@ export function buildPagarmeOrder(input: TRegisterChargeOrderInput) {
 	};
 }
 
+/**
+ * Charge states in which money reached the store. `underpaid`/`overpaid` are real payments with a
+ * divergent amount: they become PAGO with the received `paid_amount`, and the state machine turns
+ * the charge INCERTA instead of consuming it. `chargedback` and `pending_refund` were paid too; the
+ * provider status travels in `provedorStatus` so an admin sees the dispute or the refund in flight.
+ */
+const PAID_CHARGE_STATUSES = ["paid", "overpaid", "underpaid", "chargedback", "pending_refund"] as const;
+export function isPagarmePaidChargeStatus(status: string) {
+	return (PAID_CHARGE_STATUSES as readonly string[]).includes(status);
+}
+
 export function mapPagarmeOrder(payload: unknown): TPaymentChargeObservation {
 	const order = PagarmeOrderSchema.parse(payload);
-	const paid = order.charges.filter((charge) => charge.status === "paid");
+	const paid = order.charges.filter((charge) => isPagarmePaidChargeStatus(charge.status));
 	const refunded = order.charges.length > 0 && order.charges.every((charge) => charge.status === "refunded");
 	const checkout = order.checkouts[0];
+	// Paid evidence wins over the order status: an underpaid order may still read "pending".
 	const status = refunded
 		? "ESTORNADO"
-		: order.status === "paid" && paid.length > 0
+		: paid.length > 0
 			? "PAGO"
 			: order.status === "canceled"
 				? "CANCELADO"
@@ -103,10 +115,11 @@ export function mapPagarmeOrder(payload: unknown): TPaymentChargeObservation {
 					: "REGISTRADO";
 	const charge = paid[0];
 	const method = charge?.payment_method ?? charge?.last_transaction?.transaction_type;
+	const unusual = paid.find((item) => item.status !== "paid");
 	return PaymentChargeObservationSchema.parse({
 		versao: 1,
 		status,
-		provedorStatus: order.status,
+		provedorStatus: unusual?.status ?? order.status,
 		provedorPedidoId: order.id,
 		valorPago: status === "PAGO" ? paid.reduce((sum, item) => sum + (item.paid_amount ?? item.amount), 0) / 100 : null,
 		metodo: method === "pix" ? "PIX" : method === "credit_card" ? "CARTAO_CREDITO" : method === "boleto" ? "BOLETO" : null,

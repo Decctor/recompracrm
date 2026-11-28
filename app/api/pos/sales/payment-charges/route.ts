@@ -39,6 +39,11 @@ const PaymentChargeActionInputSchema = z.object({
 	contaFinanceiraId: text("Conta financeira").optional(),
 });
 export type TPaymentChargeActionInput = z.infer<typeof PaymentChargeActionInputSchema>;
+function resolveRefundState(orders: { status: string; erroCodigo: string | null; erroMensagem: string | null }[]) {
+	const order = orders.find((item) => item.status === "ESTORNO_SOLICITADO");
+	if (!order) return null;
+	return { falhou: order.erroCodigo === "ESTORNO_FALHOU", mensagem: order.erroMensagem };
+}
 async function getSalePaymentCharges({ input, organizationId }: { input: TGetSalePaymentChargesInput; organizationId: string }) {
 	const rows = await db.query.paymentCharges.findMany({
 		where: and(eq(paymentCharges.organizacaoId, organizationId), eq(paymentCharges.vendaId, input.saleId)),
@@ -62,6 +67,7 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 			metodosAceitos: row.metodosAceitos,
 			dataInsercao: row.dataInsercao,
 			excedente: row.eventos.length > 0,
+			devolucao: resolveRefundState(row.registros),
 			registros: row.registros.map((order) => ({
 				id: order.id,
 				status: order.status,
