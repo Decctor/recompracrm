@@ -1,6 +1,6 @@
 import { appApiHandler } from "@/lib/app-api";
 import { createPublicRequestLimiter } from "@/lib/http/rate-limit";
-import { hashPaymentChargeToken } from "@/lib/payment-charges/tokens";
+import { getPaymentChargeToken, hashPaymentChargeToken, verifyPaymentChargeToken } from "@/lib/payment-charges/tokens";
 import { registerPaymentCharge } from "@/lib/payment-charges/register";
 import { isValidCPF } from "@/lib/validation";
 import { PaymentChargePayerSchema } from "@/schemas/payment-charges";
@@ -36,7 +36,12 @@ async function findCharge(token: string) {
 			},
 		},
 	});
-	if (!charge) throw new createHttpError.NotFound("Link de pagamento não encontrado.");
+	if (
+		!charge ||
+		!verifyPaymentChargeToken(token, charge.tokenPublicoHash) ||
+		!verifyPaymentChargeToken(getPaymentChargeToken(charge.id), charge.tokenPublicoHash)
+	)
+		throw new createHttpError.NotFound("Link de pagamento não encontrado.");
 	return charge;
 }
 async function getPublicPaymentCharge({ token }: { token: string }) {
@@ -66,13 +71,11 @@ async function getPublicPaymentCharge({ token }: { token: string }) {
 export type TGetPublicPaymentChargeOutput = Awaited<ReturnType<typeof getPublicPaymentCharge>>;
 async function createPublicPaymentOrder({ input }: { input: TCreatePublicPaymentOrderInput }) {
 	const charge = await findCharge(input.token);
-	const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
 	return {
 		data: await registerPaymentCharge({
 			organizationId: charge.organizacaoId,
 			chargeId: charge.id,
 			payer: input.payer,
-			returnUrl: baseUrl ? new URL(`/pagamento/${input.token}`, baseUrl).href : undefined,
 		}),
 		message: "Pagamento preparado com sucesso.",
 	};

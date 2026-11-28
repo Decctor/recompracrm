@@ -1,12 +1,19 @@
 import "server-only";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { readIntegrationSecretsKey } from "@/lib/integrations/secrets";
 
 export function hashPaymentChargeToken(token: string) {
 	return createHash("sha256").update(token).digest("hex");
 }
-export function createPaymentChargeToken() {
-	const token = randomBytes(32).toString("base64url");
-	return { token, hash: hashPaymentChargeToken(token) };
+/** Domain-separated from the AES key; never expose or persist the derived signing key. */
+export function getPaymentChargeToken(chargeId: string) {
+	const key = Buffer.from(hkdfSync("sha256", readIntegrationSecretsKey(), Buffer.alloc(0), "payment-charge-link-key:v1", 32));
+	return createHmac("sha256", key).update(`payment-charge-link:v1:${chargeId}`).digest("base64url");
+}
+
+export function buildPaymentChargePublicUrl(chargeId: string) {
+	// Same canonical origin resolution as absoluteUrl and OAuth redirects.
+	return new URL(`/pagamento/${getPaymentChargeToken(chargeId)}`, process.env.NEXT_PUBLIC_APP_URL).href;
 }
 export function verifyPaymentChargeToken(token: string, hash: string) {
 	const expected = Buffer.from(hash, "hex");

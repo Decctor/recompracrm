@@ -29,14 +29,7 @@ export default function SalePaymentCharges({
 }) {
 	const query = useSalePaymentCharges(saleId);
 	const router = useRouter();
-	const [links, setLinks] = useState<Record<string, string>>({});
 	const [action, setAction] = useState<{ action: "GERAR" | "CANCELAR" | "RECEBER"; chargeId?: string; transactionId?: string } | null>(null);
-	const availableLinks = { ...links };
-	if (typeof window !== "undefined")
-		for (const charge of query.data ?? []) {
-			const url = sessionStorage.getItem(`payment-charge-url:${charge.id}`);
-			if (url) availableLinks[charge.id] = url;
-		}
 	const pending = payments.filter(
 		(payment) =>
 			!payment.dataEfetivacao &&
@@ -64,13 +57,7 @@ export default function SalePaymentCharges({
 							Recebido a mais: consulte o pedido no portal Pagar.me para devolver o excedente. Não receba esta venda novamente.
 						</p>
 					) : null}
-					{availableLinks[charge.id] && charge.status === "ABERTA" ? (
-						<PaymentChargeShare url={availableLinks[charge.id]} chargeId={charge.id} />
-					) : charge.status === "ABERTA" ? (
-						<p className="text-xs text-muted-foreground">
-							O link foi exibido na criação. Para reenviar, use o navegador em que a cobrança foi gerada ou a mensagem já compartilhada.
-						</p>
-					) : null}
+					{charge.urlPublica && charge.status === "ABERTA" ? <PaymentChargeShare url={charge.urlPublica} /> : null}
 					<details className="text-xs">
 						<summary className="cursor-pointer">Histórico de registros ({charge.registros.length})</summary>
 						{charge.registros.map((order) => (
@@ -109,11 +96,7 @@ export default function SalePaymentCharges({
 					{...action}
 					saleId={saleId}
 					closeModal={() => setAction(null)}
-					onSuccess={(result) => {
-						if (result.url) {
-							sessionStorage.setItem(`payment-charge-url:${result.id}`, result.url);
-							setLinks((current) => ({ ...current, [result.id]: result.url! }));
-						}
+					onSuccess={() => {
 						void query.refetch();
 						if (action.action === "CANCELAR") router.push(appRoutes.sales.edit(saleId));
 					}}

@@ -3,7 +3,6 @@ import test from "node:test";
 import { buildPagarmeOrder, mapPagarmeOrder, pagarmeExpiration } from "./mapping";
 import { createPagarmeClient, PagarmeRequestError } from "./client";
 import { encryptIntegrationSecret } from "@/lib/integrations/secrets";
-import { createPaymentChargeToken, verifyPaymentChargeToken } from "@/lib/payment-charges/tokens";
 import { createPublicRequestLimiter } from "@/lib/http/rate-limit";
 import type { TPagarmeIntegrationConfig } from "@/schemas/integrations";
 import { isCheckoutPaymentSplitValid, getDefaultCheckoutPaymentSplit } from "@/lib/payments/schemas";
@@ -113,15 +112,6 @@ test("transport fixture verifies Basic auth and environment without network or p
 		if (previous === undefined) delete process.env.INTEGRATION_SECRETS_KEY;
 		else process.env.INTEGRATION_SECRETS_KEY = previous;
 	}
-});
-test("public and webhook tokens are random and compare hashes safely", () => {
-	const first = createPaymentChargeToken();
-	const second = createPaymentChargeToken();
-	assert.equal(first.token.length, 43);
-	assert.notEqual(first.token, second.token);
-	assert.equal(verifyPaymentChargeToken(first.token, first.hash), true);
-	assert.equal(verifyPaymentChargeToken(second.token, first.hash), false);
-	assert.equal(verifyPaymentChargeToken(first.token, "bad"), false);
 });
 test("public limiter rejects a burst and frees expired windows without unbounded growth", () => {
 	const limiter = createPublicRequestLimiter({ limit: 2, windowMs: 100, maxKeys: 1 });

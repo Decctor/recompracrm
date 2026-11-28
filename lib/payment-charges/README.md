@@ -18,6 +18,22 @@ as duas primeiras tabelas são as projeções autoritativas. O terminal continua
   propagar falhas. Os efeitos continuam sujeitos às políticas e à idempotência dos serviços atuais.
 - `../integrations/secrets.ts`: AES-256-GCM, nonce aleatório de 12 bytes, tag de 16 bytes e AAD
   `integration-secret:v1`; `cifra` é base64 de nonce + tag + texto cifrado. Nunca importar no cliente.
+- `tokens.ts`: token determinístico `base64url(HMAC-SHA256(chave, "payment-charge-link:v1:" + cobrancaId))`.
+  A chave de assinatura tem 32 bytes derivados de `INTEGRATION_SECRETS_KEY` com HKDF-SHA256,
+  salt vazio e info `payment-charge-link-key:v1`, separado do uso da chave em AES. O ID é gerado
+  antes do insert; o banco continua guardando somente `SHA-256(token)` e a consulta pública usa
+  esse hash, com verificação em tempo constante. `getPaymentChargeToken` e
+  `buildPaymentChargePublicUrl` são exclusivos do servidor; a URL absoluta usa `NEXT_PUBLIC_APP_URL`.
+  Confirmação do PDV, geração avulsa e consulta autenticada da venda retornam `urlPublica`;
+  membros com acesso à venda podem copiar/reenviar em qualquer navegador. O registro no provedor
+  deriva o retorno da cobrança também quando retomado pelo cron, sem depender de estado do navegador.
+
+**Aviso operacional:** trocar `INTEGRATION_SECRETS_KEY` invalida todos os links existentes e torna
+os segredos cifrados com a chave anterior ilegíveis. Rotação exige preservar a chave anterior,
+decifrar/recifrar os segredos e planejar a atualização dos hashes e o reenvio dos links.
+A consulta pública também confere a derivação com a chave atual, recusando tokens da chave anterior.
+Cobranças criadas pela implementação anterior com token aleatório devem ser encerradas e recriadas
+antes de compartilhar links com esta versão; não há migração automática nem alteração de schema.
 
 ## Invariantes e integração das próximas fases
 
@@ -139,10 +155,6 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 ## Limitações e desvios conhecidos
 
 - Descoberta automática do ID da conta foi substituída por entrada do ID do painel (acima).
-- O token bruto é devolvido só na criação; o banco guarda apenas o hash. Copiar/reenviar no detalhe
-  funciona na mesma aba/sessão do navegador, que guarda a URL em `sessionStorage`. Outro navegador
-  precisa da mensagem/link já compartilhado; recuperação cross-device exige um contrato adicional
-  de token cifrado/recuperável, sem invalidar links existentes.
 - A UI da fase 1 oferece Pix/cartão e até 12 parcelas sem juros. O backend aceita boleto com cliente,
   documento, endereço e vencimento, mas não há seletor/formulário de boleto na UI Pagar.me. A página
   pública coleta CPF; CNPJ e complemento de endereço público ficam para evolução do pagador.
@@ -154,15 +166,14 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
   decomposição “a liberar/livre” ainda não foi adicionada à listagem de contas financeiras.
 - O limitador público é por processo, com memória limitada; proteção distribuída deve ser aplicada
   também na borda. Não é uma garantia global entre instâncias serverless.
-- Retorno ao token no checkout só é enviado quando a página pública inicia o registro e
-  `NEXT_PUBLIC_APP_URL` está presente; um registro retomado exclusivamente pelo cron não tem token bruto.
 - Contestações são apenas arquivadas/registradas. Repasses, estorno parcial, devolução automática de
   excedentes, reversão de tarifas e envio oficial de WhatsApp continuam fora desta etapa.
 
 ## Handoff para fases 2 e 3
 
 - Chame `createPaymentCharge` dentro da transação da venda com `origin`, `expiresAt`, `dueDate` e
-  `payer` adequados; retorne a URL uma vez. A fase 2 precisa implementar retenção/liberação de
+  `payer` adequados; use `urlPublica` ou `buildPaymentChargePublicUrl(cobrancaId)` para compartilhar.
+  A fase 2 precisa implementar retenção/liberação de
   atendimento e cancelamento da venda após expiração **da cobrança**; o worker atual só expira a cobrança.
 - Reutilize `registerPaymentCharge`, `synchronizePaymentChargeOrder`, `observePaymentCharge` e
   `consumePaidPaymentCharge`. Observações precisam vir de consulta autenticada. Preserve o evento

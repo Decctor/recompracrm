@@ -158,7 +158,7 @@ const SaleSuccessSchema = z
 		// Cobrança enviada à maquininha: a venda está confirmada, mas o pagamento só efetiva quando
 		// o terminal aprovar. A tela de sucesso acompanha por polling.
 		tentativaPagamento: z.object({ id: z.string(), dispositivoId: z.string(), dispositivoNome: z.string() }).optional().nullable(),
-		cobrancasRemotas: z.array(z.object({ id: z.string(), url: z.string().nullable(), token: z.string().nullable() })).optional(),
+		cobrancasRemotas: z.array(z.object({ id: z.string(), urlPublica: z.string().nullable() })).optional(),
 		fiscal: z
 			.object({
 				status: z.enum(["NAO_SOLICITADO", "SOLICITADO", "AGENDADO", "ERRO"]),

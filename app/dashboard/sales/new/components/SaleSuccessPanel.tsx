@@ -114,7 +114,7 @@ export default function SaleSuccessPanel({ success, onStartNewSale }: SaleSucces
 						</div>
 					</div>
 
-					{success.cobrancasRemotas?.map((charge) => (charge.url ? <PaymentChargeShare key={charge.id} chargeId={charge.id} url={charge.url} /> : null))}
+					{success.cobrancasRemotas?.map((charge) => (charge.urlPublica ? <PaymentChargeShare key={charge.id} url={charge.urlPublica} /> : null))}
 					{success.tentativaPagamento ? (
 						<div className="border-t border-border pt-3">
 							<TerminalChargeStatus saleId={success.saleId} dispositivoNome={success.tentativaPagamento.dispositivoNome} />

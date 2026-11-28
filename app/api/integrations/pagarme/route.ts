@@ -5,7 +5,8 @@ import { canManageIntegrations, canViewIntegrations, maskIntegrationConfig } fro
 import { encryptIntegrationSecret } from "@/lib/integrations/secrets";
 import { createPagarmeClient } from "@/lib/integrations/pagarme/client";
 import { ensureFirstPartyFinancialAccount, FIRST_PARTY_ACCOUNT_KEYS } from "@/lib/finances/first-party-accounts";
-import { createPaymentChargeToken } from "@/lib/payment-charges/tokens";
+import { randomBytes } from "node:crypto";
+import { hashPaymentChargeToken } from "@/lib/payment-charges/tokens";
 import { PagarmeIntegrationConfigSchema } from "@/schemas/integrations";
 import { PaymentChargeEnvironmentEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
@@ -56,7 +57,7 @@ async function createPagarmeIntegration({ input, session }: { input: TCreatePaga
 	const encrypted = encryptIntegrationSecret(input.chaveSecreta);
 	await createPagarmeClient({ ambiente: input.ambiente, chaveSecreta: encrypted }).validateKey();
 	const account = { id: input.contaPagarmeId };
-	const webhook = createPaymentChargeToken();
+	const webhookToken = randomBytes(32).toString("base64url");
 	const id = await db.transaction(async (tx) => {
 		const orgId = session.membership!.organizacao.id;
 		const existing = await tx.query.integrations.findFirst({
@@ -82,7 +83,7 @@ async function createPagarmeIntegration({ input, session }: { input: TCreatePaga
 				modeloConta: "CONTA_PROPRIA",
 				recebedorId: null,
 				chaveSecreta: encrypted,
-				webhookSegredoHash: webhook.hash,
+				webhookSegredoHash: hashPaymentChargeToken(webhookToken),
 				contaFinanceiraId: clearing.id,
 				cobranca: input.cobranca,
 			}),
@@ -92,7 +93,7 @@ async function createPagarmeIntegration({ input, session }: { input: TCreatePaga
 		return id;
 	});
 	return {
-		data: { id, webhookPath: `/api/integrations/pagarme/webhook/${id}/${webhook.token}`, eventos: PAGARME_WEBHOOK_EVENTS },
+		data: { id, webhookPath: `/api/integrations/pagarme/webhook/${id}/${webhookToken}`, eventos: PAGARME_WEBHOOK_EVENTS },
 		message: "Pagar.me conectado com sucesso.",
 	};
 }

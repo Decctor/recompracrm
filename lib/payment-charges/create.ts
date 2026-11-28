@@ -1,11 +1,12 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import type { DBTransaction } from "@/services/drizzle";
 import { clients, financialTransactions, integrations, paymentAttempts, paymentCharges, paymentChargeEvents, sales } from "@/services/drizzle/schema";
 import { OPEN_PAYMENT_ATTEMPT_STATUSES } from "@/lib/payment-attempts/state-machine";
 import { OPEN_PAYMENT_CHARGE_STATUSES } from "./state-machine";
-import { createPaymentChargeToken } from "./tokens";
+import { buildPaymentChargePublicUrl, getPaymentChargeToken, hashPaymentChargeToken } from "./tokens";
 import type { TPaymentMethodEnum } from "@/schemas/enums";
 import { PaymentChargePayerSchema, type TPaymentChargePayer } from "@/schemas/payment-charges";
 import { PagarmeIntegrationConfigSchema, BradescoCobrancaIntegrationConfigSchema } from "@/schemas/integrations";
@@ -75,7 +76,7 @@ export async function createPaymentCharge({
 				JSON.stringify(replay.metodosAceitos) !== JSON.stringify(methods)
 			)
 				throw new createHttpError.Conflict("Chave de idempotência já utilizada com outra cobrança.");
-			return { id: replay.id, token: null, url: null };
+			return { id: replay.id, urlPublica: buildPaymentChargePublicUrl(replay.id) };
 		}
 	}
 	if (
@@ -140,7 +141,9 @@ export async function createPaymentCharge({
 	if (methods.includes("BOLETO") && (!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId))
 		throw new createHttpError.BadRequest("Boleto exige cliente com documento, endereço e vencimento.");
 	const method = config.tipo === "BRADESCO_COBRANCA" ? "BOLETO" : methods.length === 1 ? methods[0] : "A_DEFINIR";
-	const token = createPaymentChargeToken();
+	const chargeId = randomUUID();
+	const token = getPaymentChargeToken(chargeId);
+	const publicUrl = buildPaymentChargePublicUrl(chargeId);
 	const expiry =
 		expiresAt !== undefined
 			? expiresAt
@@ -159,6 +162,7 @@ export async function createPaymentCharge({
 	const [created] = await tx
 		.insert(paymentCharges)
 		.values({
+			id: chargeId,
 			organizacaoId: organizationId,
 			vendaId: saleId,
 			transacaoFinanceiraId: transactionId,
@@ -167,7 +171,7 @@ export async function createPaymentCharge({
 			valor: transaction.valor,
 			metodosAceitos: methods,
 			parcelasMaximas: config.tipo === "PAGARME" ? config.cobranca.parcelasMaximas : 1,
-			tokenPublicoHash: token.hash,
+			tokenPublicoHash: hashPaymentChargeToken(token),
 			dataExpiracao: expiry,
 			dataVencimento: dueDate,
 			pagador: payer,
@@ -183,5 +187,5 @@ export async function createPaymentCharge({
 		statusPosterior: "ABERTA",
 		usuarioId: authorId,
 	});
-	return { id: created.id, token: token.token, url: `/pagamento/${token.token}` };
+	return { id: created.id, urlPublica: publicUrl };
 }

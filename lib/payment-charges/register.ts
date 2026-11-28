@@ -8,6 +8,7 @@ import { getPaymentChargeProvider } from "./providers";
 import { loadChargeIntegration } from "./create";
 import { observePaymentCharge } from "./observe";
 import { PaymentChargeProviderError } from "./providers/errors";
+import { buildPaymentChargePublicUrl } from "./tokens";
 
 export async function loadPaymentChargeOrder(organizationId: string, orderId: string) {
 	const order = await db.query.paymentChargeOrders.findFirst({
@@ -28,7 +29,7 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 }
 
 /** A pending row survives every timeout; retry reuses its number and provider idempotency key. */
-export async function synchronizePaymentChargeOrder(organizationId: string, orderId: string, returnUrl?: string) {
+export async function synchronizePaymentChargeOrder(organizationId: string, orderId: string) {
 	const { order, adapter, ref } = await loadPaymentChargeOrder(organizationId, orderId);
 	try {
 		if (order.status === "ESTORNO_SOLICITADO") {
@@ -50,7 +51,7 @@ export async function synchronizePaymentChargeOrder(organizationId: string, orde
 						divisao: order.cobranca.divisao,
 						dataExpiracao: order.dataExpiracao,
 						dataVencimento: order.dataVencimento,
-						urlRetorno: returnUrl,
+						urlRetorno: buildPaymentChargePublicUrl(order.cobrancaId),
 					})
 				: await adapter.fetch(ref);
 		await observePaymentCharge({ organizationId, orderId, observation, origin: "SINCRONIZACAO" });
@@ -85,12 +86,10 @@ export async function registerPaymentCharge({
 	organizationId,
 	chargeId,
 	payer,
-	returnUrl,
 }: {
 	organizationId: string;
 	chargeId: string;
 	payer?: TPaymentChargePayer;
-	returnUrl?: string;
 }): Promise<{ url: string; orderId: string }> {
 	const order = await db.transaction(async (tx) => {
 		const [charge] = await tx
@@ -140,7 +139,7 @@ export async function registerPaymentCharge({
 		await observePaymentCharge({ organizationId, orderId: order.id, observation, origin: "PAGINA_PUBLICA" });
 		if (!["CANCELADO", "EXPIRADO"].includes(observation.status))
 			throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");
-		return registerPaymentCharge({ organizationId, chargeId, payer, returnUrl });
+		return registerPaymentCharge({ organizationId, chargeId, payer });
 	}
 	if (order.status === "PENDENTE_REGISTRO") {
 		const [claimed] = await db
@@ -154,7 +153,7 @@ export async function registerPaymentCharge({
 				),
 			)
 			.returning({ id: paymentChargeOrders.id });
-		if (claimed) await synchronizePaymentChargeOrder(organizationId, order.id, returnUrl);
+		if (claimed) await synchronizePaymentChargeOrder(organizationId, order.id);
 	}
 	const current = await db.query.paymentChargeOrders.findFirst({ where: eq(paymentChargeOrders.id, order.id) });
 	if (current?.status !== "REGISTRADO" || !current.artefatos?.urlPagamento)

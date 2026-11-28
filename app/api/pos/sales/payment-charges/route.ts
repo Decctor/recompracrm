@@ -4,6 +4,8 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createPaymentCharge } from "@/lib/payment-charges/create";
 import { cancelPaymentCharge } from "@/lib/payment-charges/cancel";
 import { consumePaidPaymentCharge } from "@/lib/payment-charges/consume";
+import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
+import { isOpenPaymentChargeStatus } from "@/lib/payment-charges/state-machine";
 import { effectFinancialTransactionCore } from "@/lib/finances/effect-financial-transaction";
 import { canEditFinances } from "@/lib/permissions/finances";
 import { PaymentMethodEnum } from "@/schemas/enums";
@@ -41,6 +43,7 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 	return {
 		data: rows.map((row) => ({
 			id: row.id,
+			urlPublica: isOpenPaymentChargeStatus(row.status) ? buildPaymentChargePublicUrl(row.id) : null,
 			status: row.status,
 			valor: row.valor,
 			integracaoId: row.integracaoId,
@@ -100,7 +103,7 @@ async function runPaymentChargeAction({ input, session }: { input: TPaymentCharg
 				cancelledChargeId: charge.id,
 			});
 	}
-	return { data: { id: charge.id, url: null, token: null }, message: "Cobrança atualizada com sucesso." };
+	return { data: { id: charge.id, urlPublica: null }, message: "Cobrança atualizada com sucesso." };
 }
 export type TPaymentChargeActionOutput = Awaited<ReturnType<typeof runPaymentChargeAction>>;
 async function requireSession(write: boolean) {

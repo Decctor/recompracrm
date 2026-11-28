@@ -4,19 +4,15 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import Image from "next/image";
 
-export default function PaymentChargeShare({ url, chargeId }: { url: string; chargeId?: string }) {
+export default function PaymentChargeShare({ url }: { url: string }) {
 	const [qr, setQr] = useState<string>();
-	const [absolute, setAbsolute] = useState(url);
 	useEffect(() => {
 		let current = true;
-		const link = new URL(url, window.location.origin).href;
-		if (chargeId) sessionStorage.setItem(`payment-charge-url:${chargeId}`, link);
 		void import("qrcode")
-			.then((module) => module.toDataURL(link, { width: 220, margin: 2 }))
+			.then((module) => module.toDataURL(url, { width: 220, margin: 2 }))
 			.then((data) => {
 				if (current) {
 					setQr(data);
-					setAbsolute(link);
 				}
 			})
 			.catch(() => {
@@ -25,19 +21,19 @@ export default function PaymentChargeShare({ url, chargeId }: { url: string; cha
 		return () => {
 			current = false;
 		};
-	}, [url, chargeId]);
+	}, [url]);
 	return (
 		<div className="flex min-w-0 flex-col gap-3">
-			<p className="break-all rounded-md bg-muted p-2 text-sm">{absolute}</p>
+			<p className="break-all rounded-md bg-muted p-2 text-sm">{url}</p>
 			<div className="flex flex-wrap gap-2">
-				<Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(absolute).then(() => toast.success("Link copiado."))}>
+				<Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success("Link copiado."))}>
 					Copiar link
 				</Button>
 				<a
 					className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium"
 					target="_blank"
 					rel="noreferrer"
-					href={`https://wa.me/?text=${encodeURIComponent(`Olá! Você pode pagar sua compra por este link: ${absolute}`)}`}
+					href={`https://wa.me/?text=${encodeURIComponent(`Olá! Você pode pagar sua compra por este link: ${url}`)}`}
 				>
 					Compartilhar no WhatsApp
 				</a>

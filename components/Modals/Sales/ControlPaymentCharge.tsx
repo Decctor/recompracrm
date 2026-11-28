@@ -22,7 +22,7 @@ export default function ControlPaymentCharge({
 	transactionId?: string;
 	action: "GERAR" | "CANCELAR" | "RECEBER";
 	closeModal: () => void;
-	onSuccess: (data: { id: string; url: string | null }) => void;
+	onSuccess: (data: { id: string; urlPublica: string | null }) => void;
 }) {
 	const { state, updateCharge } = usePaymentChargeActionState();
 	const integrations = usePagarmeIntegrations(action === "GERAR");
