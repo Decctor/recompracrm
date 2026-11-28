@@ -2,7 +2,7 @@
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
 import { usePaymentChargeActionState } from "@/state-hooks/use-payment-charge-action-state";
 import { runPaymentChargeAction } from "@/lib/mutations/payment-charges";
-import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
+import { useOnlinePaymentIntegrations } from "@/lib/queries/payment-charges";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { getErrorMessage } from "@/lib/errors";
@@ -26,7 +26,7 @@ export default function ControlPaymentCharge({
 	onSuccess: (data: { id: string; urlPublica: string | null }) => void;
 }) {
 	const { state, updateCharge } = usePaymentChargeActionState();
-	const integrations = usePagarmeIntegrations(action === "GERAR");
+	const integrations = useOnlinePaymentIntegrations(action === "GERAR");
 	const accounts = useQuery({
 		queryKey: ["payment-charge-receipt-accounts"],
 		enabled: action === "RECEBER",
@@ -100,7 +100,7 @@ export default function ControlPaymentCharge({
 				) : action === "GERAR" ? (
 					<>
 						<label className="space-y-1">
-							Conta Pagar.me
+							Conta Pagar.me ou Stripe
 							<select
 								className="w-full rounded-md border bg-background p-2"
 								value={state.integracaoId}
@@ -109,7 +109,7 @@ export default function ControlPaymentCharge({
 									updateCharge({
 										integracaoId: event.target.value,
 										metodosAceitos:
-											integration?.configuracao?.tipo === "PAGARME"
+											integration?.configuracao?.tipo === "PAGARME" || integration?.configuracao?.tipo === "STRIPE_CONNECT"
 												? integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO")
 												: ["PIX"],
 									});

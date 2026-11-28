@@ -4,6 +4,7 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { DATA_SOURCE_INTEGRATION_PROVIDERS } from "@/lib/integrations/data-source-providers";
 import { useDataSourceIntegrationConnect } from "@/lib/integrations/use-data-source-integration-connect";
 import { IntegrationProviderCard, type TIntegrationProviderCardModel } from "./_components/IntegrationProviderCard";
+import StripeConnections from "@/components/PaymentCharges/StripeConnections";
 import PagarmeConnections from "@/components/PaymentCharges/PagarmeConnections";
 import BradescoConnections from "@/components/PaymentCharges/BradescoConnections";
 
@@ -53,6 +54,7 @@ export default function IntegrationsPage({ sessionUser: _sessionUser, membership
 			</div>
 
 			<PagarmeConnections canManage={canManage} />
+			<StripeConnections canManage={canManage} />
 			<BradescoConnections canManage={canManage} />
 			{connectDialogs}
 		</div>

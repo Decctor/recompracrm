@@ -34,3 +34,27 @@ export function useSalePaymentCharges(saleId: string) {
 		queryKey,
 	};
 }
+
+export function useStripeConnectIntegrations(enabled = true) {
+	const queryKey = ["stripe-connect-integrations"];
+	return {
+		...useQuery({
+			queryKey,
+			queryFn: async () =>
+				(await axios.get<import("@/app/api/integrations/stripe-connect/route").TGetStripeConnectIntegrationsOutput>("/api/integrations/stripe-connect"))
+					.data.data,
+			enabled,
+		}),
+		queryKey,
+	};
+}
+export function useOnlinePaymentIntegrations(enabled = true) {
+	const pagarme = usePagarmeIntegrations(enabled);
+	const stripe = useStripeConnectIntegrations(enabled);
+	return {
+		data: [...(pagarme.data ?? []), ...(stripe.data ?? [])],
+		isLoading: pagarme.isLoading || stripe.isLoading,
+		isError: pagarme.isError || stripe.isError,
+		error: pagarme.error ?? stripe.error,
+	};
+}

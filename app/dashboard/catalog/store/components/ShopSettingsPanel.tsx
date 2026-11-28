@@ -1,6 +1,6 @@
 "use client";
 
-import { usePagarmeIntegrations, usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
+import { useOnlinePaymentIntegrations, usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -359,7 +359,7 @@ function PaymentSection({
 	updateConfig: (config: TShopSettingsConfiguration) => void;
 }) {
 	const selected = config.pagamento.metodosAceitos;
-	const { data: integrations, isLoading } = usePagarmeIntegrations();
+	const { data: integrations, isLoading } = useOnlinePaymentIntegrations();
 	const availability = usePaymentChargesAvailability();
 	const online = config.pagamento.online ?? {
 		ativo: false,
@@ -384,7 +384,7 @@ function PaymentSection({
 			{availability.enabled || online.ativo ? (
 				<div className="flex flex-col gap-4 rounded-2xl border p-4">
 					<div className="flex items-center justify-between gap-3">
-						<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me</Label>
+						<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me ou Stripe</Label>
 						<Switch
 							id="shop-online-enabled"
 							checked={online.ativo}
@@ -393,7 +393,9 @@ function PaymentSection({
 						/>
 					</div>
 					{!integrations?.length ? (
-						<p className="text-sm text-muted-foreground">Conecte uma integração Pagar.me ativa em Integrações para habilitar o pagamento online.</p>
+						<p className="text-sm text-muted-foreground">
+							Conecte uma integração Pagar.me ou Stripe ativa em Integrações para habilitar o pagamento online.
+						</p>
 					) : null}
 					{online.ativo ? (
 						<>
@@ -406,7 +408,7 @@ function PaymentSection({
 									<SelectGroup>
 										{integrations?.map((item) => (
 											<SelectItem key={item.id} value={item.id}>
-												{item.apelido ?? "Pagar.me"}
+												{item.apelido ?? (item.configuracao?.tipo === "STRIPE_CONNECT" ? "Stripe" : "Pagar.me")}
 											</SelectItem>
 										))}
 									</SelectGroup>

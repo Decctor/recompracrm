@@ -39,11 +39,11 @@ export async function getShopCatalogData(orgId: string) {
 	// A disconnected integration cannot remain advertised in public checkout.
 	if (configuracoes.pagamento.online?.ativo) {
 		const integration = await db.query.integrations.findFirst({
-			where: (fields, { and, eq }) =>
+			where: (fields, { and, eq, inArray }) =>
 				and(
 					eq(fields.id, configuracoes.pagamento.online!.integracaoId ?? ""),
 					eq(fields.organizacaoId, orgId),
-					eq(fields.tipo, "PAGARME"),
+					inArray(fields.tipo, ["PAGARME", "STRIPE_CONNECT"]),
 					eq(fields.ativo, true),
 				),
 			columns: { id: true },
