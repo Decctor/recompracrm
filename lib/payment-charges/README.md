@@ -396,6 +396,16 @@ Não altera o billing da plataforma nem `/api/integrations/stripe/webhook`.
 Uma consulta ao catálogo confirmou STRIPE_CONNECT em integration_type após o commit da transação.
 Nenhuma chamada real a provedor foi executada. A publicação do código permanece uma etapa separada.
 
+**Configuração de produção em 28/11/2026 (18h49 BRT):** Stripe CLI confirmou a conta RECOMPRACRM
+`acct_1UD7IHPt9IsQgVf7` em modo live. Endpoint Connect `we_1UgtTyPt9IsQgVf7qmQ4LZYa` criado com os
+sete eventos abaixo e API version `2026-06-24.dahlia`; segredo salvo como variável sensível
+`STRIPE_RECOMPRACRM_CONNECT_WEBHOOK_SECRET` somente no ambiente Production do projeto Vercel
+`recompracrm`. Webhooks de billing existentes preservados. O endpoint Connect permanece **disabled**:
+a rota pública ainda responde 404, pois o código não foi publicado. Habilitar após o deploy da rota.
+`PAYMENT_CHARGES_ORGANIZATIONS` continua ausente em Production (recurso bloqueado).
+OAuth/Client ID e redirect URI ainda precisam ser configurados; a Stripe CLI não expôs operação
+para esses ajustes. Nenhum pagamento ou cliente foi criado durante a configuração.
+
 Além da chave RECOMPRACRM existente (`STRIPE_RECOMPRACRM_SECRET_KEY`), provisionar:
 
 - `STRIPE_RECOMPRACRM_CONNECT_CLIENT_ID`: client ID OAuth da plataforma RECOMPRACRM.
