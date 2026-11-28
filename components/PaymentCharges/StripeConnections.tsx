@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePaymentChargesAvailability, useStripeConnectIntegrations } from "@/lib/queries/payment-charges";
 import { deleteStripeConnectIntegration } from "@/lib/mutations/stripe-connect";
@@ -39,7 +40,10 @@ export default function StripeConnections({ canManage }: { canManage: boolean })
 		<section className="flex flex-col gap-3 rounded-xl border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
-					<h2 className="font-semibold">Stripe Connect</h2>
+					<h2 className="flex items-center gap-2 font-semibold">
+						<Image src="/integrations/stripe-wordmark.svg" width={77} height={32} alt="Stripe" className="h-8 w-auto" unoptimized />
+						<span>Connect</span>
+					</h2>
 					<p className="text-sm text-muted-foreground">Links com cartão à vista, Pix e boleto, na conta Stripe da sua empresa.</p>
 				</div>
 				{canManage ? (
