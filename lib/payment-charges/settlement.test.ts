@@ -5,10 +5,10 @@ import { transformSync } from "esbuild";
 import test from "node:test";
 
 function loadService(path: string, mocks: Record<string, unknown>) {
-	const module = { exports: {} as any };
+	const testModule = { exports: {} as any };
 	runInNewContext(transformSync(readFileSync(path, "utf8"), { loader: "ts", format: "cjs" }).code, {
-		module,
-		exports: module.exports,
+		module: testModule,
+		exports: testModule.exports,
 		Date,
 		console: { error() {} },
 		require: (id: string) => {
@@ -16,7 +16,7 @@ function loadService(path: string, mocks: Record<string, unknown>) {
 			return mocks[id];
 		},
 	});
-	return module.exports;
+	return testModule.exports;
 }
 function settlementHarness(overrides = {}) {
 	const transaction = {

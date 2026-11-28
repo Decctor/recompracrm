@@ -9,17 +9,17 @@ import { resolveAccountingDefaultAccountIdsAgainstChart } from "@/lib/finances/r
 import { getDefaultAccountChartCodeByKey } from "@/config/onboarding";
 
 function loadService(path: string, mocks: Record<string, unknown>) {
-	const module = { exports: {} as any };
+	const testModule = { exports: {} as any };
 	const require = createRequire(import.meta.url);
 	runInNewContext(transformSync(readFileSync(path, "utf8"), { loader: "ts", format: "cjs" }).code, {
-		module,
-		exports: module.exports,
+		module: testModule,
+		exports: testModule.exports,
 		Date,
 		Map,
 		Set,
 		require: (id: string) => (id in mocks ? mocks[id] : id.startsWith("@/") ? {} : require(id)),
 	});
-	return module.exports;
+	return testModule.exports;
 }
 test("manual settlement refuses live remote charges before any write", async () => {
 	for (const status of ["ABERTA", "PAGA", "INCERTA"]) {
