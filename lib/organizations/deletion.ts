@@ -45,6 +45,9 @@ import {
 	financialStatementImports,
 	financialStatementTransactions,
 	financialTransactions,
+	paymentCharges,
+	paymentChargeOrders,
+	paymentChargeEvents,
 	fiscalDocumentEvents,
 	fiscalInboundDocuments,
 	fiscalInboundSyncStates,
@@ -267,6 +270,11 @@ export async function deleteAllOrganizationData({
 	await trx.delete(financialStatementImports).where(eq(financialStatementImports.organizacaoId, organizationId));
 	await trx.delete(financialOpenFinanceConnections).where(eq(financialOpenFinanceConnections.organizacaoId, organizationId));
 	await trx.delete(financialReconciliationRules).where(eq(financialReconciliationRules.organizacaoId, organizationId));
+
+	// Cobranças: eventos e registros antes da cobrança e das integrações (FK restrict).
+	await trx.delete(paymentChargeEvents).where(eq(paymentChargeEvents.organizacaoId, organizationId));
+	await trx.delete(paymentChargeOrders).where(eq(paymentChargeOrders.organizacaoId, organizationId));
+	await trx.delete(paymentCharges).where(eq(paymentCharges.organizacaoId, organizationId));
 
 	// --- Financeiro (transações → lançamentos → contas → plano de contas) ---
 	await trx.delete(financialTransactions).where(eq(financialTransactions.organizacaoId, organizationId));

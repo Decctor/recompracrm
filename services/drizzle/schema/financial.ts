@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -31,6 +32,7 @@ import {
   paymentMethodEnum,
 } from "./enums";
 import { organizations } from "./organizations";
+import { paymentCharges } from "./payment-charges";
 import { paymentAttempts } from "./payment-attempts";
 import { productStockLots } from "./products";
 import { sales } from "./sales";
@@ -426,6 +428,7 @@ export const financialTransactions = newTable(
     // Tentativa de pagamento em terminal (payment-attempts.ts) que efetivou esta transação.
     // Unique: uma aprovação no terminal efetiva exatamente uma transação — defesa definitiva
     // contra duplo consumo, mesmo sob concorrência ou replay.
+    cobrancaId: varchar("cobranca_id", { length: 255 }).references((): AnyPgColumn => paymentCharges.id, { onDelete: "set null" }),
     tentativaPagamentoId: varchar("tentativa_pagamento_id", { length: 255 }).references(
       (): AnyPgColumn => paymentAttempts.id,
       { onDelete: "set null" },
@@ -434,6 +437,8 @@ export const financialTransactions = newTable(
     dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
   },
   (table) => ({
+    executorExclusivo: check("chk_financial_transactions_executor_exclusivo", sql`${table.tentativaPagamentoId} IS NULL OR ${table.cobrancaId} IS NULL`),
+    cobrancaIdx: uniqueIndex("idx_financial_transactions_cobranca").on(table.cobrancaId).where(sql`${table.cobrancaId} IS NOT NULL`),
     grupoPagamentoIdx: index("idx_financial_transactions_org_grupo_pagamento").on(table.organizacaoId, table.grupoPagamentoId),
     tentativaPagamentoIdx: uniqueIndex(
       "idx_financial_transactions_tentativa_pagamento",

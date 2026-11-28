@@ -39,6 +39,7 @@ export const ATTENDANCE_COLUMN_META: Record<TBoardStatus, { label: string; icon:
 
 // Rotulo curto de todas as etapas (inclui as que ficam fora do quadro).
 export const ATTENDANCE_STATUS_LABEL: Record<TSaleAttendanceStatusEnum, string> = {
+	AGUARDANDO_PAGAMENTO: "Aguardando pagamento",
 	NAO_INICIADO: "Não iniciado",
 	EM_PREPARO: "Em preparo",
 	PRONTO: "Pronto",

@@ -55,6 +55,7 @@ type TOrderStage = {
 // Posição de cada status na jornada. Um status que não é etapa do modo do pedido (EM_ENTREGA numa
 // retirada) cai na última etapa já alcançada, em vez de voltar para a primeira.
 const STATUS_RANK: Record<TSaleAttendanceStatusEnum, number> = {
+	AGUARDANDO_PAGAMENTO: -1,
 	NAO_INICIADO: 0,
 	EM_PREPARO: 1,
 	PRONTO: 2,

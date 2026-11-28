@@ -110,6 +110,8 @@ export const integrationTypeEnum = pgEnum("integration_type", [
 	"ERP-FLEX",
 	"SQL-VIEWS",
 	"PHIBO",
+	"PAGARME",
+	"BRADESCO_COBRANCA",
 ]);
 export const integrationStatusEnum = pgEnum("integration_status", ["CONECTADO", "EXPIRADO", "ERRO"]);
 
@@ -382,6 +384,7 @@ export const saleAttendanceStatusEnum = pgEnum("sale_attendance_status", [
 	"ENTREGUE",
 	"PARCIALMENTE_ENTREGUE",
 	"CANCELADO",
+	"AGUARDANDO_PAGAMENTO",
 ]);
 
 export const defaultDataSourceEnum = pgEnum("origem_dados_padrao", ["RECEPTOR", "ERP"]);
@@ -688,3 +691,23 @@ export const campaignEventStatusEnum = pgEnum("campaign_event_status", ["PENDENT
 
 export const fiscalSaleDestinationEnum = pgEnum("fiscal_sale_destination", ["REVENDA_INDUSTRIALIZACAO", "CONSUMO_FINAL"]);
 export const fiscalCreditDecisionEnum = pgEnum("fiscal_credit_decision", ["NAO_CONFIRMADO", "SEM_CREDITO", "COM_CREDITO"]);
+
+export const paymentChargeStatusEnum = pgEnum("payment_charge_status", [
+	"ABERTA",
+	"PAGA",
+	"CONSUMIDA",
+	"ESTORNADA",
+	"EXPIRADA",
+	"CANCELADA",
+	"INCERTA",
+]);
+export const paymentChargeOrderStatusEnum = pgEnum("payment_charge_order_status", [
+	"PENDENTE_REGISTRO",
+	"REGISTRADO",
+	"PAGO",
+	"EXPIRADO",
+	"CANCELADO",
+	"FALHOU",
+	"ESTORNO_SOLICITADO",
+	"ESTORNADO",
+]);

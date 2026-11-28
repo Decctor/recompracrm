@@ -404,6 +404,7 @@ export const SaleAttendanceStatusEnum = z.enum([
 	"ENTREGUE",
 	"PARCIALMENTE_ENTREGUE",
 	"CANCELADO",
+	"AGUARDANDO_PAGAMENTO",
 ]);
 export type TSaleAttendanceStatusEnum = z.infer<typeof SaleAttendanceStatusEnum>;
 // Status financeiro DERIVADO das transacoes financeiras da venda (nao persistido em sales).
@@ -739,6 +740,8 @@ export const IntegrationTipoEnum = z.enum([
 	"ERP-FLEX",
 	"SQL-VIEWS",
 	"PHIBO",
+	"PAGARME",
+	"BRADESCO_COBRANCA",
 ]);
 // Subconjunto de fonte de dados — espelha DATA_SOURCE_INTEGRATION_TYPES em lib/integrations/data-sources.ts.
 export const DataSourceIntegrationTipoEnum = z.enum([
@@ -1096,7 +1099,7 @@ export type TAccessEventTypeEnum = z.infer<typeof AccessEventTypeEnum>;
 
 // Origem de um evento externo arquivado no inbox (ampmais_external_events). Espelha o
 // varchar do schema — nova origem entra aqui sem migração de enum no Postgres.
-export const ExternalEventSourceEnum = z.enum(["META-WHATSAPP", "WHATSAPP-GATEWAY", "STRIPE", "SPEDY"]);
+export const ExternalEventSourceEnum = z.enum(["META-WHATSAPP", "WHATSAPP-GATEWAY", "STRIPE", "SPEDY", "PAGARME", "BRADESCO"]);
 export type TExternalEventSourceEnum = z.infer<typeof ExternalEventSourceEnum>;
 
 export const ExternalEventProcessingStatusEnum = z.enum(["RECEBIDO", "PROCESSADO", "FALHOU"]);
@@ -1457,3 +1460,77 @@ export const FiscalCreditDecisionEnum = z.enum(["NAO_CONFIRMADO", "SEM_CREDITO",
 });
 export type TFiscalSaleDestinationEnum = z.infer<typeof FiscalSaleDestinationEnum>;
 export type TFiscalCreditDecisionEnum = z.infer<typeof FiscalCreditDecisionEnum>;
+
+export const PaymentChargeStatusEnum = z.enum(["ABERTA", "PAGA", "CONSUMIDA", "ESTORNADA", "EXPIRADA", "CANCELADA", "INCERTA"], {
+	required_error: "Status da cobrança não informado.",
+	invalid_type_error: "Tipo não válido para status da cobrança.",
+});
+export type TPaymentChargeStatusEnum = z.infer<typeof PaymentChargeStatusEnum>;
+
+export const PaymentChargeOrderStatusEnum = z.enum(
+	["PENDENTE_REGISTRO", "REGISTRADO", "PAGO", "EXPIRADO", "CANCELADO", "FALHOU", "ESTORNO_SOLICITADO", "ESTORNADO"],
+	{ required_error: "Status do registro não informado.", invalid_type_error: "Tipo não válido para status do registro." },
+);
+export type TPaymentChargeOrderStatusEnum = z.infer<typeof PaymentChargeOrderStatusEnum>;
+
+export const PaymentChargeOriginEnum = z.enum(["PDV", "LOJA"], {
+	required_error: "Origem da cobrança não informado.",
+	invalid_type_error: "Tipo não válido para origem da cobrança.",
+});
+export type TPaymentChargeOriginEnum = z.infer<typeof PaymentChargeOriginEnum>;
+
+export const PaymentChargeEventOriginEnum = z.enum(["USUARIO", "PROVEDOR", "WEBHOOK", "CRON", "SISTEMA"], {
+	required_error: "Origem do evento não informado.",
+	invalid_type_error: "Tipo não válido para origem do evento.",
+});
+export type TPaymentChargeEventOriginEnum = z.infer<typeof PaymentChargeEventOriginEnum>;
+
+export const PaymentChargeEventTypeEnum = z.enum(
+	[
+		"CRIACAO",
+		"REGISTRO",
+		"OBSERVACAO",
+		"EVIDENCIA_REPETIDA",
+		"EVIDENCIA_CONFLITANTE",
+		"PAGAMENTO",
+		"CONSUMO",
+		"CANCELAMENTO",
+		"EXPIRACAO",
+		"ESTORNO_SOLICITADO",
+		"ESTORNO",
+		"PAGAMENTO_EXCEDENTE",
+		"CONTESTADA",
+	],
+	{ required_error: "Tipo de evento não informado.", invalid_type_error: "Tipo não válido para tipo de evento." },
+);
+export type TPaymentChargeEventTypeEnum = z.infer<typeof PaymentChargeEventTypeEnum>;
+
+export const PaymentChargeSplitModelEnum = z.enum(["RECEBEDOR"], {
+	required_error: "Modelo de divisão não informado.",
+	invalid_type_error: "Tipo não válido para modelo de divisão.",
+});
+export type TPaymentChargeSplitModelEnum = z.infer<typeof PaymentChargeSplitModelEnum>;
+
+export const PaymentChargeSplitRuleTypeEnum = z.enum(["PERCENTUAL", "FIXO"], {
+	required_error: "Tipo de regra de divisão não informado.",
+	invalid_type_error: "Tipo não válido para tipo de regra de divisão.",
+});
+export type TPaymentChargeSplitRuleTypeEnum = z.infer<typeof PaymentChargeSplitRuleTypeEnum>;
+
+export const PaymentChargeEnvironmentEnum = z.enum(["PRODUCAO", "SANDBOX"], {
+	required_error: "Ambiente não informado.",
+	invalid_type_error: "Tipo não válido para ambiente.",
+});
+export type TPaymentChargeEnvironmentEnum = z.infer<typeof PaymentChargeEnvironmentEnum>;
+
+export const PaymentChargeAccountModelEnum = z.enum(["CONTA_PROPRIA", "RECEBEDOR"], {
+	required_error: "Modelo de conta não informado.",
+	invalid_type_error: "Tipo não válido para modelo de conta.",
+});
+export type TPaymentChargeAccountModelEnum = z.infer<typeof PaymentChargeAccountModelEnum>;
+
+export const PaymentChargeInterestTypeEnum = z.enum(["MENSAL", "DIARIO", "NENHUM"], {
+	required_error: "Tipo de juros não informado.",
+	invalid_type_error: "Tipo não válido para tipo de juros.",
+});
+export type TPaymentChargeInterestTypeEnum = z.infer<typeof PaymentChargeInterestTypeEnum>;
