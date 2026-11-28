@@ -128,3 +128,31 @@ exige recuperação no terminal ou conciliação.
 ### Ator da venda (`saleActor`)
 
 Quem cria e confirma uma venda de balcão: o operador logado no PDV web (`USER`) ou a maquininha, que vende com a credencial do dispositivo e sem sessão humana (`DEVICE`). Os dois passam pelo mesmo pipeline (`lib/sales/create-and-confirm-sale.ts`): preço pelo catálogo do canal PDV, regras de grupo dos adicionais, cupom, cashback, recompensas, caixa, troco e efetivação. O ator só decide autoria, o teto de desconto quando o vendedor não tem membership (o dispositivo não tem teto próprio: qualquer desconto exige aprovação remota de um gestor) e o override fiscal (o dispositivo não altera, herda o padrão da organização).
+
+## Pagamentos remotos
+
+**Cobrança remota** (`paymentCharge`). Um pedido de pagamento durável, feito a um pagador que não
+está no balcão, para quitar uma transação financeira pendente de uma venda. Tem valor fixo, os
+métodos que o pagador pode usar, um link estável e, quando definida, uma validade. Pertence a uma
+integração. Só produz efeito financeiro ao ser consumida.
+
+**Registro no provedor** (`paymentChargeOrder`). Uma emissão concreta da cobrança no provedor: um
+pedido com checkout na Pagar.me ou um título no Bradesco. Carrega os artefatos que o pagador usa
+(URL do checkout, linha digitável, QR Pix) e a validade própria. Uma cobrança pode ter vários
+registros ao longo da vida, no máximo um ativo por vez.
+
+**Executor da pendência.** Quem cobra uma transação pendente: uma tentativa no terminal ou uma
+cobrança remota. É escolhido na perna do pagamento e só muda por uma troca explícita, que encerra o
+executor anterior antes de criar o novo.
+
+**Pagamento excedente.** Dinheiro recebido num registro quando a cobrança já não espera pagamento:
+um segundo pagamento, ou um pagamento depois de cancelada ou expirada. O dinheiro é real e não pode
+sumir; vira alerta com a decisão de devolver.
+
+**Integração de cobrança.** Uma linha de `integrations` com tipo `PAGARME` ou `BRADESCO_COBRANCA`.
+Guarda credencial, ambiente, conta financeira de destino e os padrões da cobrança (métodos aceitos,
+parcelas, juros, multa, prazo).
+
+**Conta de repasse.** Conta financeira do sistema (`chaveSistema = "PAGARME:<integracaoId>"`) que
+representa o saldo que está com o gateway. O saldo dela é o bruto recebido menos as taxas e os
+repasses.
