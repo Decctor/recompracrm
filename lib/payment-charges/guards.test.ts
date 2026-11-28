@@ -109,6 +109,8 @@ test("sale cancellation final gate cancels open charges without active orders an
 				"@/lib/sales-sessions": { resolveCashRefundSession: async () => null },
 				"@/lib/sales/sale-processing/attendance": { attendanceStatusValues: () => ({}) },
 				"@/lib/payment-attempts": { OPEN_PAYMENT_ATTEMPT_STATUSES: [] },
+				"@/lib/payment-charges/create": { loadChargeIntegration: async () => ({ integration: { tipo: "BRADESCO_COBRANCA" } }) },
+				"@/lib/payment-charges/providers": { getPaymentChargeProvider: () => ({ capabilities: { estorno: false } }) },
 				"@/lib/payment-charges/refund": {
 					recordRefundRequestInTransaction: async () => {
 						throw Object.assign(new Error("Estorno integrado não disponível."), { statusCode: 409 });

@@ -26,7 +26,8 @@ import { attendanceStatusValues } from "@/lib/sales/sale-processing/attendance";
 import { cancelPaymentCharge } from "@/lib/payment-charges/cancel";
 import { loadChargeIntegration } from "@/lib/payment-charges/create";
 import { getPaymentChargeProvider } from "@/lib/payment-charges/providers";
-import { recordRefundRequestInTransaction } from "@/lib/payment-charges/refund";
+import { recordRefundRequestInTransaction, recordManualPaymentChargeRefund } from "@/lib/payment-charges/refund";
+import type { TManualPaymentChargeRefund } from "@/schemas/payment-charge-refunds";
 import { synchronizePaymentChargeOrder } from "@/lib/payment-charges/register";
 
 export async function processConfirmedSaleCancellation({
@@ -35,6 +36,7 @@ export async function processConfirmedSaleCancellation({
 	authorId,
 	reason,
 	sessaoVendaId,
+	devolucoesManuais = [],
 }: {
 	organizationId: string;
 	saleId: string;
@@ -42,6 +44,7 @@ export async function processConfirmedSaleCancellation({
 	reason: string;
 	// Caixa escolhido por quem cancela. Opcional: sem ele, o servidor resolve (ver pickCashRefundSession).
 	sessaoVendaId?: string | null;
+	devolucoesManuais?: TManualPaymentChargeRefund[];
 }) {
 	const sale = await db.query.sales.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, saleId), eq(fields.organizacaoId, organizationId)),
@@ -84,8 +87,11 @@ export async function processConfirmedSaleCancellation({
 		if (charge.status === "ABERTA") await cancelPaymentCharge({ organizationId, chargeId: charge.id, authorId });
 		if (charge.status === "CONSUMIDA") {
 			const { integration } = await loadChargeIntegration(db, organizationId, charge.integracaoId, false);
-			if (!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
-				throw new createHttpError.Conflict("Este provedor não permite estorno integrado. Concilie a devolução antes de cancelar.");
+			if (
+				!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno &&
+				!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id)
+			)
+				throw new createHttpError.Conflict("Informe como o dinheiro desta cobrança foi devolvido antes de cancelar.");
 		}
 	}
 
@@ -113,7 +119,11 @@ export async function processConfirmedSaleCancellation({
 			.for("update");
 		for (const charge of charges) {
 			if (charge.status === "CONSUMIDA") {
-				await recordRefundRequestInTransaction(tx, charge, authorId);
+				const { integration } = await loadChargeIntegration(tx, organizationId, charge.integracaoId, false);
+				if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
+					await recordRefundRequestInTransaction(tx, charge, authorId);
+				else if (!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id))
+					throw new createHttpError.Conflict("Informe a devolução manual desta cobrança.");
 				continue;
 			}
 			if (charge.status !== "ABERTA")
@@ -244,6 +254,10 @@ export async function processConfirmedSaleCancellation({
 				});
 
 			// Saída de dinheiro do caixa na sessão atual, refletindo o estorno na gaveta.
+			for (const charge of charges.filter((row) => row.status === "CONSUMIDA")) {
+				const manual = devolucoesManuais.find((refund) => refund.cobrancaId === charge.id);
+				if (manual) await recordManualPaymentChargeRefund(tx, charge, manual, authorId);
+			}
 			if (activeSession && reversalEntry?.id) {
 				await registerRefundCashMovement({
 					tx,

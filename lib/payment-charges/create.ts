@@ -3,13 +3,23 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import type { DBTransaction } from "@/services/drizzle";
-import { clients, financialTransactions, integrations, paymentAttempts, paymentCharges, paymentChargeEvents, sales } from "@/services/drizzle/schema";
+import {
+	clients,
+	financialTransactions,
+	integrations,
+	paymentAttempts,
+	paymentCharges,
+	paymentChargeOrders,
+	paymentChargeEvents,
+	sales,
+} from "@/services/drizzle/schema";
 import { OPEN_PAYMENT_ATTEMPT_STATUSES } from "@/lib/payment-attempts/state-machine";
 import { OPEN_PAYMENT_CHARGE_STATUSES } from "./state-machine";
 import { buildPaymentChargePublicUrl, getPaymentChargeToken, hashPaymentChargeToken } from "./tokens";
 import type { TPaymentMethodEnum } from "@/schemas/enums";
 import { PaymentChargePayerSchema, type TPaymentChargePayer } from "@/schemas/payment-charges";
 import { PagarmeIntegrationConfigSchema, BradescoCobrancaIntegrationConfigSchema } from "@/schemas/integrations";
+import { isValidCpfCnpj } from "@/lib/validation";
 
 export async function loadChargeIntegration(tx: Pick<DBTransaction, "query">, organizationId: string, integrationId: string, requireActive = true) {
 	const integration = await tx.query.integrations.findFirst({
@@ -140,6 +150,11 @@ export async function createPaymentCharge({
 		throw new createHttpError.BadRequest("Métodos não aceitos por esta integração.");
 	if (methods.includes("BOLETO") && (!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId))
 		throw new createHttpError.BadRequest("Boleto exige cliente com documento, endereço e vencimento.");
+	if (
+		config.tipo === "BRADESCO_COBRANCA" &&
+		(methods.length !== 2 || !methods.includes("BOLETO") || !methods.includes("PIX") || !isValidCpfCnpj(payer?.documento ?? ""))
+	)
+		throw new createHttpError.BadRequest("Boleto híbrido exige CPF/CNPJ válido e os métodos BOLETO e PIX.");
 	const method = config.tipo === "BRADESCO_COBRANCA" ? "BOLETO" : methods.length === 1 ? methods[0] : "A_DEFINIR";
 	const chargeId = randomUUID();
 	const token = getPaymentChargeToken(chargeId);
@@ -155,6 +170,7 @@ export async function createPaymentCharge({
 		.set({
 			metodo: method,
 			contaFinanceiraId: config.contaFinanceiraId,
+			...(config.tipo === "BRADESCO_COBRANCA" ? { dataPrevisao: dueDate! } : {}),
 			sessaoVendaId: null,
 			condicoesRecebimento: { versao: 1, comportamentoParcelas: "TRANSACAO_UNICA", intervaloMeses: null },
 		})
@@ -179,6 +195,17 @@ export async function createPaymentCharge({
 			autorId: authorId,
 		})
 		.returning();
+	if (config.tipo === "BRADESCO_COBRANCA") {
+		await tx.insert(paymentChargeOrders).values({
+			organizacaoId: organizationId,
+			cobrancaId: created.id,
+			integracaoId: integrationId,
+			valor: transaction.valor,
+			dataVencimento: dueDate,
+			dataExpiracao: null,
+			proximaSincronizacaoEm: new Date(),
+		});
+	}
 	await tx.insert(paymentChargeEvents).values({
 		organizacaoId: organizationId,
 		cobrancaId: created.id,

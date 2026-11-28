@@ -70,6 +70,7 @@ test("public API looks up the SHA-256 hash and rejects missing or mismatched tok
 		status: "ABERTA",
 		dataExpiracao: null,
 		organizacao: { nome: "Loja" },
+		integracao: { configuracao: { tipo: "PAGARME" } },
 		venda: { itens: [] },
 	};
 	let result: typeof charge | null = charge;
@@ -136,6 +137,7 @@ test("registration resumed without a browser derives the checkout return URL fro
 		"./observe": { observePaymentCharge: async () => {} },
 		"./providers/errors": {},
 		"./tokens": tokens,
+		"@/lib/integrations/bradesco/contracts": {},
 	});
 	await service.synchronizePaymentChargeOrder("org", "order");
 	assert.equal(registration.cobrancaId, "charge");

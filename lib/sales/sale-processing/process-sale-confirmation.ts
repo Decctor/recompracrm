@@ -19,6 +19,7 @@ import { readShopDeliveryFee } from "@/lib/shop/config";
 import { processSaleCupomAutoPrintIfEligible, processSalePreparationTicketAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
 import { createAssignedPaymentAttempt, normalizePaymentsForTerminal, resolvePaymentTerminalAssignments } from "@/lib/payment-attempts";
 import { createPaymentCharge } from "@/lib/payment-charges/create";
+import { synchronizeSaleBoletoOutbox } from "@/lib/payment-charges/bradesco-outbox";
 import { type TResolvedPaymentSplit, LocalPaymentProvider } from "@/lib/payments";
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
 import { SALE_CHANGE_TOLERANCE } from "@/lib/sales/sale-change";
@@ -853,6 +854,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 // Pós-commit com o resultado do cupom exposto: o fechamento de conta avisa o operador quando o
 // cupom pedido no switch não saiu. Os demais chamadores usam processSaleConfirmationPostCommit.
 export async function processSaleConfirmationPostCommitDetailed(input: TProcessSaleConfirmationPostCommitInput) {
+	waitUntil(synchronizeSaleBoletoOutbox(input.organization.id, input.saleId));
 	waitUntil(publishPendingCampaignEventsSafely({ organizationId: input.organization.id, sourceType: "VENDA", sourceId: input.saleId }));
 	// Cupom automático ANTES da emissão fiscal: cupom é latência-sensível (TTL 30min) e a emissão
 	// pode envolver o provedor. Um ponto cobre POS (create-and-confirm e confirm), comanda e shop.

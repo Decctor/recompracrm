@@ -9,6 +9,7 @@ import { loadChargeIntegration } from "./create";
 import { observePaymentCharge } from "./observe";
 import { PaymentChargeProviderError } from "./providers/errors";
 import { buildPaymentChargePublicUrl } from "./tokens";
+import { bradescoPollingDate } from "@/lib/integrations/bradesco/contracts";
 
 export async function loadPaymentChargeOrder(organizationId: string, orderId: string) {
 	const order = await db.query.paymentChargeOrders.findFirst({
@@ -23,6 +24,8 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 		registroId: order.id,
 		numeroProvedor: order.numeroProvedor,
 		provedorPedidoId: order.provedorPedidoId,
+		artefatos: order.artefatos,
+		valor: order.valor,
 		configuracao: config,
 	};
 	return { order, adapter, ref };
@@ -55,6 +58,23 @@ export async function synchronizePaymentChargeOrder(organizationId: string, orde
 					})
 				: await adapter.fetch(ref);
 		await observePaymentCharge({ organizationId, orderId, observation, origin: "SINCRONIZACAO" });
+		if (ref.configuracao.tipo === "BRADESCO_COBRANCA") {
+			if (observation.status === "PAGO") {
+				const { fetchPaymentChargeFees } = await import("./fees");
+				await fetchPaymentChargeFees({ organizationId, orderId });
+			}
+			// TODO(bank): leave disabled until the bank confirms whether Pix closes the barcode leg.
+			if (ref.configuracao.baixarAposPagamentoPix && observation.status === "PAGO" && observation.metodo === "PIX") {
+				// Do not reinterpret baixa as refund or overwrite the principal-payment evidence.
+				const { createBradescoClient } = await import("@/lib/integrations/bradesco/client");
+				const { buildBradescoQuery } = await import("@/lib/integrations/bradesco/mapping");
+				await createBradescoClient(ref.configuracao).cancel({ ...buildBradescoQuery(ref.configuracao, ref.numeroProvedor), codigoBaixa: 57 });
+			}
+			await db
+				.update(paymentChargeOrders)
+				.set({ proximaSincronizacaoEm: bradescoPollingDate(order.dataVencimento) })
+				.where(eq(paymentChargeOrders.id, order.id));
+		}
 	} catch (error) {
 		if (order.status === "PENDENTE_REGISTRO" && error instanceof PaymentChargeProviderError && error.definitive) {
 			await db

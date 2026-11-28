@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
+import { ManualPaymentChargeRefundSchema } from "@/schemas/payment-charge-refunds";
 
 // ============================================================================
 // INPUT SCHEMA
@@ -22,7 +23,9 @@ const CancelSaleInputSchema = z.object({
 		.optional()
 		.default("Cancelamento solicitado pelo usuário."),
 	saleSessionId: z.string({ invalid_type_error: "Tipo não válido para o ID da sessão de venda." }).optional().nullable(),
+	devolucoesManuais: z.array(ManualPaymentChargeRefundSchema).max(20).optional(),
 });
+export type TCancelSaleInput = z.infer<typeof CancelSaleInputSchema>;
 
 // ============================================================================
 // HANDLER
@@ -35,6 +38,7 @@ async function cancelSale(request: NextRequest) {
 
 	const { searchParams } = new URL(request.url);
 	const input = CancelSaleInputSchema.parse({
+		...(await request.json().catch(() => ({}))),
 		id: searchParams.get("id"),
 		reason: searchParams.get("reason") ?? undefined,
 		saleSessionId: searchParams.get("saleSessionId") ?? undefined,
@@ -62,6 +66,7 @@ async function cancelSale(request: NextRequest) {
 			authorId: session.user.id,
 			reason: input.reason,
 			sessaoVendaId: input.saleSessionId,
+			devolucoesManuais: input.devolucoesManuais,
 		});
 		return NextResponse.json({ data: result, message: "Venda cancelada com sucesso." });
 	}
@@ -77,7 +82,10 @@ async function cancelSale(request: NextRequest) {
 		throw new createHttpError.Forbidden("Você não possui permissão para cancelar orçamentos.");
 	}
 
-	await db.update(sales).set({ statusVenda: "CANCELADA", ...attendanceStatusValues("CANCELADO") }).where(eq(sales.id, input.id));
+	await db
+		.update(sales)
+		.set({ statusVenda: "CANCELADA", ...attendanceStatusValues("CANCELADO") })
+		.where(eq(sales.id, input.id));
 
 	return NextResponse.json({
 		data: { saleId: input.id },
