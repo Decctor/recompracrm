@@ -75,11 +75,11 @@ separava `ONLINE` de `BOLETO` vinha do instrumento ou das capacidades do provedo
 
 **Terminal e cobrança remota não passam no teste de tabela única.**
 
-- *Colunas:* só venda, transação, valor e versão são comuns. ITK/ATK, bandeira, PAN e sessão são só
+- _Colunas:_ só venda, transação, valor e versão são comuns. ITK/ATK, bandeira, PAN e sessão são só
   do terminal. Token, vencimento, artefatos, fila de registro, taxas e divisão são só do remoto.
-- *Ciclo de vida:* no terminal uma recusa encerra a tentativa; no remoto a recusa de um cartão não
+- _Ciclo de vida:_ no terminal uma recusa encerra a tentativa; no remoto a recusa de um cartão não
   encerra nada, e `PROCESSANDO` significaria coisas diferentes.
-- *Identidade:* a tentativa é uma execução (recusou, nasce outra). A cobrança remota é um recebível
+- _Identidade:_ a tentativa é uma execução (recusou, nasce outra). A cobrança remota é um recebível
   que atravessa várias execuções no provedor. Com o token na tentativa, "gerar de novo" matava o
   link que o cliente já tinha recebido.
 
@@ -93,19 +93,19 @@ admin lista as duas tabelas.
 
 ## O que já existe e é reaproveitado
 
-| Peça | Onde | Papel nesta proposta |
-| --- | --- | --- |
-| Venda confirmada com pendência | `lib/payments/providers/local.ts`, `CheckoutPaymentSplitSchema` | Cada perna remota nasce `PENDENTE` |
-| Tentativa de pagamento (terminal) | `services/drizzle/schema/payment-attempts.ts`, `lib/payment-attempts/` | Modelo de referência: idempotência, CAS por `versao`, eventos append-only, resultado incerto. Não muda |
-| Consumo atômico | `lib/payment-attempts/consume.ts` | O núcleo vira função compartilhada pelos dois executores |
-| Efetivação manual | `lib/finances/effect-financial-transaction.ts` | Já recusa efetivar com tentativa em andamento; passa a tratar a cobrança aberta |
-| Conta de repasse | `lib/finances/first-party-accounts.ts` | Conta do sistema por integração Pagar.me |
-| Taxa como saída da conta de repasse | `managed-sale-financials.ts` (`processManagedSaleChannelFees`) | Mesmo padrão para a taxa do gateway |
-| Conexões por organização | `services/drizzle/schema/integrations.ts` | Uma linha por conta Pagar.me ou convênio Bradesco |
-| Inbox de webhooks | `services/drizzle/schema/external-events.ts` | Arquivo e replay dos eventos dos provedores |
-| Token público com hash | `shop_order_requests.publicAccessTokenHash`, `service_points.tokenPublicoHash` | Mesmo padrão para o link de pagamento |
-| Cancelamento centralizado | `lib/sales/sale-processing/process-confirmed-sale-cancellation.ts` | Ganha o ramo de cancelar ou estornar no provedor |
-| Conciliação bancária | `docs/bank-reconciliation-design.md` | Casa repasses e créditos de boleto com o extrato |
+| Peça                                | Onde                                                                           | Papel nesta proposta                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Venda confirmada com pendência      | `lib/payments/providers/local.ts`, `CheckoutPaymentSplitSchema`                | Cada perna remota nasce `PENDENTE`                                                                     |
+| Tentativa de pagamento (terminal)   | `services/drizzle/schema/payment-attempts.ts`, `lib/payment-attempts/`         | Modelo de referência: idempotência, CAS por `versao`, eventos append-only, resultado incerto. Não muda |
+| Consumo atômico                     | `lib/payment-attempts/consume.ts`                                              | O núcleo vira função compartilhada pelos dois executores                                               |
+| Efetivação manual                   | `lib/finances/effect-financial-transaction.ts`                                 | Já recusa efetivar com tentativa em andamento; passa a tratar a cobrança aberta                        |
+| Conta de repasse                    | `lib/finances/first-party-accounts.ts`                                         | Conta do sistema por integração Pagar.me                                                               |
+| Taxa como saída da conta de repasse | `managed-sale-financials.ts` (`processManagedSaleChannelFees`)                 | Mesmo padrão para a taxa do gateway                                                                    |
+| Conexões por organização            | `services/drizzle/schema/integrations.ts`                                      | Uma linha por conta Pagar.me ou convênio Bradesco                                                      |
+| Inbox de webhooks                   | `services/drizzle/schema/external-events.ts`                                   | Arquivo e replay dos eventos dos provedores                                                            |
+| Token público com hash              | `shop_order_requests.publicAccessTokenHash`, `service_points.tokenPublicoHash` | Mesmo padrão para o link de pagamento                                                                  |
+| Cancelamento centralizado           | `lib/sales/sale-processing/process-confirmed-sale-cancellation.ts`             | Ganha o ramo de cancelar ou estornar no provedor                                                       |
+| Conciliação bancária                | `docs/bank-reconciliation-design.md`                                           | Casa repasses e créditos de boleto com o extrato                                                       |
 
 **O que sai:** `organizations.pagamentoProvedor` e a fábrica `getPaymentProvider` em
 `lib/payments/index.ts`. Elas pressupõem um provedor por organização, executado dentro da transação da
@@ -149,30 +149,30 @@ repasses.
 Em `services/drizzle/schema/enums.ts` (pgEnum) e `schemas/enums.ts` (Zod):
 
 ```ts
-integrationTypeEnum      += "PAGARME", "BRADESCO_COBRANCA"
-saleAttendanceStatusEnum += "AGUARDANDO_PAGAMENTO"
+((integrationTypeEnum += "PAGARME"), "BRADESCO_COBRANCA");
+saleAttendanceStatusEnum += "AGUARDANDO_PAGAMENTO";
 
 // novos
 paymentChargeStatusEnum = pgEnum("payment_charge_status", [
-  "ABERTA",     // esperando pagamento (com ou sem registro ativo no provedor)
-  "PAGA",       // pagamento observado no provedor, consumo pendente
-  "CONSUMIDA",  // transação financeira efetivada
-  "ESTORNADA",  // devolvida ao pagador, confirmada pelo provedor
-  "EXPIRADA",   // validade da cobrança passou sem pagamento
-  "CANCELADA",  // pelo operador, pela edição ou pelo cancelamento da venda
-  "INCERTA",    // evidência divergente: exige conciliação
-])
+	"ABERTA", // esperando pagamento (com ou sem registro ativo no provedor)
+	"PAGA", // pagamento observado no provedor, consumo pendente
+	"CONSUMIDA", // transação financeira efetivada
+	"ESTORNADA", // devolvida ao pagador, confirmada pelo provedor
+	"EXPIRADA", // validade da cobrança passou sem pagamento
+	"CANCELADA", // pelo operador, pela edição ou pelo cancelamento da venda
+	"INCERTA", // evidência divergente: exige conciliação
+]);
 
 paymentChargeOrderStatusEnum = pgEnum("payment_charge_order_status", [
-  "PENDENTE_REGISTRO", // criado aqui, ainda não aceito pelo provedor
-  "REGISTRADO",        // aceito, com artefatos, pagável
-  "PAGO",
-  "EXPIRADO",
-  "CANCELADO",         // cancelado no provedor (Pagar.me) ou baixado (Bradesco)
-  "FALHOU",            // recusa definitiva do registro (dado inválido, contrato)
-  "ESTORNO_SOLICITADO",
-  "ESTORNADO",
-])
+	"PENDENTE_REGISTRO", // criado aqui, ainda não aceito pelo provedor
+	"REGISTRADO", // aceito, com artefatos, pagável
+	"PAGO",
+	"EXPIRADO",
+	"CANCELADO", // cancelado no provedor (Pagar.me) ou baixado (Bradesco)
+	"FALHOU", // recusa definitiva do registro (dado inválido, contrato)
+	"ESTORNO_SOLICITADO",
+	"ESTORNADO",
+]);
 ```
 
 `ExternalEventSourceEnum` (Zod; a coluna é varchar) ganha `"PAGARME"` e `"BRADESCO"`.
@@ -185,73 +185,80 @@ Novo arquivo `services/drizzle/schema/payment-charges.ts`:
 
 ```ts
 export const paymentCharges = newTable("payment_charges", {
-  id: varchar("id", { length: 255 }).primaryKey().$defaultFn(() => crypto.randomUUID()),
-  organizacaoId: varchar("organizacao_id", { length: 255 })
-    .references(() => organizations.id, { onDelete: "cascade" }).notNull(),
-  vendaId: varchar("venda_id", { length: 255 })
-    .references(() => sales.id, { onDelete: "cascade" }).notNull(),
-  // A pendência que esta cobrança quita. set null só quando a edição da venda apaga a transação de
-  // uma cobrança já encerrada; uma cobrança aberta bloqueia a edição.
-  transacaoFinanceiraId: varchar("transacao_financeira_id", { length: 255 })
-    .references(() => financialTransactions.id, { onDelete: "set null" }),
-  integracaoId: varchar("integracao_id", { length: 255 })
-    .references(() => integrations.id, { onDelete: "restrict" }).notNull(),
-  // PDV ou LOJA. Varchar + z.enum: só a loja cancela a venda quando a cobrança expira.
-  origem: varchar("origem", { length: 20 }).notNull(),
+	id: varchar("id", { length: 255 })
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	organizacaoId: varchar("organizacao_id", { length: 255 })
+		.references(() => organizations.id, { onDelete: "cascade" })
+		.notNull(),
+	vendaId: varchar("venda_id", { length: 255 })
+		.references(() => sales.id, { onDelete: "cascade" })
+		.notNull(),
+	// A pendência que esta cobrança quita. set null só quando a edição da venda apaga a transação de
+	// uma cobrança já encerrada; uma cobrança aberta bloqueia a edição.
+	transacaoFinanceiraId: varchar("transacao_financeira_id", { length: 255 }).references(() => financialTransactions.id, { onDelete: "set null" }),
+	integracaoId: varchar("integracao_id", { length: 255 })
+		.references(() => integrations.id, { onDelete: "restrict" })
+		.notNull(),
+	// PDV ou LOJA. Varchar + z.enum: só a loja cancela a venda quando a cobrança expira.
+	origem: varchar("origem", { length: 20 }).notNull(),
 
-  // Imutáveis após a criação.
-  valor: numeric("valor", { precision: 14, scale: 2, mode: "number" }).notNull(),
-  moeda: varchar("moeda", { length: 3 }).notNull().default("BRL"),
-  metodosAceitos: paymentMethodEnum("metodos_aceitos").array().notNull(),
-  parcelasMaximas: integer("parcelas_maximas"),
+	// Imutáveis após a criação.
+	valor: numeric("valor", { precision: 14, scale: 2, mode: "number" }).notNull(),
+	moeda: varchar("moeda", { length: 3 }).notNull().default("BRL"),
+	metodosAceitos: paymentMethodEnum("metodos_aceitos").array().notNull(),
+	parcelasMaximas: integer("parcelas_maximas"),
 
-  status: paymentChargeStatusEnum("status").notNull().default("ABERTA"),
-  tokenPublicoHash: varchar("token_publico_hash", { length: 64 }).notNull(),
-  // Validade da cobrança. Nula = vale até ser paga ou cancelada (padrão do link do PDV). A loja
-  // sempre define, porque o pedido retido não pode esperar para sempre.
-  dataExpiracao: timestamp("data_expiracao"),
-  dataVencimento: timestamp("data_vencimento"),   // boleto: vencimento original
+	status: paymentChargeStatusEnum("status").notNull().default("ABERTA"),
+	tokenPublicoHash: varchar("token_publico_hash", { length: 64 }).notNull(),
+	// Validade da cobrança. Nula = vale até ser paga ou cancelada (padrão do link do PDV). A loja
+	// sempre define, porque o pedido retido não pode esperar para sempre.
+	dataExpiracao: timestamp("data_expiracao"),
+	dataVencimento: timestamp("data_vencimento"), // boleto: vencimento original
 
-  // Dados do pagador enviados ao provedor (snapshot). O Pix da Pagar.me exige nome, documento,
-  // e-mail e telefone; o boleto exige documento e endereço.
-  pagador: jsonb("pagador").$type<TPaymentChargePayer | null>(),
+	// Dados do pagador enviados ao provedor (snapshot). O Pix da Pagar.me exige nome, documento,
+	// e-mail e telefone; o boleto exige documento e endereço.
+	pagador: jsonb("pagador").$type<TPaymentChargePayer | null>(),
 
-  // Resultado observado, preenchido em PAGA.
-  metodoPago: paymentMethodEnum("metodo_pago"),
-  parcelasPagas: integer("parcelas_pagas"),
-  valorPago: numeric("valor_pago", { precision: 14, scale: 2, mode: "number" }),
-  dataPagamento: timestamp("data_pagamento"),
-  valorTaxasProvedor: numeric("valor_taxas_provedor", { precision: 14, scale: 2, mode: "number" }),
-  dataDisponibilidade: timestamp("data_disponibilidade"), // quando o dinheiro fica livre no gateway
+	// Resultado observado, preenchido em PAGA.
+	metodoPago: paymentMethodEnum("metodo_pago"),
+	parcelasPagas: integer("parcelas_pagas"),
+	valorPago: numeric("valor_pago", { precision: 14, scale: 2, mode: "number" }),
+	dataPagamento: timestamp("data_pagamento"),
+	valorTaxasProvedor: numeric("valor_taxas_provedor", { precision: 14, scale: 2, mode: "number" }),
+	dataDisponibilidade: timestamp("data_disponibilidade"), // quando o dinheiro fica livre no gateway
 
-  // Taxa da plataforma (decisão 3): nulos até existir a cobrança.
-  valorTaxaPlataforma: numeric("valor_taxa_plataforma", { precision: 14, scale: 2, mode: "number" }),
-  divisao: jsonb("divisao").$type<TPaymentChargeSplit | null>(),
+	// Taxa da plataforma (decisão 3): nulos até existir a cobrança.
+	valorTaxaPlataforma: numeric("valor_taxa_plataforma", { precision: 14, scale: 2, mode: "number" }),
+	divisao: jsonb("divisao").$type<TPaymentChargeSplit | null>(),
 
-  chaveIdempotencia: varchar("chave_idempotencia", { length: 255 }),
-  versao: integer("versao").notNull().default(1),  // CAS, como em payment_attempts
-  autorId: varchar("autor_id", { length: 255 }).references(() => users.id, { onDelete: "set null" }),
-  dataConsumo: timestamp("data_consumo"),
-  dataEncerramento: timestamp("data_encerramento"),
-  dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
-  dataAtualizacao: timestamp("data_atualizacao").defaultNow().notNull().$onUpdate(() => new Date()),
+	chaveIdempotencia: varchar("chave_idempotencia", { length: 255 }),
+	versao: integer("versao").notNull().default(1), // CAS, como em payment_attempts
+	autorId: varchar("autor_id", { length: 255 }).references(() => users.id, { onDelete: "set null" }),
+	dataConsumo: timestamp("data_consumo"),
+	dataEncerramento: timestamp("data_encerramento"),
+	dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
+	dataAtualizacao: timestamp("data_atualizacao")
+		.defaultNow()
+		.notNull()
+		.$onUpdate(() => new Date()),
 });
 ```
 
 ```ts
 type TPaymentChargePayer = {
-  versao: 1;
-  nome: string;
-  documento: string | null;       // CPF ou CNPJ, só dígitos
-  email: string | null;
-  telefone: string | null;
-  endereco: { logradouro: string; numero: string; bairro: string; cidade: string; uf: string; cep: string } | null;
+	versao: 1;
+	nome: string;
+	documento: string | null; // CPF ou CNPJ, só dígitos
+	email: string | null;
+	telefone: string | null;
+	endereco: { logradouro: string; numero: string; bairro: string; cidade: string; uf: string; cep: string } | null;
 };
 
 type TPaymentChargeSplit = {
-  versao: 1;
-  modelo: "RECEBEDOR";            // única forma de divisão que a Pagar.me documenta
-  regras: { recebedorId: string; tipo: "PERCENTUAL" | "FIXO"; valor: number; responsavelTaxas: boolean }[];
+	versao: 1;
+	modelo: "RECEBEDOR"; // única forma de divisão que a Pagar.me documenta
+	regras: { recebedorId: string; tipo: "PERCENTUAL" | "FIXO"; valor: number; responsavelTaxas: boolean }[];
 };
 ```
 
@@ -272,50 +279,58 @@ idempotência da confirmação, como o Fluxo B do terminal. A chave existe para 
 
 ```ts
 export const paymentChargeOrders = newTable("payment_charge_orders", {
-  id: varchar("id", { length: 255 }).primaryKey().$defaultFn(() => crypto.randomUUID()),
-  organizacaoId: varchar("organizacao_id", { length: 255 })
-    .references(() => organizations.id, { onDelete: "cascade" }).notNull(),
-  cobrancaId: varchar("cobranca_id", { length: 255 })
-    .references(() => paymentCharges.id, { onDelete: "cascade" }).notNull(),
-  integracaoId: varchar("integracao_id", { length: 255 })
-    .references(() => integrations.id, { onDelete: "restrict" }).notNull(),
+	id: varchar("id", { length: 255 })
+		.primaryKey()
+		.$defaultFn(() => crypto.randomUUID()),
+	organizacaoId: varchar("organizacao_id", { length: 255 })
+		.references(() => organizations.id, { onDelete: "cascade" })
+		.notNull(),
+	cobrancaId: varchar("cobranca_id", { length: 255 })
+		.references(() => paymentCharges.id, { onDelete: "cascade" })
+		.notNull(),
+	integracaoId: varchar("integracao_id", { length: 255 })
+		.references(() => integrations.id, { onDelete: "restrict" })
+		.notNull(),
 
-  // O número que nós enviamos: `code` do pedido na Pagar.me, nosso número no Bradesco. Identity
-  // global, então é único por convênio por consequência, e uma reemissão ganha número novo.
-  numeroProvedor: bigint("numero_provedor", { mode: "number" }).generatedAlwaysAsIdentity(),
-  // O id que o provedor devolve: or_xxx na Pagar.me. No Bradesco, o próprio nosso número.
-  provedorPedidoId: varchar("provedor_pedido_id", { length: 128 }),
+	// O número que nós enviamos: `code` do pedido na Pagar.me, nosso número no Bradesco. Identity
+	// global, então é único por convênio por consequência, e uma reemissão ganha número novo.
+	numeroProvedor: bigint("numero_provedor", { mode: "number" }).generatedAlwaysAsIdentity(),
+	// O id que o provedor devolve: or_xxx na Pagar.me. No Bradesco, o próprio nosso número.
+	provedorPedidoId: varchar("provedor_pedido_id", { length: 128 }),
 
-  status: paymentChargeOrderStatusEnum("status").notNull().default("PENDENTE_REGISTRO"),
-  valor: numeric("valor", { precision: 14, scale: 2, mode: "number" }).notNull(),
-  dataExpiracao: timestamp("data_expiracao"),   // checkout da Pagar.me; limite de pagamento do título
-  dataVencimento: timestamp("data_vencimento"), // título; pode ser alterado no banco
-  artefatos: jsonb("artefatos").$type<TPaymentChargeOrderArtifacts | null>(),
-  provedorStatus: text("provedor_status"),
-  resultadoSanitizado: jsonb("resultado_sanitizado").$type<TPaymentChargeObservation | null>(),
-  erroCodigo: varchar("erro_codigo", { length: 64 }),
-  erroMensagem: text("erro_mensagem"),
+	status: paymentChargeOrderStatusEnum("status").notNull().default("PENDENTE_REGISTRO"),
+	valor: numeric("valor", { precision: 14, scale: 2, mode: "number" }).notNull(),
+	dataExpiracao: timestamp("data_expiracao"), // checkout da Pagar.me; limite de pagamento do título
+	dataVencimento: timestamp("data_vencimento"), // título; pode ser alterado no banco
+	artefatos: jsonb("artefatos").$type<TPaymentChargeOrderArtifacts | null>(),
+	provedorStatus: text("provedor_status"),
+	resultadoSanitizado: jsonb("resultado_sanitizado").$type<TPaymentChargeObservation | null>(),
+	erroCodigo: varchar("erro_codigo", { length: 64 }),
+	erroMensagem: text("erro_mensagem"),
 
-  // Outbox: registro, consulta e expiração por cron (padrão de fiscal_outbound_documents).
-  proximaSincronizacaoEm: timestamp("proxima_sincronizacao_em"),
-  tentativasSincronizacao: integer("tentativas_sincronizacao").notNull().default(0),
-  bloqueadoEm: timestamp("bloqueado_em"),
+	// Outbox: registro, consulta e expiração por cron (padrão de fiscal_outbound_documents).
+	proximaSincronizacaoEm: timestamp("proxima_sincronizacao_em"),
+	tentativasSincronizacao: integer("tentativas_sincronizacao").notNull().default(0),
+	bloqueadoEm: timestamp("bloqueado_em"),
 
-  versao: integer("versao").notNull().default(1),
-  dataRegistro: timestamp("data_registro"),
-  dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
-  dataAtualizacao: timestamp("data_atualizacao").defaultNow().notNull().$onUpdate(() => new Date()),
+	versao: integer("versao").notNull().default(1),
+	dataRegistro: timestamp("data_registro"),
+	dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
+	dataAtualizacao: timestamp("data_atualizacao")
+		.defaultNow()
+		.notNull()
+		.$onUpdate(() => new Date()),
 });
 ```
 
 ```ts
 type TPaymentChargeOrderArtifacts = {
-  versao: 1;
-  urlPagamento?: string | null;     // checkouts[0].payment_url (Pagar.me)
-  pixCopiaECola?: string | null;    // EMV (Pagar.me ou boleto híbrido)
-  pixTxid?: string | null;          // exigido para alterar o boleto híbrido
-  linhaDigitavel?: string | null;
-  codigoBarras?: string | null;
+	versao: 1;
+	urlPagamento?: string | null; // checkouts[0].payment_url (Pagar.me)
+	pixCopiaECola?: string | null; // EMV (Pagar.me ou boleto híbrido)
+	pixTxid?: string | null; // exigido para alterar o boleto híbrido
+	linhaDigitavel?: string | null;
+	codigoBarras?: string | null;
 };
 ```
 
@@ -444,10 +459,12 @@ online: {
 
 ```ts
 cobrancaRemota: z.object({
-  integracaoId: z.string(),
-  metodosAceitos: z.array(PaymentMethodEnum),     // PIX, CARTAO_CREDITO, BOLETO
-  dataVencimento: z.string().optional().nullable(), // obrigatório quando aceita BOLETO
-}).optional().nullable()
+	integracaoId: z.string(),
+	metodosAceitos: z.array(PaymentMethodEnum), // PIX, CARTAO_CREDITO, BOLETO
+	dataVencimento: z.string().optional().nullable(), // obrigatório quando aceita BOLETO
+})
+	.optional()
+	.nullable();
 ```
 
 Regras (`isCheckoutPaymentSplitValid` e o servidor):
@@ -625,14 +642,14 @@ mesma cobrança. O link enviado continua o mesmo.
 Uma cobrança `ABERTA`, `PAGA` ou `INCERTA` bloqueia a edição da venda, como a tentativa aberta faz
 hoje em `lib/sales/sale-processing/process-confirmed-sale-edit.ts`.
 
-| Estado da cobrança | Cancelar a venda | Editar a venda |
-| --- | --- | --- |
-| `ABERTA` sem registro ativo | Cancela a cobrança na transação do cancelamento | "Cancelar cobrança e editar" |
-| `ABERTA` com registro ativo | **Antes** da transação: cancela no provedor (Pagar.me cancela o pedido; Bradesco faz a baixa, código 57). Se o provedor responder que já foi pago, o cancelamento para e o pagamento segue para o consumo | Mesmo passo, depois edita |
-| `PAGA` | Recusado até o consumo terminar, que é imediato ou retomado pelo cron | Recusado |
-| `CONSUMIDA`, Pagar.me | Cancela a venda e pede o estorno à Pagar.me depois do commit (registro `ESTORNO_SOLICITADO`). A confirmação (`charge.refunded`) efetiva a saída na conta de repasse e leva a cobrança a `ESTORNADA` | A política de editabilidade atual decide |
-| `CONSUMIDA`, Bradesco | Não há estorno por API. O cancelamento pede a forma de devolução e registra a saída como devolução manual | Idem |
-| `INCERTA` | Recusado até a conciliação | Recusado |
+| Estado da cobrança          | Cancelar a venda                                                                                                                                                                                          | Editar a venda                           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `ABERTA` sem registro ativo | Cancela a cobrança na transação do cancelamento                                                                                                                                                           | "Cancelar cobrança e editar"             |
+| `ABERTA` com registro ativo | **Antes** da transação: cancela no provedor (Pagar.me cancela o pedido; Bradesco faz a baixa, código 57). Se o provedor responder que já foi pago, o cancelamento para e o pagamento segue para o consumo | Mesmo passo, depois edita                |
+| `PAGA`                      | Recusado até o consumo terminar, que é imediato ou retomado pelo cron                                                                                                                                     | Recusado                                 |
+| `CONSUMIDA`, Pagar.me       | Cancela a venda e pede o estorno à Pagar.me depois do commit (registro `ESTORNO_SOLICITADO`). A confirmação (`charge.refunded`) efetiva a saída na conta de repasse e leva a cobrança a `ESTORNADA`       | A política de editabilidade atual decide |
+| `CONSUMIDA`, Bradesco       | Não há estorno por API. O cancelamento pede a forma de devolução e registra a saída como devolução manual                                                                                                 | Idem                                     |
+| `INCERTA`                   | Recusado até a conciliação                                                                                                                                                                                | Recusado                                 |
 
 Cancelar no provedor antes de abrir a transação fecha a corrida "o cliente pagou enquanto eu
 cancelava": depois que o provedor confirma, o registro não pode mais ser pago. Se a transação
@@ -743,22 +760,22 @@ de `lib/payment-attempts/`.
 
 ```ts
 type TPaymentChargeProviderAdapter = {
-  provider: "PAGARME" | "BRADESCO";
-  capabilities: {
-    metodos: TPaymentMethodEnum[];
-    registroNaAbertura: boolean;   // Pagar.me sim (lazy), Bradesco não (precisa da linha digitável)
-    alteraVencimento: boolean;     // Bradesco sim
-    estorno: boolean;              // Pagar.me sim, Bradesco não
-    webhook: "CONSULTAR" | "GATILHO";
-    divisao: boolean;
-  };
-  register(input: TRegisterChargeOrderInput): Promise<TPaymentChargeObservation>;
-  fetch(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
-  cancel(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
-  changeDueDate?(ref: TChargeOrderRef, dataVencimento: Date): Promise<TPaymentChargeObservation>;
-  refund?(ref: TChargeOrderRef, valor: number): Promise<TPaymentChargeObservation>;
-  fetchFees?(ref: TChargeOrderRef): Promise<TPaymentChargeFee[]>;
-  resolveWebhook(request: Request): Promise<{ integrationId: string; providerOrderId: string | null } | null>;
+	provider: "PAGARME" | "BRADESCO";
+	capabilities: {
+		metodos: TPaymentMethodEnum[];
+		registroNaAbertura: boolean; // Pagar.me sim (lazy), Bradesco não (precisa da linha digitável)
+		alteraVencimento: boolean; // Bradesco sim
+		estorno: boolean; // Pagar.me sim, Bradesco não
+		webhook: "CONSULTAR" | "GATILHO";
+		divisao: boolean;
+	};
+	register(input: TRegisterChargeOrderInput): Promise<TPaymentChargeObservation>;
+	fetch(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
+	cancel(ref: TChargeOrderRef): Promise<TPaymentChargeObservation>;
+	changeDueDate?(ref: TChargeOrderRef, dataVencimento: Date): Promise<TPaymentChargeObservation>;
+	refund?(ref: TChargeOrderRef, valor: number): Promise<TPaymentChargeObservation>;
+	fetchFees?(ref: TChargeOrderRef): Promise<TPaymentChargeFee[]>;
+	resolveWebhook(request: Request): Promise<{ integrationId: string; providerOrderId: string | null } | null>;
 };
 ```
 
@@ -885,6 +902,7 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 ## Fases
 
 **Fase 0 — Fundação**
+
 - Extração do núcleo de consumo (`settleSalePendingTransaction`, `runSaleSettlementEffects`), com os
   testes do terminal passando sem alteração.
 - Tabelas `payment_charges`, `payment_charge_orders`, `payment_charge_events`; `cobrancaId` em
@@ -895,6 +913,7 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 - Glossário no `CONTEXT.md`.
 
 **Fase 1 — Link de pagamento no PDV (Pagar.me)**
+
 - Conexão, conta de repasse, adaptador (registro por `checkout`, consulta, cancelamento, estorno,
   recebíveis).
 - `/pagamento/[token]`, webhook, cron, taxas.
@@ -902,11 +921,13 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 - Homologação no sandbox (`sdx-api.pagar.me`).
 
 **Fase 2 — Checkout online da loja**
+
 - `AGUARDANDO_PAGAMENTO`, configuração `online` da loja, etapa de pagamento.
 - Expiração com cancelamento automático.
 - Aviso, ticket e impressão movidos para o consumo.
 
 **Fase 3 — Boleto Bradesco**
+
 - Onboarding assistido, cliente mTLS, registro, consulta, baixa e alteração de vencimento.
 - Render do boleto na página (código de barras intercalado 2 de 5 e QR).
 - Homologação: o sandbox não simula pagamento. O primeiro pagamento real precisa ser um boleto de
@@ -914,6 +935,7 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 - Pode vir antes da fase 2 se o cliente que pediu o boleto tiver prazo. Ela só depende da fase 0.
 
 **Fase 4 — Depois**
+
 - Repasses automáticos (`/settlements`, `/transfers` da Pagar.me viram transferências entre contas).
 - Contestação, envio pelo WhatsApp oficial, taxa da plataforma, Mercado Pago.
 
@@ -939,6 +961,7 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 ## Riscos e pontos a validar
 
 **Pagar.me (validar no sandbox)**
+
 - Unidade de `expires_in`: a página do Pix diz segundos, a do checkout diz minutos.
 - Autenticação do webhook e política de reenvio. A documentação lida não as descreve.
 - Endpoint e parâmetros de cancelamento e estorno parcial de cobrança.
@@ -952,6 +975,7 @@ mensal por organização. Por isso a recomendação é começar com conta própr
   (o Pix exige nome, e-mail, documento e telefone).
 
 **Bradesco (validar com o banco e na homologação)**
+
 - **Pagamento em dobro no mesmo título.** Um relato de 2024 diz que pagar pelo Pix não baixa o código
   de barras, e o boleto continua pagável. Outro diz que o status 51 indica Pix pago. Se o risco se
   confirmar, depois de um pagamento via Pix o cron pede a baixa. Um segundo pagamento no mesmo título
@@ -967,10 +991,72 @@ mensal por organização. Por isso a recomendação é começar com conta própr
 - Limites de requisição não documentados.
 
 **Produto**
+
 - O link do PDV vale até ser pago ou cancelado (`validadeLinkHoras` nulo por padrão). Vale confirmar
   se alguma loja quer validade curta.
 - O fiscal emite no pagamento. Para uma venda de balcão paga por link horas depois, a nota sai depois
   que o cliente foi embora. É a regra atual para pendências; vale confirmar que serve.
+
+## Stripe Connect
+
+Implementado como terceiro provedor do mesmo módulo, atrás de `lib/payment-charges/release.ts`.
+A integração é **Standard via OAuth read_write**, na plataforma **RECOMPRACRM** exclusivamente.
+State em cookie httpOnly vinculado à organização, callback sempre com redirect de resultado para
+Integrações, tokens descartados. Persistimos apenas conta `acct_…`, livemode, conta financeira,
+métodos/validade e taxaPlataformaBps (zero por padrão), além dos campos comuns de integração.
+Não há acesso à conta SYNCRONIZA nem alteração de billing/webhook de assinatura da plataforma.
+
+Cobranças são **direct charges** via Checkout Session payment, sempre no contexto stripeAccount
+da loja, com BRL/centavos, um item, client_reference_id = numeroProvedor e metadata registroId /
+cobrancaId. Cartão é **à vista na v1**. Pix e boleto são opcionais por configuração; somente cartão
+é habilitado inicialmente. application_fee_amount é enviado apenas com taxaPlataformaBps positivo.
+Conta de repasse `STRIPE:<integracaoId>`, taxas pelo balance_transaction mais application fee,
+disponibilidade real por available_on. Nenhuma tabela nova; exclusão de organização já cobre os
+registros, as contas, as integrações e o inbox existente.
+
+Registro idempotente `payment-charge-order:<registroId>` procura antes de criar; lookup sem ID
+pagina sessões desde inserção menos 5 minutos e compara client_reference_id, sem criar. Consulta
+expande PaymentIntent/latest_charge/balance_transaction/refunds. Sessão open = REGISTRADO;
+complete/paid = PAGO com amount_received e método real; complete/unpaid = REGISTRADO com voucher
+assíncrono (não reutilizar expiração do checkout para renovar boleto emitido); expired = EXPIRADO.
+Valor divergente permanece PAGO e vira INCERTA no núcleo. Estorno integral = ESTORNADO;
+parcial/pendente e disputa permanecem PAGO, identificados no admin.
+
+Cancelar usa expire para sessão open e tenta cancelamento do PaymentIntent para boleto completo
+não pago, sempre com nova consulta inclusive após recusa. Nunca estorna. Estorno só aceita um
+pagamento único e exato, usa `charge-refund:<registroId>:<centavos>` e não repete pending. Taxas
+ausentes continuam vazias para o backoff existente. Nenhuma chamada externa ocorre em lock.
+
+### Deploy e configuração Stripe
+
+**Migração 0167 não aplicada**, arquivo `drizzle/0167_stripe_connect_integration.sql`, via
+`scripts/apply-sql-migration.ts` separadamente. Não executar contra o banco durante desenvolvimento.
+Reusar STRIPE_RECOMPRACRM_SECRET_KEY e adicionar **STRIPE_RECOMPRACRM_CONNECT_CLIENT_ID** e
+**STRIPE_RECOMPRACRM_CONNECT_WEBHOOK_SECRET**. NEXT_PUBLIC_APP_URL deve ser canônico.
+
+Configurar redirect OAuth `/api/integrations/stripe-connect/oauth/callback` e endpoint de
+**contas conectadas** `/api/integrations/stripe-connect/webhook` no Dashboard da RECOMPRACRM.
+Eventos: checkout.session.completed, checkout.session.async_payment_succeeded,
+checkout.session.async_payment_failed, checkout.session.expired, charge.refunded,
+charge.dispute.created e account.application.deauthorized. O endpoint valida assinatura do corpo
+bruto, resolve event.account, arquiva em external_events (origem STRIPE_CONNECT) e processa em
+waitUntil, reconsultando a Stripe. Conta desconhecida = 200 sem trabalho; deautorização desativa,
+sem criar cobrança. Payload de evento nunca é evidência de pagamento.
+
+### Limites Brasil e homologação
+
+Pix **invite-only**, habilitado em cada conta da loja; boleto entre **R$ 5 e R$ 49.999,99**;
+cartão **à vista**; Pix e boleto retidos **2 dias antes do repasse**. Validar elegibilidade real
+da conta em vez de deduzi-la da documentação pública de disponibilidade.
+
+Homologar OAuth Standard, métodos habilitados, documentos/endereço coletados pelo Checkout,
+voucher e expiração do boleto, retorno e corridas pagar/cancelar, estorno pendente, dispute,
+deautorização e atraso de taxas. Há duas restrições documentadas a conferir com a Stripe: a
+[API restringe cancelamento direto de intents vinculados a Checkout](https://docs.stripe.com/api/payment_intents/cancel)
+e [boleto não suporta estorno via API](https://docs.stripe.com/payments/boleto). Recusas não são
+convertidas em confirmação: preservam o registro e exigem intervenção pelo fluxo existente.
+Conferir fee_details/application_fee_amount para não duplicar taxa antes de ativar taxa de plataforma.
+Runbook completo e testes offline: seção Stripe Connect em `lib/payment-charges/README.md`.
 
 ## Referências
 
