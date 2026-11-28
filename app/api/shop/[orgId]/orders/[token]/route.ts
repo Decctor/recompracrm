@@ -1,3 +1,4 @@
+import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { appApiHandler } from "@/lib/app-api";
 import { normalizeShopSettingsConfiguration } from "@/lib/shop/config";
 import { buildShopOrderWhatsappMessage, buildWhatsappMessageUrl } from "@/lib/shop/order-whatsapp-message";
@@ -113,6 +114,10 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 					canal: true,
 				},
 				with: {
+					cobrancas: {
+						columns: { id: true, origem: true, status: true, dataExpiracao: true, metodoPago: true },
+						orderBy: (fields, { desc }) => desc(fields.dataInsercao),
+					},
 					cliente: { columns: { nome: true, telefone: true } },
 					entregaLocalizacao: {
 						columns: {
@@ -174,6 +179,7 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 	}
 
 	const sale = requestRecord.venda;
+	const charge = sale.cobrancas.find((charge) => charge.origem === "LOJA");
 	const metadata = sale.rascunhoMetadados as TShopDraftMetadata | null;
 	const shopMetadata = metadata?.shop;
 	const settings = await db.query.shopSettings.findFirst({
@@ -233,7 +239,13 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 		additions: sale.acrescimosTotal ?? 0,
 		total: sale.valorTotal,
 		payment: {
-			method: shopMetadata?.pagamento?.metodo ?? null,
+			status: charge?.status ?? null,
+			expiresAt: charge?.dataExpiracao?.toISOString() ?? null,
+			url:
+				charge?.status === "ABERTA" && (!charge.dataExpiracao || charge.dataExpiracao > new Date()) && sale.statusVenda === "CONFIRMADA"
+					? buildPaymentChargePublicUrl(charge.id)
+					: null,
+			method: charge?.metodoPago ?? (charge ? null : (shopMetadata?.pagamento?.metodo ?? null)),
 			description: shopMetadata?.pagamento?.descricao ?? null,
 		},
 		deliveryAddress: maskDeliveryAddress(sale.entregaLocalizacao),
@@ -301,7 +313,8 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 		data: {
 			order,
 			organization: requestRecord.organizacao,
-			whatsappUrl: buildWhatsappMessageUrl(requestRecord.organizacao.telefone, whatsappMessage),
+			whatsappUrl:
+				sale.statusAtendimento === "AGUARDANDO_PAGAMENTO" ? null : buildWhatsappMessageUrl(requestRecord.organizacao.telefone, whatsappMessage),
 		},
 		message: "Pedido carregado com sucesso.",
 	};

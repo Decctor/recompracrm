@@ -142,7 +142,7 @@ export default function OrderReviewStep({ onSubmit, isSubmitting }: OrderReviewS
         : undefined;
 
   const paymentDetail = [
-    `Pagamento na ${delivery.modalidade === "RETIRADA" ? "retirada" : "entrega"}`,
+    payment.online ? "O preparo começa após o pagamento." : `Pagamento na ${delivery.modalidade === "RETIRADA" ? "retirada" : "entrega"}`,
     payment.precisaTroco && payment.trocoPara
       ? `troco para ${formatToMoney(payment.trocoPara)}`
       : null,
@@ -221,7 +221,7 @@ export default function OrderReviewStep({ onSubmit, isSubmitting }: OrderReviewS
         <SummaryTile
           icon={PaymentIcon}
           label="Pagamento"
-          value={total <= 0 ? "Nenhum pagamento necessário" : getPaymentLabel(payment.metodo)}
+          value={total <= 0 ? "Nenhum pagamento necessário" : payment.online ? "Pagar agora (Pix ou cartão)" : getPaymentLabel(payment.metodo)}
           detail={total <= 0 ? "O benefício cobre o valor do pedido." : paymentDetail}
           delay={0.2}
           reduced={reduced}

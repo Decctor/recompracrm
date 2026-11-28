@@ -164,6 +164,7 @@ export function useShopOrders(initialParams?: Partial<TGetShopOrdersInput>) {
     ...useQuery({
       queryKey,
       queryFn: () => fetchShopOrders(debouncedParams),
+      refetchInterval: 15_000,
     }),
     queryKey,
     params,

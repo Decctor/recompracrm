@@ -63,8 +63,8 @@ antes de compartilhar links com esta versão; não há migração automática ne
 9. Segredos cifrados e hash do webhook são removidos das respostas por `maskIntegrationConfig`.
    As integrações novas não são fontes de dados. `pagamentoProvedor` fica congelado; os fluxos locais
    instanciam `LocalPaymentProvider` diretamente.
-10. `AGUARDANDO_PAGAMENTO` existe no enum, fora de `ACTIVE_ATTENDANCE_STATUSES`, sem novas transições
-    operacionais. Retenção e liberação de pedidos da loja entram na fase 2.
+10. `AGUARDANDO_PAGAMENTO` fica fora de `ACTIVE_ATTENDANCE_STATUSES` e das transições manuais.
+    Na fase 2, somente consumo libera o pedido e cancelamento comercial encerra a retenção.
 
 Conta de repasse: `FIRST_PARTY_ACCOUNT_KEYS.PAGARME(integracaoId)` e
 `ensureFirstPartyFinancialAccount(tx, { organizationId, key, alias })`. O apelido monta
@@ -173,8 +173,8 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 
 - Chame `createPaymentCharge` dentro da transação da venda com `origin`, `expiresAt`, `dueDate` e
   `payer` adequados; use `urlPublica` ou `buildPaymentChargePublicUrl(cobrancaId)` para compartilhar.
-  A fase 2 precisa implementar retenção/liberação de
-  atendimento e cancelamento da venda após expiração **da cobrança**; o worker atual só expira a cobrança.
+  A fase 2 acrescenta retenção/liberação de atendimento e cancelamento da venda após expiração
+  **da cobrança**; consulte a seção abaixo para o processamento e a retomada pelo worker.
 - Reutilize `registerPaymentCharge`, `synchronizePaymentChargeOrder`, `observePaymentCharge` e
   `consumePaidPaymentCharge`. Observações precisam vir de consulta autenticada. Preserve o evento
   `ABERTA -> PAGA` com `registroId`; ele identifica o pagamento principal frente aos excedentes.
@@ -187,3 +187,39 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
   A página pública atual é um redirecionador de checkout; renderização de boleto/QR Bradesco entra na fase 3.
 - Preserve locks de venda/transação na criação e cobrança/registro na observação. Não coloque HTTP
   em transações. Não libere a efetivação manual sem encerrar o executor remoto explicitamente.
+
+## Fase 2 — checkout online da loja
+
+- `ShopPaymentConfigurationSchema.online` é JSONB, nullable e desabilitado por padrão para lojas
+  existentes. Não há migração SQL. Métodos: Pix e cartão de crédito; validade padrão de 30 minutos.
+  Configuração e checkout conferem integração Pagar.me ativa da organização e métodos suportados.
+- O checkout coleta nome, CPF, e-mail e telefone e envia apenas a escolha online, nunca integração,
+  valor ou validade confiados ao navegador. O servidor resolve esses dados da configuração atual.
+- `shop_order_requests` preserva a idempotência e devolve a mesma URL pública em retries.
+  Confirmação comercial, benefícios, financeiro pendente no clearing (sem sessão de caixa) e cobrança
+  `LOJA` são commitados juntos pelo pipeline de confirmação. O pedido fica `AGUARDANDO_PAGAMENTO`;
+  não há chamada ao gateway nessa transação. Pedidos de valor zero seguem sem cobrança.
+- `consumePaidPaymentCharge` libera `AGUARDANDO_PAGAMENTO -> NAO_INICIADO` no mesmo commit da
+  efetivação e do consumo. Somente o consumidor que efetua essa transição executa os efeitos de
+  liberação, após commit e sem propagar falhas (`lib/shop/payment-lifecycle.ts`). Cupom de impressão
+  usa a chave por venda existente. Ticket de preparo preserva a regra `EM_PREPARO`: será emitido
+  quando o operador iniciar o preparo, sem antecipar essa etapa na liberação.
+  O consumidor da loja lê apenas o vínculo imutável antes da transação e trava a venda antes
+  dos locks existentes cobrança → transação financeira, serializando com o cancelamento comercial.
+- Não existe envio automático de mensagem WhatsApp ou notificação própria de novo pedido no fluxo
+  atual do SHOP. O link de resumo WhatsApp no acompanhamento fica oculto durante a retenção;
+  a fila de recebidos e o quadro passam a enxergar o pedido somente após a liberação.
+- O worker primeiro encerra a cobrança via `cancelPaymentCharge(expired: true)`, confirmando o
+  cancelamento externo antes de marcar `EXPIRADA`. Depois, `cancelExpiredShopOrders` cancela a venda
+  pelo serviço central, com autor nulo e motivo `Pagamento não realizado`. A busca por cobranças já
+  expiradas com venda ainda retida recupera falhas entre os commits. O lock da venda no cancelamento
+  impede reverter benefícios duas vezes. Pagamento observado após `EXPIRADA` mantém o estado e grava
+  `PAGAMENTO_EXCEDENTE`; nunca libera nem reativa o pedido.
+- A rota de status manual recusa pedidos retidos, inclusive cancelamento operacional. A aba
+  “Aguardando pagamento” reutiliza o cancelamento comercial, que cancela o gateway primeiro.
+  `ACTIVE_ATTENDANCE_STATUSES` continua excluindo pedidos retidos do quadro e da sidebar.
+- O acompanhamento público expõe apenas status, prazo e URL da cobrança aberta, confirmação do
+  pagamento consumido e motivo de expiração, sem expor pagador ou detalhes da integração.
+- Verificação offline: `npm run test:shop-online-payment`, além das suítes de cobrança, terminal,
+  cashback e troco. Os testes usam fixtures e mocks, sem carregar `.env`, banco ou transportes HTTP.
+  Homologação visual e concorrência PostgreSQL real dependem de ambiente isolado.
