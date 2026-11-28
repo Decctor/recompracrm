@@ -58,6 +58,12 @@ async function getShopOrdersRoute(request: NextRequest) {
 	const orders = await db.query.sales.findMany({
 		where: and(...conditions),
 		with: {
+			cobrancas: {
+				columns: { id: true, status: true, dataExpiracao: true },
+				where: (fields, { eq }) => eq(fields.origem, "LOJA"),
+				orderBy: (fields, { desc }) => desc(fields.dataInsercao),
+				limit: 1,
+			},
 			cliente: {
 				columns: {
 					id: true,
@@ -81,6 +87,7 @@ async function getShopOrdersRoute(request: NextRequest) {
 
 	return NextResponse.json({
 		data: {
+			checkedAt: new Date().toISOString(),
 			orders: orders.map((order) => ({
 				...order,
 				criadoEm: getShopDraftCreatedAt(order.rascunhoMetadados),

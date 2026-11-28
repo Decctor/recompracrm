@@ -62,6 +62,8 @@ export async function processSaleAttendanceStatusChange(input: ProcessSaleAttend
 	}
 
 	const currentStatus = sale.statusAtendimento;
+	if (currentStatus === "AGUARDANDO_PAGAMENTO")
+		throw new createHttpError.BadRequest("Este pedido aguarda pagamento. Pague ou cancele a venda antes de alterar o atendimento.");
 	if (!isValidAttendanceTransition(currentStatus, input.targetStatus)) {
 		throw new createHttpError.BadRequest(`Transicao de atendimento invalida: ${currentStatus} -> ${input.targetStatus}.`);
 	}
@@ -69,7 +71,10 @@ export async function processSaleAttendanceStatusChange(input: ProcessSaleAttend
 	const requiresPhysicalOut = attendanceStatusRequiresPhysicalOut(input.targetStatus);
 	// Fiado em aberto cobre a entrega e nunca é efetivado por ela: sai pelo recebimento de fiado.
 	const coverage = requiresPhysicalOut
-		? resolveDeliveryPaymentCoverage({ transactions: sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras), saleTotal: sale.valorTotal })
+		? resolveDeliveryPaymentCoverage({
+				transactions: sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras),
+				saleTotal: sale.valorTotal,
+			})
 		: null;
 	const needsSettlement = coverage != null && !coverage.isCovered;
 	if (needsSettlement && !input.settlePendingPayment && !input.allowUnpaidDelivery) {

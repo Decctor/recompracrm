@@ -1,3 +1,4 @@
+import { validateShopOnlinePayment } from "@/lib/shop/online-payment";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { canConfigureSales } from "@/lib/permissions/sales";
@@ -141,6 +142,8 @@ async function updateShopSettingsRoute(request: NextRequest) {
 		...DEFAULT_SHOP_SETTINGS_CONFIGURATION,
 		...input.configuracoes,
 	});
+
+	if (configuracoes.pagamento.online?.ativo) await validateShopOnlinePayment(orgId, configuracoes.pagamento.online);
 
 	// Só os destaques são validados: `produtoIds` é resíduo legado que pode apontar para produtos
 	// já excluídos, e travar o salvamento do painel por causa dele seria bloquear a edição de

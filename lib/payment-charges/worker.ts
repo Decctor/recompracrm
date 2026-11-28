@@ -1,3 +1,4 @@
+import { cancelExpiredShopOrders } from "@/lib/shop/payment-lifecycle";
 import "server-only";
 import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "@/services/drizzle";
@@ -72,5 +73,6 @@ export async function processPaymentCharges() {
 			await db.update(paymentCharges).set({ dataAtualizacao: new Date() }).where(eq(paymentCharges.id, charge.id));
 		}
 	}
-	return { processados: orders.length + charges.length, falhas: failed };
+	const expiredShopOrders = await cancelExpiredShopOrders();
+	return { processados: orders.length + charges.length + expiredShopOrders.processed, falhas: failed + expiredShopOrders.failed };
 }

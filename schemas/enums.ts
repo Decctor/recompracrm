@@ -1534,3 +1534,5 @@ export const PaymentChargeInterestTypeEnum = z.enum(["MENSAL", "DIARIO", "NENHUM
 	invalid_type_error: "Tipo não válido para tipo de juros.",
 });
 export type TPaymentChargeInterestTypeEnum = z.infer<typeof PaymentChargeInterestTypeEnum>;
+
+export const ShopOnlinePaymentMethodEnum = PaymentMethodEnum.extract(["PIX", "CARTAO_CREDITO"]);

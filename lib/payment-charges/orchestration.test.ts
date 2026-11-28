@@ -73,7 +73,7 @@ test("concurrent consumers settle once and preserve PAGA if settlement fails", a
 			insert: () => ({ values: async (data: unknown) => events.push(data) }),
 		};
 		const service = loadService("lib/payment-charges/consume.ts", {
-			"@/services/drizzle": { db: serialDatabase(tx) },
+			"@/services/drizzle": { db: { ...serialDatabase(tx), query: { paymentCharges: { findFirst: async () => charge } } } },
 			"@/services/drizzle/schema": { paymentCharges: {}, paymentChargeEvents: {}, paymentChargeOrders: {} },
 			"./paid-order": { findPaidPaymentChargeOrder: async () => ({ id: "original-order", provedorPedidoId: "or_original", status: "PAGO" }) },
 			"@/lib/finances/settle-sale-pending-transaction": {

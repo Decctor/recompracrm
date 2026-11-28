@@ -49,6 +49,10 @@ import { attendanceStatusValues } from "@/lib/sales/sale-processing/attendance";
 
 export type TProcessSaleConfirmationInput = {
 	validatePOSFiscalEmission?: boolean;
+	shopPaymentCharge?: {
+		pagador: import("@/schemas/payment-charges").TPaymentChargePayer;
+		dataExpiracao: Date;
+	};
 	organization: TOrganizationEntity;
 
 	saleId: string;
@@ -376,6 +380,9 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 				methods: payment.cobrancaRemota.metodosAceitos,
 				dueDate: payment.cobrancaRemota.dataVencimento ? new Date(payment.cobrancaRemota.dataVencimento) : null,
 				authorId: input.saleAuthorId,
+				...(input.shopPaymentCharge
+					? { origin: "LOJA" as const, payer: input.shopPaymentCharge.pagador, expiresAt: input.shopPaymentCharge.dataExpiracao }
+					: {}),
 			}),
 		);
 	}
@@ -889,7 +896,8 @@ export async function processSaleConfirmationPostCommit(input: TProcessSaleConfi
 
 export async function processSaleConfirmation(input: TProcessSaleConfirmationInput) {
 	const confirmation = await db.transaction((tx) => processSaleConfirmationInTransaction({ tx, input }));
-	const fiscal = await processSaleConfirmationPostCommit(input);
+	// Online shop orders become operational only after the payment is consumed.
+	const fiscal = input.initialAttendanceStatus === "AGUARDANDO_PAGAMENTO" ? null : await processSaleConfirmationPostCommit(input);
 
 	return {
 		...confirmation,
