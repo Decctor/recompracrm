@@ -19,6 +19,7 @@ const KIND_LABELS: Record<TAccountingEntryDefaultsKind, string> = {
 	transferencias: "transferências",
 	perdasEstoque: "perdas de estoque",
 	taxasCanal: "taxas de canal",
+	taxasCobranca: "taxas de cobrança",
 };
 
 /**
@@ -140,7 +141,7 @@ export async function resolveAccountingDefaultAccountIds({
 	const resolution = resolveAccountingDefaultAccountIdsAgainstChart({ defaults, kind, accountIdByCode });
 	let { debitAccountId, creditAccountId } = resolution;
 
-	if (autoProvisionFromSeed) {
+	if (autoProvisionFromSeed || kind === "taxasCobranca") {
 		if (!debitAccountId) debitAccountId = await provisionSeedAccountChart({ trx, orgId, key: resolution.debitKey });
 		if (!creditAccountId) creditAccountId = await provisionSeedAccountChart({ trx, orgId, key: resolution.creditKey });
 	}

@@ -13,10 +13,11 @@ import { getDefaultFinancialAccountConfiguration } from "./financial-account-con
 export const FIRST_PARTY_ACCOUNT_KEYS = {
 	/** Conta de repasse do iFood (clearing): dinheiro que está com o iFood até o repasse. */
 	IFOOD: "IFOOD",
+	PAGARME: (integrationId: string): `PAGARME:${string}` => `PAGARME:${integrationId}`,
 } as const;
-export type TFirstPartyAccountKey = (typeof FIRST_PARTY_ACCOUNT_KEYS)[keyof typeof FIRST_PARTY_ACCOUNT_KEYS];
+export type TFirstPartyAccountKey = "IFOOD" | `PAGARME:${string}`;
 
-const FIRST_PARTY_ACCOUNT_BLUEPRINTS: Record<TFirstPartyAccountKey, Pick<TFinancialAccount, "nome" | "descricao" | "tipo">> = {
+const FIRST_PARTY_ACCOUNT_BLUEPRINTS: Record<"IFOOD", Pick<TFinancialAccount, "nome" | "descricao" | "tipo">> = {
 	IFOOD: {
 		nome: "iFood",
 		descricao: "Conta de repasse do iFood (criada automaticamente pela integração). Recebíveis dos pedidos pagos online ficam aqui até o repasse.",
@@ -26,7 +27,7 @@ const FIRST_PARTY_ACCOUNT_BLUEPRINTS: Record<TFirstPartyAccountKey, Pick<TFinanc
 
 export async function ensureFirstPartyFinancialAccount(
 	tx: DBTransaction,
-	{ organizationId, key }: { organizationId: string; key: TFirstPartyAccountKey },
+	{ organizationId, key, alias }: { organizationId: string; key: TFirstPartyAccountKey; alias?: string },
 ): Promise<{ id: string }> {
 	const existing = await tx.query.financialAccounts.findFirst({
 		where: and(eq(financialAccounts.organizacaoId, organizationId), eq(financialAccounts.chaveSistema, key)),
@@ -34,7 +35,14 @@ export async function ensureFirstPartyFinancialAccount(
 	});
 	if (existing) return existing;
 
-	const blueprint = FIRST_PARTY_ACCOUNT_BLUEPRINTS[key];
+	const blueprint =
+		key === "IFOOD"
+			? FIRST_PARTY_ACCOUNT_BLUEPRINTS.IFOOD
+			: {
+					nome: `Pagar.me — ${alias ?? key.slice("PAGARME:".length)}`,
+					descricao: "Conta de repasse Pagar.me criada automaticamente pela integração.",
+					tipo: "CARTEIRA_DIGITAL" as const,
+				};
 	const inserted = await tx
 		.insert(financialAccounts)
 		.values({

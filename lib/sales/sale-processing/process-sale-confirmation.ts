@@ -18,7 +18,7 @@ import { processCouponRedemption } from "@/lib/coupons/redemption";
 import { readShopDeliveryFee } from "@/lib/shop/config";
 import { processSaleCupomAutoPrintIfEligible, processSalePreparationTicketAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
 import { createAssignedPaymentAttempt, normalizePaymentsForTerminal, resolvePaymentTerminalAssignments } from "@/lib/payment-attempts";
-import { type TResolvedPaymentSplit, getPaymentProvider } from "@/lib/payments";
+import { type TResolvedPaymentSplit, LocalPaymentProvider } from "@/lib/payments";
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
 import { SALE_CHANGE_TOLERANCE } from "@/lib/sales/sale-change";
 import { validateSalesSessionSeller } from "@/lib/sales-sessions";
@@ -309,7 +309,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	const terminalAssignments = resolvePaymentTerminalAssignments({ payments: input.salePayments, saleTotal: remainingSaleTotal });
 	const salePayments = terminalAssignments.length > 0 ? normalizePaymentsForTerminal(input.salePayments) : input.salePayments;
 
-	const paymentProvider = getPaymentProvider(input.organization);
+	const paymentProvider = new LocalPaymentProvider();
 	const paymentResults = await paymentProvider.processPayments(
 		{
 			vendaId: input.saleId,

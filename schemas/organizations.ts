@@ -196,6 +196,19 @@ export const OrganizationDefaultsSchema = z.object({
 					creditoContaId: null,
 					creditoContaKey: null,
 				}),
+			taxasCobranca: z
+				.object({
+					debitoContaId: z.string({ invalid_type_error: "Tipo não válido para a conta de débito padrão de taxas de cobrança." }).nullable(),
+					debitoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de débito padrão de taxas de cobrança." }).nullable(),
+					creditoContaId: z.string({ invalid_type_error: "Tipo não válido para a conta de crédito padrão de taxas de cobrança." }).nullable(),
+					creditoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de crédito padrão de taxas de cobrança." }).nullable(),
+				})
+				.default({
+					debitoContaId: null,
+					debitoContaKey: null,
+					creditoContaId: null,
+					creditoContaKey: null,
+				}),
 		}),
 	}),
 	pagamentos: z.object({

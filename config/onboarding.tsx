@@ -161,6 +161,7 @@ export const RecompraCRMDefaultAccountingDefaults: {
 		transferencias: { debitoKey: string; creditoKey: string };
 		perdasEstoque: { debitoKey: string; creditoKey: string };
 		taxasCanal: { debitoKey: string; creditoKey: string };
+		taxasCobranca: { debitoKey: string; creditoKey: string };
 	};
 } = {
 	lancamentosPadrao: {
@@ -177,6 +178,7 @@ export const RecompraCRMDefaultAccountingDefaults: {
 		},
 		perdasEstoque: { debitoKey: "perdas_estoque", creditoKey: "estoques" },
 		taxasCanal: { debitoKey: "despesas_comerciais", creditoKey: "contas_receber" },
+		taxasCobranca: { debitoKey: "despesas_financeiras", creditoKey: "contas_receber" },
 	},
 };
 
@@ -345,6 +347,12 @@ export function buildOrganizationAccountingDefaults(accountIdsByKey: Map<string,
 				debitoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCanal.debitoKey,
 				creditoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCanal.creditoKey) ?? null,
 				creditoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCanal.creditoKey,
+			},
+			taxasCobranca: {
+				debitoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.debitoKey) ?? null,
+				debitoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.debitoKey,
+				creditoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.creditoKey) ?? null,
+				creditoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.creditoKey,
 			},
 			perdasEstoque: {
 				debitoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.perdasEstoque.debitoKey) ?? null,

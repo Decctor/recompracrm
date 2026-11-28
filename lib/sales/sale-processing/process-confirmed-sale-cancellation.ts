@@ -12,6 +12,9 @@ import {
 	financialTransactions,
 	productStockLots,
 	paymentAttempts,
+	paymentCharges,
+	paymentChargeOrders,
+	paymentChargeEvents,
 	saleItems,
 	sales,
 	tabPayments,
@@ -30,7 +33,7 @@ export async function processConfirmedSaleCancellation({
 }: {
 	organizationId: string;
 	saleId: string;
-	authorId: string;
+	authorId: string | null;
 	reason: string;
 	// Caixa escolhido por quem cancela. Opcional: sem ele, o servidor resolve (ver pickCashRefundSession).
 	sessaoVendaId?: string | null;
@@ -38,6 +41,7 @@ export async function processConfirmedSaleCancellation({
 	const sale = await db.query.sales.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, saleId), eq(fields.organizacaoId, organizationId)),
 		with: {
+			cobrancas: { columns: { id: true } },
 			documentosFiscais: { columns: { id: true, statusInterno: true, documentoOrigemId: true } },
 			lancamentosContabeis: {
 				columns: { id: true, idContaDebito: true, idContaCredito: true, valor: true, titulo: true },
@@ -69,6 +73,53 @@ export async function processConfirmedSaleCancellation({
 
 	// Cobrança na maquininha: só cancela a venda enquanto a tentativa ainda não chegou ao terminal
 	await db.transaction(async (tx) => {
+		const charges = sale.cobrancas?.length
+			? await tx
+					.select()
+					.from(paymentCharges)
+					.where(
+						and(
+							eq(paymentCharges.organizacaoId, organizationId),
+							eq(paymentCharges.vendaId, saleId),
+							inArray(paymentCharges.status, ["ABERTA", "PAGA", "INCERTA", "CONSUMIDA"]),
+						),
+					)
+					.orderBy(paymentCharges.id)
+					.for("update")
+			: [];
+		for (const charge of charges) {
+			if (charge.status !== "ABERTA")
+				throw new createHttpError.Conflict(
+					"Esta venda possui pagamento remoto recebido ou incerto. Concilie o pagamento e a devolução antes de cancelar a venda.",
+				);
+			const activeOrder = await tx.query.paymentChargeOrders.findFirst({
+				where: and(
+					eq(paymentChargeOrders.organizacaoId, organizationId),
+					eq(paymentChargeOrders.cobrancaId, charge.id),
+					inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO"]),
+				),
+				columns: { id: true },
+			});
+			if (activeOrder)
+				throw new createHttpError.Conflict(
+					"Cancele o registro da cobrança no provedor antes de cancelar a venda. Cancelamento integrado ainda não disponível.",
+				);
+			await tx
+				.update(paymentCharges)
+				.set({ status: "CANCELADA", dataEncerramento: new Date(), versao: sql`${paymentCharges.versao} + 1` })
+				.where(and(eq(paymentCharges.id, charge.id), eq(paymentCharges.organizacaoId, organizationId)));
+			await tx.insert(paymentChargeEvents).values({
+				organizacaoId: organizationId,
+				cobrancaId: charge.id,
+				origem: authorId ? "USUARIO" : "SISTEMA",
+				tipo: "CANCELAMENTO",
+				statusAnterior: "ABERTA",
+				statusPosterior: "CANCELADA",
+				usuarioId: authorId,
+				descricao: `Venda cancelada: ${reason}`,
+			});
+		}
+
 		const activeAttempts = await tx
 			.select()
 			.from(paymentAttempts)

@@ -102,6 +102,7 @@ export const organizations = newTable(
 		fiscalConfiguracao: jsonb("fiscal_configuracao").$type<TOrganizationFiscalConfig>(),
 
 		// Payment provider config
+		// Coluna congelada: cobranças remotas usam integrations; o processamento local não consulta este campo.
 		pagamentoProvedor: paymentProviderEnum("pagamento_provedor"),
 		pagamentoConfiguracao: jsonb("pagamento_configuracao"),
 
