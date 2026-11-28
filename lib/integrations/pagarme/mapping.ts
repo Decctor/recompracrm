@@ -126,6 +126,6 @@ export function mapPagarmeOrder(payload: unknown): TPaymentChargeObservation {
 		parcelas: charge?.last_transaction?.installments ?? (charge ? 1 : null),
 		dataPagamento: charge?.paid_at ? new Date(charge.paid_at).toISOString() : null,
 		artefatos: { versao: 1, urlPagamento: checkout?.payment_url ?? null },
-		dataExpiracao: checkout?.expires_at ? new Date(checkout.expires_at).toISOString() : null,
+		dataExpiracao: checkout?.expires_at ? new Date(checkout.expires_at).toISOString() : undefined,
 	});
 }

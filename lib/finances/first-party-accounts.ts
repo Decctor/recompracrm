@@ -14,8 +14,9 @@ export const FIRST_PARTY_ACCOUNT_KEYS = {
 	/** Conta de repasse do iFood (clearing): dinheiro que está com o iFood até o repasse. */
 	IFOOD: "IFOOD",
 	PAGARME: (integrationId: string): `PAGARME:${string}` => `PAGARME:${integrationId}`,
+	STRIPE: (integrationId: string): `STRIPE:${string}` => `STRIPE:${integrationId}`,
 } as const;
-export type TFirstPartyAccountKey = "IFOOD" | `PAGARME:${string}`;
+export type TFirstPartyAccountKey = "IFOOD" | `PAGARME:${string}` | `STRIPE:${string}`;
 
 const FIRST_PARTY_ACCOUNT_BLUEPRINTS: Record<"IFOOD", Pick<TFinancialAccount, "nome" | "descricao" | "tipo">> = {
 	IFOOD: {
@@ -39,8 +40,8 @@ export async function ensureFirstPartyFinancialAccount(
 		key === "IFOOD"
 			? FIRST_PARTY_ACCOUNT_BLUEPRINTS.IFOOD
 			: {
-					nome: `Pagar.me — ${alias ?? key.slice("PAGARME:".length)}`,
-					descricao: "Conta de repasse Pagar.me criada automaticamente pela integração.",
+					nome: `${key.startsWith("STRIPE:") ? "Stripe" : "Pagar.me"} — ${alias ?? key.split(":")[1]}`,
+					descricao: "Conta de repasse criada automaticamente pela integração.",
 					tipo: "CARTEIRA_DIGITAL" as const,
 				};
 	const inserted = await tx

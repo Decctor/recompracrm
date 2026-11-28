@@ -88,7 +88,14 @@ async function getAdminPaymentCharges() {
 					.where(
 						and(
 							eq(paymentChargeOrders.cobrancaId, paymentCharges.id),
-							inArray(paymentChargeOrders.provedorStatus, ["chargedback", "pending_refund", PAGARME_REFUNDED_ON_CANCEL]),
+							inArray(paymentChargeOrders.provedorStatus, [
+								"chargedback",
+								"pending_refund",
+								"disputed",
+								"refund_pending",
+								"partially_refunded",
+								PAGARME_REFUNDED_ON_CANCEL,
+							]),
 							gt(paymentChargeOrders.dataAtualizacao, new Date(Date.now() - 30 * 86_400_000)),
 						),
 					),
@@ -128,7 +135,7 @@ async function getAdminPaymentCharges() {
 			excedente: row.eventos.length > 0,
 			estornoPendente: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO"),
 			estornoFalhou: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO" && order.erroCodigo === "ESTORNO_FALHOU"),
-			contestado: row.registros.some((order) => order.provedorStatus === "chargedback"),
+			contestado: row.registros.some((order) => ["chargedback", "disputed"].includes(order.provedorStatus ?? "")),
 			devolvidoNoCancelamento: row.registros.some((order) => order.provedorStatus === PAGARME_REFUNDED_ON_CANCEL),
 			taxasIndisponiveis: row.registros.some((order) => order.erroCodigo === FEES_UNAVAILABLE_ERROR),
 			registros: row.registros,

@@ -18,7 +18,7 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 	});
 	if (!order) throw new createHttpError.NotFound("Registro não encontrado.");
 	const { integration, config } = await loadChargeIntegration(db, organizationId, order.integracaoId, false);
-	const adapter = getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA");
+	const adapter = getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT", config);
 	const ref = {
 		integracaoId: integration.id,
 		registroId: order.id,
@@ -26,6 +26,7 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 		provedorPedidoId: order.provedorPedidoId,
 		artefatos: order.artefatos,
 		valor: order.valor,
+		dataInsercao: order.dataInsercao,
 		configuracao: config,
 	};
 	return { order, adapter, ref };
@@ -224,7 +225,7 @@ export async function registerPaymentCharge({
 			where: and(eq(paymentChargeOrders.cobrancaId, charge.id), inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO"])),
 		});
 		// Expired orders must be canceled at the provider before replacement. Caller retries after reconciliation.
-		if (active?.dataExpiracao && active.dataExpiracao <= new Date()) return { ...active, expired: true };
+		if (active?.dataExpiracao && active.dataExpiracao <= new Date()) return { ...active, expired: true, stripe: config.tipo === "STRIPE_CONNECT" };
 		if (!active) {
 			if (payer) await tx.update(paymentCharges).set({ pagador: payer }).where(eq(paymentCharges.id, charge.id));
 			const expiresAt =
@@ -251,9 +252,18 @@ export async function registerPaymentCharge({
 				}));
 		}
 		if (!active) throw new createHttpError.Conflict("Atualize a página para consultar o pagamento.");
-		return { ...active, expired: false };
+		return { ...active, expired: false, stripe: config.tipo === "STRIPE_CONNECT" };
 	});
 	if (order.expired) {
+		if (order.stripe) {
+			// A lost async webhook can leave the old Checkout expiry locally. Consult before
+			// replacing: an issued boleto is still payable after the session completed.
+			const current = await lookupPaymentChargeOrder(organizationId, order.id, "PAGINA_PUBLICA");
+			if (current?.status === "REGISTRADO" && (!current.dataExpiracao || new Date(current.dataExpiracao) > new Date())) {
+				if (current.artefatos?.urlPagamento) return { url: current.artefatos.urlPagamento, orderId: order.id };
+				throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");
+			}
+		}
 		if (replaced) throw new createHttpError.Conflict("Não foi possível renovar o link de pagamento. Tente novamente em instantes.");
 		const status = await closePaymentChargeOrder(organizationId, order.id, "PAGINA_PUBLICA");
 		if (!["CANCELADO", "EXPIRADO"].includes(status)) throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");

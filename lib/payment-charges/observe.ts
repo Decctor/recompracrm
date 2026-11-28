@@ -67,7 +67,7 @@ export async function observePaymentCharge({
 					provedorStatus: evidence.provedorStatus,
 					resultadoSanitizado: evidence,
 					artefatos: evidence.artefatos ? { ...order.artefatos, ...evidence.artefatos } : order.artefatos,
-					dataExpiracao: evidence.dataExpiracao ? new Date(evidence.dataExpiracao) : order.dataExpiracao,
+					dataExpiracao: evidence.dataExpiracao === undefined ? order.dataExpiracao : evidence.dataExpiracao ? new Date(evidence.dataExpiracao) : null,
 					dataVencimento: evidence.dataVencimento ? new Date(evidence.dataVencimento) : order.dataVencimento,
 					dataRegistro: order.dataRegistro ?? new Date(),
 					bloqueadoEm: null,

@@ -139,7 +139,7 @@ export async function resolvePaymentFinancialAccounts({
 			if (!isCheckoutPaymentSplitValid({ ...payment, id: "remote" }, { hasLinkedClient: true }))
 				throw new createHttpError.BadRequest("Perna de cobrança remota inválida.");
 			const { config } = await loadChargeIntegration(tx ?? db, organization.id, payment.cobrancaRemota.integracaoId);
-			const allowed = config.tipo === "PAGARME" ? config.cobranca.metodos : ["BOLETO", "PIX"];
+			const allowed = config.tipo !== "BRADESCO_COBRANCA" ? config.cobranca.metodos : ["BOLETO", "PIX"];
 			if (payment.cobrancaRemota.metodosAceitos.some((method) => !allowed.includes(method as never)))
 				throw new createHttpError.BadRequest("Métodos não aceitos pela integração.");
 			resolved.push({

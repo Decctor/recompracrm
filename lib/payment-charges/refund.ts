@@ -70,7 +70,7 @@ export async function recordManualPaymentChargeRefund(
 	if (charge.status !== "CONSUMIDA" || manual.cobrancaId !== charge.id)
 		throw new createHttpError.Conflict("Cobrança indisponível para devolução manual.");
 	const { integration } = await loadChargeIntegration(tx, charge.organizacaoId, charge.integracaoId, false);
-	if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
+	if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT").capabilities.estorno)
 		throw new createHttpError.BadRequest("Esta cobrança usa estorno integrado.");
 	await recordPaymentChargeRefund(tx, charge, manual, authorId);
 	const order = await findPaidPaymentChargeOrder(tx, charge.organizacaoId, charge.id);
@@ -91,7 +91,7 @@ export async function recordManualPaymentChargeRefund(
 
 export async function recordRefundRequestInTransaction(tx: DBTransaction, charge: TPaymentChargeEntity, authorId: string | null) {
 	const { integration } = await loadChargeIntegration(tx, charge.organizacaoId, charge.integracaoId, false);
-	if (!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
+	if (!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT").capabilities.estorno)
 		throw new createHttpError.Conflict("Este provedor não permite estorno integrado. Concilie a devolução antes de cancelar.");
 	const paidOrder = await findPaidPaymentChargeOrder(tx, charge.organizacaoId, charge.id);
 	await tx
