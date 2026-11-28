@@ -391,9 +391,10 @@ Não altera o billing da plataforma nem `/api/integrations/stripe/webhook`.
 
 ### Configuração e deploy
 
-**Migração 0167 não aplicada:** `drizzle/0167_stripe_connect_integration.sql` adiciona STRIPE_CONNECT
-a integration_type e deve ser aplicada separadamente com `scripts/apply-sql-migration.ts`, antes
-do deploy. Nenhuma migração, acesso a banco ou chamada real a provedor foi executada neste trabalho.
+**Migração 0167 aplicada em produção em 28/11/2026 (18h39 BRT):**
+`drizzle/0167_stripe_connect_integration.sql` foi executada com `scripts/apply-sql-migration.ts`.
+Uma consulta ao catálogo confirmou STRIPE_CONNECT em integration_type após o commit da transação.
+Nenhuma chamada real a provedor foi executada. A publicação do código permanece uma etapa separada.
 
 Além da chave RECOMPRACRM existente (`STRIPE_RECOMPRACRM_SECRET_KEY`), provisionar:
 

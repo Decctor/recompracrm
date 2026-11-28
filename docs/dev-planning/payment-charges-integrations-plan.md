@@ -1029,8 +1029,10 @@ ausentes continuam vazias para o backoff existente. Nenhuma chamada externa ocor
 
 ### Deploy e configuração Stripe
 
-**Migração 0167 não aplicada**, arquivo `drizzle/0167_stripe_connect_integration.sql`, via
-`scripts/apply-sql-migration.ts` separadamente. Não executar contra o banco durante desenvolvimento.
+**Migração 0167 aplicada em produção em 28/11/2026 (18h39 BRT)**, arquivo
+`drizzle/0167_stripe_connect_integration.sql`, via `scripts/apply-sql-migration.ts`, com autorização
+explícita. STRIPE_CONNECT confirmado em integration_type por consulta ao catálogo após a execução.
+Publicação do código é uma etapa separada; não executar migrações contra produção durante desenvolvimento.
 Reusar STRIPE_RECOMPRACRM_SECRET_KEY e adicionar **STRIPE_RECOMPRACRM_CONNECT_CLIENT_ID** e
 **STRIPE_RECOMPRACRM_CONNECT_WEBHOOK_SECRET**. NEXT_PUBLIC_APP_URL deve ser canônico.
 
