@@ -122,3 +122,46 @@ test("refund of a divergent payment is definitive and left to the portal", async
 	});
 	await assert.rejects(provider.refund(ref, 100), (error: any) => error.definitive === true);
 });
+test("cancel never touches a charge still being authorized", async () => {
+	const provider = adapter({
+		getOrder: async () => ({ ...paidOrder, status: "pending", charges: [{ ...paidOrder.charges[0], status: "processing" }] }),
+		cancelOrder: async () => {
+			throw new Error("must not cancel");
+		},
+		refundCharge: async () => {
+			throw new Error("must not refund");
+		},
+	});
+	assert.equal((await provider.cancel(ref)).status, "REGISTRADO");
+});
+test("a payment that lands between the read and the cancellation closes the order as refunded on cancel", async () => {
+	let reads = 0;
+	const deleted: string[] = [];
+	const provider = adapter({
+		getOrder: async () =>
+			++reads === 1
+				? { ...paidOrder, status: "pending", charges: [{ ...paidOrder.charges[0], status: "pending" }] }
+				: { ...paidOrder, status: "canceled", charges: [{ ...paidOrder.charges[0], status: "refunded" }] },
+		refundCharge: async (id: string) => deleted.push(id),
+		cancelOrder: async () => undefined,
+	});
+	const observation = await provider.cancel(ref);
+	assert.deepEqual(deleted, ["ch_new"]);
+	assert.equal(observation.status, "CANCELADO");
+	assert.equal(observation.provedorStatus, "estornado_no_cancelamento");
+	assert.equal(observation.valorPago, null);
+});
+test("a plain pending cancellation is observed as cancelled", async () => {
+	let reads = 0;
+	const provider = adapter({
+		getOrder: async () =>
+			++reads === 1
+				? { ...paidOrder, status: "pending", charges: [{ ...paidOrder.charges[0], status: "pending" }] }
+				: { ...paidOrder, status: "canceled", charges: [{ ...paidOrder.charges[0], status: "canceled" }] },
+		refundCharge: async () => undefined,
+		cancelOrder: async () => undefined,
+	});
+	const observation = await provider.cancel(ref);
+	assert.equal(observation.status, "CANCELADO");
+	assert.equal(observation.provedorStatus, "canceled");
+});

@@ -2,9 +2,11 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { consumePaidPaymentCharge } from "@/lib/payment-charges/consume";
 import { synchronizePaymentChargeOrder } from "@/lib/payment-charges/register";
+import { FEES_UNAVAILABLE_ERROR } from "@/lib/payment-charges/fees";
+import { PAGARME_REFUNDED_ON_CANCEL } from "@/lib/payment-charges/providers/pagarme";
 import { db } from "@/services/drizzle";
 import { paymentCharges, paymentChargeEvents, paymentChargeOrders, integrations } from "@/services/drizzle/schema";
-import { desc, eq, and, or, inArray, isNotNull, lt, exists, sql } from "drizzle-orm";
+import { desc, eq, and, or, inArray, isNotNull, gt, lt, exists, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -77,14 +79,29 @@ async function getAdminPaymentCharges() {
 						.where(and(eq(paymentChargeOrders.cobrancaId, paymentCharges.id), eq(paymentChargeOrders.status, "FALHOU"))),
 				),
 			),
-			// Paid, then disputed or refunded without the store asking.
+			// Paid, then disputed, refunded without the store asking, or refunded by our own cancellation
+			// race. These are notices, not open work: they leave the list after 30 days.
 			exists(
 				db
 					.select({ id: paymentChargeOrders.id })
 					.from(paymentChargeOrders)
 					.where(
-						and(eq(paymentChargeOrders.cobrancaId, paymentCharges.id), inArray(paymentChargeOrders.provedorStatus, ["chargedback", "pending_refund"])),
+						and(
+							eq(paymentChargeOrders.cobrancaId, paymentCharges.id),
+							inArray(paymentChargeOrders.provedorStatus, ["chargedback", "pending_refund", PAGARME_REFUNDED_ON_CANCEL]),
+							gt(paymentChargeOrders.dataAtualizacao, new Date(Date.now() - 30 * 86_400_000)),
+						),
 					),
+			),
+			// Fees never arrived for a consumed charge: the store's books lack the fee outflow.
+			and(
+				eq(paymentCharges.status, "CONSUMIDA"),
+				exists(
+					db
+						.select({ id: paymentChargeOrders.id })
+						.from(paymentChargeOrders)
+						.where(and(eq(paymentChargeOrders.cobrancaId, paymentCharges.id), eq(paymentChargeOrders.erroCodigo, FEES_UNAVAILABLE_ERROR))),
+				),
 			),
 		),
 		orderBy: desc(paymentCharges.dataInsercao),
@@ -112,6 +129,8 @@ async function getAdminPaymentCharges() {
 			estornoPendente: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO"),
 			estornoFalhou: row.registros.some((order) => order.status === "ESTORNO_SOLICITADO" && order.erroCodigo === "ESTORNO_FALHOU"),
 			contestado: row.registros.some((order) => order.provedorStatus === "chargedback"),
+			devolvidoNoCancelamento: row.registros.some((order) => order.provedorStatus === PAGARME_REFUNDED_ON_CANCEL),
+			taxasIndisponiveis: row.registros.some((order) => order.erroCodigo === FEES_UNAVAILABLE_ERROR),
 			registros: row.registros,
 		})),
 		message: "Cobranças consultadas com sucesso.",
@@ -134,9 +153,10 @@ async function resumePaymentCharge({ input }: { input: TResumePaymentChargeInput
 		await synchronizePaymentChargeOrder(charge.organizacaoId, order.id);
 		return { data: { chargeId: input.chargeId }, message: "Devolução consultada no provedor." };
 	}
+	const result = await consumePaidPaymentCharge({ organizationId: charge.organizacaoId, chargeId: input.chargeId });
 	return {
-		data: await consumePaidPaymentCharge({ organizationId: charge.organizacaoId, chargeId: input.chargeId }),
-		message: "Consumo retomado com sucesso.",
+		data: result,
+		message: result.conciliation ? "O pedido já estava cancelado: a cobrança foi para conciliação." : "Consumo retomado com sucesso.",
 	};
 }
 export type TResumePaymentChargeOutput = Awaited<ReturnType<typeof resumePaymentCharge>>;

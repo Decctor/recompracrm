@@ -15,6 +15,7 @@ async function read(ref: TChargeOrderRef) {
 	// Never match an unrelated order if the provider ignores an unsupported code filter.
 	return result.data.find((order) => order.code === String(ref.numeroProvedor)) ?? null;
 }
+export const PAGARME_REFUNDED_ON_CANCEL = "estornado_no_cancelamento";
 export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
 	provider: "PAGARME",
 	capabilities: {
@@ -42,9 +43,32 @@ export const pagarmePaymentChargeProvider: TPaymentChargeProviderAdapter = {
 		const order = await read(ref);
 		if (!order) throw new Error("Não foi possível confirmar o cancelamento do pedido na Pagar.me.");
 		if (order.status === "paid" || order.charges.some((item) => isPagarmePaidChargeStatus(item.status))) return mapPagarmeOrder(order);
-		for (const charge of order.charges.filter((item) => !["canceled", "refunded"].includes(item.status))) await client(ref).refundCharge(charge.id);
+		// An authorization in progress may still turn paid. Cancelling under it would refund that payment:
+		// report the order as still registered, and the caller interrupts and retries later.
+		if (order.charges.some((item) => item.status === "processing")) return mapPagarmeOrder(order);
+		// DELETE /charges cancels a pending charge but REFUNDS a paid one, and there is no conditional
+		// form. Only charges seen pending are touched; a payment landing in between is caught below.
+		const pending = order.charges.filter((item) => !["canceled", "refunded", "failed"].includes(item.status));
+		for (const charge of pending) await client(ref).refundCharge(charge.id);
 		await client(ref).cancelOrder(order.id);
-		return mapPagarmeOrder(await client(ref).getOrder(order.id));
+		const after = PagarmeOrderSchema.parse(await client(ref).getOrder(order.id));
+		const observation = mapPagarmeOrder(after);
+		const pendingIds = new Set(pending.map((charge) => charge.id));
+		// A charge we cancelled as pending that ends refunded was paid before our DELETE reached it. The
+		// payer already has the money back: the order is closed, nothing is to be consumed, and the
+		// provider status tells an admin what happened.
+		const refundedByCancel = after.charges.some((charge) => pendingIds.has(charge.id) && ["refunded", "pending_refund"].includes(charge.status));
+		if (refundedByCancel)
+			return {
+				...observation,
+				status: "CANCELADO",
+				provedorStatus: PAGARME_REFUNDED_ON_CANCEL,
+				valorPago: null,
+				metodo: null,
+				parcelas: null,
+				dataPagamento: null,
+			};
+		return observation;
 	},
 	async refund(ref, valor) {
 		const order = await read(ref);

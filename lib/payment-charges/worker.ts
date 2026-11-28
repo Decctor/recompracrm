@@ -6,7 +6,7 @@ import { paymentCharges, paymentChargeOrders, integrations } from "@/services/dr
 import { synchronizePaymentChargeOrder } from "./register";
 import { consumePaidPaymentCharge } from "./consume";
 import { cancelPaymentCharge } from "./cancel";
-import { fetchPaymentChargeFees } from "./fees";
+import { FEES_UNAVAILABLE_ERROR, fetchPaymentChargeFees } from "./fees";
 import { ENABLED_PAYMENT_CHARGE_INTEGRATIONS } from "./providers";
 
 /** Bounded batches with expiring leases. No HTTP inside the claim transaction. */
@@ -32,6 +32,8 @@ export async function processPaymentCharges() {
 							inArray(paymentChargeOrders.status, ["PAGO", "ESTORNADO"]),
 							inArray(paymentCharges.status, ["CONSUMIDA", "ESTORNADA"]),
 							isNull(paymentCharges.valorTaxasProvedor),
+							// Fees the provider never reported stop being polled (admin shows them).
+							or(isNull(paymentChargeOrders.erroCodigo), ne(paymentChargeOrders.erroCodigo, FEES_UNAVAILABLE_ERROR)),
 						),
 					),
 					or(isNull(paymentChargeOrders.proximaSincronizacaoEm), lte(paymentChargeOrders.proximaSincronizacaoEm, now)),

@@ -1,11 +1,15 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
-import { db } from "@/services/drizzle";
+import { db, type DBTransaction } from "@/services/drizzle";
 import { paymentCharges, paymentChargeOrders, paymentChargeEvents } from "@/services/drizzle/schema";
 import { closePaymentChargeOrder } from "./register";
 
-/** Close the local gate before HTTP. A claimed registration must finish/reconcile before cancellation. */
+/**
+ * Close the local gate before HTTP. A claimed registration must finish/reconcile before cancellation.
+ * If the provider call fails, the link stays closed and the cron (expired: true) finishes the job;
+ * the recorded request makes that end CANCELADA.
+ */
 export async function cancelPaymentCharge({
 	organizationId,
 	chargeId,
@@ -32,10 +36,24 @@ export async function cancelPaymentCharge({
 		if (order?.bloqueadoEm && order.bloqueadoEm > new Date(Date.now() - 5 * 60_000))
 			throw new createHttpError.Conflict("Registro em processamento. Aguarde antes de cancelar.");
 		// Expiration gates new opens immediately, including if HTTP cancellation fails. Status stays open until confirmation.
-		await tx
-			.update(paymentCharges)
-			.set({ dataExpiracao: new Date(), versao: sql`${paymentCharges.versao} + 1` })
-			.where(eq(paymentCharges.id, charge.id));
+		const now = new Date();
+		if (!charge.dataExpiracao || charge.dataExpiracao > now)
+			await tx
+				.update(paymentCharges)
+				.set({ dataExpiracao: now, versao: sql`${paymentCharges.versao} + 1` })
+				.where(eq(paymentCharges.id, charge.id));
+		// The closed gate alone reads as expiry. A person's cancellation is recorded first, so a provider
+		// failure that the cron finishes later still ends CANCELADA (with its author), never EXPIRADA.
+		if (!expired && !(await findCancellationRequest(tx, charge.id)))
+			await tx.insert(paymentChargeEvents).values({
+				organizacaoId: organizationId,
+				cobrancaId: charge.id,
+				origem: "BACKEND",
+				tipo: CANCELLATION_REQUEST_EVENT,
+				statusAnterior: "ABERTA",
+				statusPosterior: "ABERTA",
+				usuarioId: authorId,
+			});
 		if (order) await tx.update(paymentChargeOrders).set({ bloqueadoEm: new Date() }).where(eq(paymentChargeOrders.id, order.id));
 		return order;
 	});
@@ -59,7 +77,8 @@ export async function cancelPaymentCharge({
 			.for("update");
 		if (["CANCELADA", "EXPIRADA"].includes(charge.status)) return;
 		if (charge.status !== "ABERTA") throw new createHttpError.Conflict("O pagamento foi recebido durante o cancelamento.");
-		const status = expired ? "EXPIRADA" : "CANCELADA";
+		const request = expired ? await findCancellationRequest(tx, charge.id) : null;
+		const status = expired && !request ? "EXPIRADA" : "CANCELADA";
 		await tx
 			.update(paymentCharges)
 			.set({ status, dataEncerramento: new Date(), versao: sql`${paymentCharges.versao} + 1` })
@@ -71,7 +90,18 @@ export async function cancelPaymentCharge({
 			tipo: status,
 			statusAnterior: "ABERTA",
 			statusPosterior: status,
-			usuarioId: authorId,
+			usuarioId: authorId ?? request?.usuarioId ?? null,
 		});
 	});
+}
+
+export const CANCELLATION_REQUEST_EVENT = "CANCELAMENTO_SOLICITADO";
+
+async function findCancellationRequest(tx: DBTransaction, chargeId: string) {
+	return (
+		(await tx.query.paymentChargeEvents.findFirst({
+			where: and(eq(paymentChargeEvents.cobrancaId, chargeId), eq(paymentChargeEvents.tipo, CANCELLATION_REQUEST_EVENT)),
+			columns: { usuarioId: true },
+		})) ?? null
+	);
 }

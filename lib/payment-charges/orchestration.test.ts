@@ -365,3 +365,111 @@ test("a refund that keeps failing transiently gives up after the attempt budget"
 	assert.equal(updates.at(-1).erroCodigo, "ESTORNO_FALHOU");
 	assert.equal(updates.at(-1).proximaSincronizacaoEm, null);
 });
+
+function loadCancel({ charge, events, close }: { charge: any; events: any[]; close: () => Promise<string> }) {
+	const tx = {
+		select: () => ({ from: () => ({ where: () => ({ for: async () => [charge] }) }) }),
+		query: {
+			paymentChargeOrders: { findFirst: async () => ({ id: "order", status: "REGISTRADO", bloqueadoEm: null }) },
+			paymentChargeEvents: { findFirst: async () => events.find((event) => event.tipo === "CANCELAMENTO_SOLICITADO") },
+		},
+		update: () => ({
+			set: (data: any) => ({
+				where: async () => {
+					if (data.status) Object.assign(charge, data);
+				},
+			}),
+		}),
+		insert: () => ({ values: async (data: unknown) => events.push(data) }),
+	};
+	const noop = () => null;
+	return loadService("lib/payment-charges/cancel.ts", {
+		"drizzle-orm": { and: noop, eq: noop, inArray: noop, sql: noop },
+		"@/services/drizzle": { db: { ...serialDatabase(tx), update: tx.update } },
+		"@/services/drizzle/schema": { paymentCharges: {}, paymentChargeOrders: {}, paymentChargeEvents: {} },
+		"./register": { closePaymentChargeOrder: close },
+	});
+}
+test("a cancellation the provider fails to confirm is finished by the cron as CANCELADA, with its author", async () => {
+	const charge = { id: "charge", status: "ABERTA", dataExpiracao: null };
+	const events: any[] = [];
+	let fail = true;
+	const close = async () => {
+		if (fail) throw new Error("timeout");
+		return "CANCELADO";
+	};
+	await assert.rejects(loadCancel({ charge, events, close }).cancelPaymentCharge({ organizationId: "org", chargeId: "charge", authorId: "user" }));
+	assert.equal(charge.status, "ABERTA");
+	assert.equal(events[0].tipo, "CANCELAMENTO_SOLICITADO");
+	fail = false;
+	await loadCancel({ charge, events, close }).cancelPaymentCharge({ organizationId: "org", chargeId: "charge", authorId: null, expired: true });
+	assert.equal(charge.status, "CANCELADA");
+	assert.equal(events.at(-1).tipo, "CANCELADA");
+	assert.equal(events.at(-1).usuarioId, "user");
+	assert.equal(events.filter((event) => event.tipo === "CANCELAMENTO_SOLICITADO").length, 1);
+});
+test("natural expiry without a cancellation request still ends EXPIRADA", async () => {
+	const charge = { id: "charge", status: "ABERTA", dataExpiracao: new Date(Date.now() - 1000) };
+	const events: any[] = [];
+	await loadCancel({ charge, events, close: async () => "CANCELADO" }).cancelPaymentCharge({
+		organizationId: "org",
+		chargeId: "charge",
+		authorId: null,
+		expired: true,
+	});
+	assert.equal(charge.status, "EXPIRADA");
+	assert.deepEqual(
+		events.map((event) => event.tipo),
+		["EXPIRADA"],
+	);
+});
+test("missing fees are asked again less often as the payment ages and stop after a week", () => {
+	const { resolveFeesRetry } = loadService("lib/payment-charges/fees.ts", {});
+	const now = new Date("2026-11-28T12:00:00Z");
+	const at = (ms: number) => resolveFeesRetry(new Date(now.getTime() - ms), now).nextAt;
+	assert.equal(at(60_000).getTime() - now.getTime(), 5 * 60_000);
+	assert.equal(at(4 * 3_600_000).getTime() - now.getTime(), 3_600_000);
+	assert.equal(at(3 * 86_400_000).getTime() - now.getTime(), 6 * 3_600_000);
+	assert.equal(at(8 * 86_400_000), null);
+});
+test("a shop payment for an order already cancelled goes to conciliation instead of retrying forever", async () => {
+	const charge = {
+		id: "charge",
+		organizacaoId: "org",
+		vendaId: "sale",
+		origem: "LOJA",
+		status: "PAGA",
+		versao: 1,
+		transacaoFinanceiraId: "t",
+		metodoPago: "PIX",
+	};
+	const events: any[] = [];
+	const rows = [[{ id: "sale", statusVenda: "CANCELADA" }], [charge]];
+	let settled = false;
+	const tx = {
+		select: () => ({ from: () => ({ where: () => ({ for: async () => rows.shift() }) }) }),
+		update: () => ({ set: (data: any) => ({ where: async () => Object.assign(charge, data) }) }),
+		insert: () => ({ values: async (data: unknown) => events.push(data) }),
+	};
+	const service = loadService("lib/payment-charges/consume.ts", {
+		"@/services/drizzle": { db: { ...serialDatabase(tx), query: { paymentCharges: { findFirst: async () => charge } } } },
+		"@/services/drizzle/schema": { paymentCharges: {}, paymentChargeEvents: {}, sales: {} },
+		"@/lib/finances/settle-sale-pending-transaction": {
+			settleSalePendingTransaction: async () => {
+				settled = true;
+			},
+		},
+		"@/lib/finances/run-sale-settlement-effects": {
+			runSaleSettlementEffects: async () => {
+				settled = true;
+			},
+		},
+		"@/lib/shop/payment-lifecycle": { runShopOrderReleaseEffects: async () => undefined },
+		"@/lib/sales/sale-processing/attendance": { attendanceStatusValues: () => ({}) },
+	});
+	const result = await service.consumePaidPaymentCharge({ organizationId: "org", chargeId: "charge" });
+	assert.equal(result.conciliation, true);
+	assert.equal(charge.status, "INCERTA");
+	assert.equal(events[0].tipo, "PAGAMENTO_APOS_CANCELAMENTO");
+	assert.equal(settled, false);
+});

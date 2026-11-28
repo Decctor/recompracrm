@@ -151,6 +151,18 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 9. Pagar.me `underpaid`/`overpaid` chegam como `PAGO` com o `paid_amount` recebido; a máquina de
    estados deixa a cobrança `INCERTA` (nunca consome valor divergente) e o estorno integrado recusa:
    concilie pelo portal. `chargedback` e `pending_refund` ficam em `provedorStatus` e aparecem no admin.
+10. Cancelamento pedido por uma pessoa grava `CANCELAMENTO_SOLICITADO` junto com o fechamento do link.
+    Se o provedor falhar, o link continua fechado (a venda mostra “Cancelamento em andamento”) e o cron
+    conclui pela expiração. Com o pedido registrado, o fim é `CANCELADA`, com o autor do pedido;
+    `EXPIRADA` fica só para a validade que venceu sozinha.
+11. Cancelamento Pagar.me: `DELETE /charges` cancela charge pendente mas **estorna** charge paga, sem
+    forma condicional. Charge `processing` não é tocada (cancelamento interrompido, cron repete). Se uma
+    charge vista pendente termina `refunded`, o cliente pagou no intervalo e já recebeu de volta: a
+    ordem fecha `CANCELADO` com `provedorStatus = estornado_no_cancelamento`, aviso no admin por 30 dias.
+12. Taxas: recebível vazio nunca vira taxa zero. A consulta se repete a cada ¼ da idade do pagamento
+    (5 min a 6 h) e para após 7 dias com `TAXAS_INDISPONIVEIS`, listado no admin para cobrança consumida.
+13. Pedido da loja pago com a venda já cancelada: a cobrança vai para `INCERTA`
+    (`PAGAMENTO_APOS_CANCELAMENTO`) em vez de ser retentada; devolva pelo portal.
 
 ## Deploy e homologação da fase 1
 

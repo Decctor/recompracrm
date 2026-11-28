@@ -61,6 +61,16 @@ function RemoteCharges() {
 								: "Venda cancelada com devolução ainda sem confirmação do provedor."}
 						</p>
 					) : null}
+					{charge.devolvidoNoCancelamento ? (
+						<p className="text-sm text-muted-foreground">
+							O cliente pagou enquanto a cobrança era cancelada e a Pagar.me devolveu o valor. Nada a efetivar; confira se a loja recebeu de outra forma.
+						</p>
+					) : null}
+					{charge.taxasIndisponiveis ? (
+						<p className="text-sm text-muted-foreground">
+							A Pagar.me não informou as taxas desta cobrança em 7 dias. Lance a taxa manualmente se ela aparecer no extrato.
+						</p>
+					) : null}
 					{charge.contestado ? (
 						<p className="text-sm text-destructive">Pagamento contestado (chargeback). Acompanhe a disputa no portal Pagar.me.</p>
 					) : null}

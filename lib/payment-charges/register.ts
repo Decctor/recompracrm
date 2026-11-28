@@ -203,10 +203,13 @@ export async function registerPaymentCharge({
 	organizationId,
 	chargeId,
 	payer,
+	replaced = false,
 }: {
 	organizationId: string;
 	chargeId: string;
 	payer?: TPaymentChargePayer;
+	/** Internal: an expired order was just replaced. A second expired order means something else is wrong. */
+	replaced?: boolean;
 }): Promise<{ url: string; orderId: string }> {
 	const order = await db.transaction(async (tx) => {
 		const [charge] = await tx
@@ -251,9 +254,10 @@ export async function registerPaymentCharge({
 		return { ...active, expired: false };
 	});
 	if (order.expired) {
+		if (replaced) throw new createHttpError.Conflict("Não foi possível renovar o link de pagamento. Tente novamente em instantes.");
 		const status = await closePaymentChargeOrder(organizationId, order.id, "PAGINA_PUBLICA");
 		if (!["CANCELADO", "EXPIRADO"].includes(status)) throw new createHttpError.Conflict("Pagamento em processamento. Aguarde a confirmação.");
-		return registerPaymentCharge({ organizationId, chargeId, payer });
+		return registerPaymentCharge({ organizationId, chargeId, payer, replaced: true });
 	}
 	if (order.status === "PENDENTE_REGISTRO") {
 		const [claimed] = await db

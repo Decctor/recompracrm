@@ -2,7 +2,7 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createPaymentCharge } from "@/lib/payment-charges/create";
-import { cancelPaymentCharge } from "@/lib/payment-charges/cancel";
+import { cancelPaymentCharge, CANCELLATION_REQUEST_EVENT } from "@/lib/payment-charges/cancel";
 import { consumePaidPaymentCharge } from "@/lib/payment-charges/consume";
 import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { isOpenPaymentChargeStatus } from "@/lib/payment-charges/state-machine";
@@ -51,7 +51,10 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 		with: {
 			integracao: { columns: { tipo: true } },
 			registros: { orderBy: (fields, { desc }) => desc(fields.dataInsercao) },
-			eventos: { where: (fields, { eq }) => eq(fields.tipo, "PAGAMENTO_EXCEDENTE") },
+			eventos: {
+				where: (fields, { inArray }) => inArray(fields.tipo, ["PAGAMENTO_EXCEDENTE", CANCELLATION_REQUEST_EVENT]),
+				columns: { tipo: true },
+			},
 		},
 	});
 	return {
@@ -66,7 +69,9 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 			transacaoFinanceiraId: row.transacaoFinanceiraId,
 			metodosAceitos: row.metodosAceitos,
 			dataInsercao: row.dataInsercao,
-			excedente: row.eventos.length > 0,
+			excedente: row.eventos.some((event) => event.tipo === "PAGAMENTO_EXCEDENTE"),
+			// Requested but not yet confirmed by the provider: the link is already closed.
+			cancelamentoPendente: row.status === "ABERTA" && row.eventos.some((event) => event.tipo === CANCELLATION_REQUEST_EVENT),
 			devolucao: resolveRefundState(row.registros),
 			registros: row.registros.map((order) => ({
 				id: order.id,

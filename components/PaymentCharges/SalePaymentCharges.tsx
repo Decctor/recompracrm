@@ -55,14 +55,21 @@ export default function SalePaymentCharges({
 				<article className="flex min-w-0 flex-col gap-3 border-t pt-3" key={charge.id}>
 					<div className="flex flex-wrap justify-between gap-2 text-sm">
 						<p>
-							{charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.dataVencimento
-								? `Boleto vence ${new Date(charge.registros[0].dataVencimento).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`
-								: charge.devolucao
-									? "Devolução solicitada ao provedor"
-									: labels[charge.status]}
+							{charge.cancelamentoPendente
+								? "Cancelamento em andamento"
+								: charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.dataVencimento
+									? `Boleto vence ${new Date(charge.registros[0].dataVencimento).toLocaleDateString("pt-BR", { timeZone: "UTC" })}`
+									: charge.devolucao
+										? "Devolução solicitada ao provedor"
+										: labels[charge.status]}
 						</p>
 						<strong>{formatToMoney(charge.valor)}</strong>
 					</div>
+					{charge.cancelamentoPendente ? (
+						<p className="text-sm text-muted-foreground">
+							O link já não aceita pagamento. O provedor ainda não confirmou o cancelamento; tentamos de novo automaticamente.
+						</p>
+					) : null}
 					{charge.devolucao?.falhou ? (
 						<p role="alert" className="text-sm text-destructive">
 							A devolução ao cliente não foi concluída no provedor. Devolva pelo portal do provedor; o suporte fecha a cobrança em seguida.
@@ -73,8 +80,8 @@ export default function SalePaymentCharges({
 							Recebido a mais: consulte o pedido no portal Pagar.me para devolver o excedente. Não receba esta venda novamente.
 						</p>
 					) : null}
-					{charge.urlPublica && charge.status === "ABERTA" ? <PaymentChargeShare url={charge.urlPublica} /> : null}
-					{charge.boleto && charge.status === "ABERTA" && charge.registros[0]?.linhaDigitavel ? (
+					{charge.urlPublica && charge.status === "ABERTA" && !charge.cancelamentoPendente ? <PaymentChargeShare url={charge.urlPublica} /> : null}
+					{charge.boleto && charge.status === "ABERTA" && !charge.cancelamentoPendente && charge.registros[0]?.linhaDigitavel ? (
 						<div className="flex min-w-0 flex-col gap-2">
 							<p className="break-all font-mono text-xs">{charge.registros[0].linhaDigitavel}</p>
 							<div className="flex flex-wrap gap-2">
