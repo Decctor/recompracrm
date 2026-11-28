@@ -1,4 +1,4 @@
-# Cobranças remotas — fase 0
+# Cobranças remotas — fundação e fase 1 (Pagar.me/PDV)
 
 Plano: `docs/dev-planning/payment-charges-integrations-plan.md`.
 
@@ -10,8 +10,8 @@ as duas primeiras tabelas são as projeções autoritativas. O terminal continua
 
 - `schemas/payment-charges.ts`: pagador, split, artefatos, observação sanitizada e segredo cifrado.
 - `state-machine.ts`: transições puras, conjuntos de estados vivos e resolução de observações.
-- `providers/types.ts`: contrato do adaptador; o registro em `providers/index.ts` ainda lança
-  “não implementado”. Não existe cliente HTTP, rota, cron, tela ou checkout remoto nesta fase.
+- `providers/types.ts`: contrato do adaptador; `providers/pagarme.ts` implementa checkout,
+  consulta autenticada, cancelamento, estorno e recebíveis. Bradesco continua não implementado.
 - `../finances/settle-sale-pending-transaction.ts`: trava e efetiva a pendência no mesmo commit do
   consumo do executor. `SaleSettlementError` é neutro; o terminal o traduz para os códigos existentes.
 - `../finances/run-sale-settlement-effects.ts`: cashback e fiscal após commit, independentes e sem
@@ -38,9 +38,10 @@ as duas primeiras tabelas são as projeções autoritativas. O terminal continua
    nunca consumir automaticamente. Evidência divergente leva a `INCERTA` e exige conciliação.
 6. Recusa e expiração de um registro não fecham a cobrança. Expiração da cobrança depende de sua
    própria `dataExpiracao`. Uma cobrança sem prazo pode receber novo registro no mesmo link.
-7. `ABERTA`, `PAGA`, `INCERTA` bloqueiam edição e efetivação manual. Cancelamento só encerra
-   `ABERTA` sem registro ativo. Nesta fase, `CONSUMIDA` também bloqueia cancelamento: o fluxo antigo
-   apenas marcaria estorno sem devolver dinheiro. A fase 1 precisa implementar a devolução.
+7. `ABERTA`, `PAGA`, `INCERTA` bloqueiam edição e efetivação manual. O cancelamento fecha o acesso
+   público e confirma o cancelamento externo **antes** da transação da venda. Se observar pagamento,
+   consome e interrompe o cancelamento. Para `CONSUMIDA`, o cancelamento da venda grava uma solicitação
+   durável de estorno; só a consulta que confirmar `ESTORNADO` lança a saída na conta de repasse.
 8. A perna remota não recebe `sessaoVendaId`. Código do caixa continua consultando apenas tentativas
    de terminal; cobranças não entram na conferência nem bloqueiam o fechamento.
 9. Segredos cifrados e hash do webhook são removidos das respostas por `maskIntegrationConfig`.
@@ -69,6 +70,109 @@ Não existe `.env.example` neste checkout; `.env` não foi alterado. Nenhum coma
 a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 `npm run test:payment-charges` (este usa `react-server` para testar o módulo `server-only`).
 
-Fases seguintes: Pagar.me/PDV e orquestração de consumo (1), checkout da loja (2), Bradesco/mTLS (3),
-repasses e contestação (4). Validar as dúvidas de homologação do plano antes de implementar cada
-adaptador. Testes reais de concorrência e migração exigem banco isolado; não usar o `.env` de produção.
+## O que a fase 1 adiciona
+
+- `create.ts`: cria a cobrança na transação da confirmação ou de uma geração avulsa; trava venda,
+  transação financeira e integração; valida o outro executor, conta e métodos. A transação remota é
+  única, pendente, na conta clearing e sem sessão de caixa. Snapshot do cliente quando disponível.
+- `register.ts`: cria um registro ativo sob lock da cobrança; a chamada HTTP acontece depois do
+  commit. A chave de idempotência externa é `payment-charge-order:<registroId>`. Reconsulta pelo
+  `numeroProvedor` após resposta perdida e mantém o registro pendente com backoff em erro transitório.
+  Recusa definitiva de dados (HTTP 400/422) vira `FALHOU`, permitindo corrigir e tentar outra emissão.
+- `observe.ts` e `consume.ts`: allowlist, máquina de estados, CAS e eventos; efetivação pelo núcleo
+  compartilhado; cashback e fiscal após commit. `paid-order.ts` encontra o registro que moveu
+  `ABERTA -> PAGA`: consumo, taxas e estorno usam **somente esse registro**, nunca um excedente.
+- `cancel.ts` e `refund.ts`: cancelamento antes do financeiro, troca explícita para recebimento
+  manual e solicitação durável de devolução após cancelamento da venda. Provedores sem capacidade de
+  estorno continuam recusados. Falha após cancelamento externo é recuperável na nova tentativa.
+- `fees.ts`: recebíveis paginados por cursor, taxa agregada com chave
+  `taxas-cobranca:<cobrancaId>`, saída efetivada no clearing, disponibilidade pelo último recebível.
+  Resultado vazio significa “ainda não disponível”, nunca taxa zero. `valorTaxaPlataforma` fica nulo.
+- `worker.ts`: lotes limitados, lease de 5 minutos e `FOR UPDATE SKIP LOCKED`; registro com backoff,
+  consulta de segurança, expiração, consumo pendente, taxas e estornos. Registros concluídos com
+  taxas apuradas saem da fila. A lista de integrações habilitadas fica no registry.
+- Conexão em Integrações, perna “Enviar link” no PDV, compartilhamento/QR após confirmação e bloco
+  de cobrança no detalhe de atendimento. A tela administrativa atual passa a ter abas por executor.
+- `/pagamento/[token]` e `/api/payment-charges/public/[token]`: sem sessão, token SHA-256, dados
+  públicos mínimos, formulário de pagador com CPF validado, checkout lazy e renovação do registro
+  vencido mantendo o link da cobrança. A página usa layout de uma coluna, adequado a 400px.
+- `/api/integrations/pagarme/webhook/[integrationId]/[segredo]`: segredo comparado em tempo constante,
+  conta conferida, payload bruto somente em `external_events`, processamento em `waitUntil` e consulta
+  autenticada antes de observar. Reentrega pode retomar o consumo sem efetivar outra vez.
+
+## Runbook: “pagou mas não efetivou”
+
+1. Abra `/admin-dashboard/payment-attempts`, aba **Links e boletos**. `PAGA` oferece **Retomar consumo**;
+   o cron também retoma. Essa operação não registra nem cobra outro pedido no gateway.
+2. Se continuar `PAGA`, confira nos logs o erro do consumo e os vínculos/valor/método da transação
+   pendente. Não use efetivação manual para contornar a cobrança e não peça outro pagamento.
+3. `INCERTA`: concilie no portal do provedor e no financeiro antes de qualquer nova cobrança.
+   Não há ação automática para resolver divergência financeira.
+4. Pagamento excedente: o admin e a venda mostram o alerta. Identifique o `or_...` no histórico e
+   devolva o excedente pelo portal Pagar.me, com conciliação manual. Ele nunca consome a venda.
+5. `PENDENTE_REGISTRO` há mais de uma hora: veja o erro do registro e a integração. O cron reutiliza
+   o mesmo número/chave; não apague a linha nem crie outro pedido manualmente para “destravar”.
+6. Webhook com processamento `FALHOU`: após corrigir a causa, use o replay da inbox/procedimento de
+   suporte; o polling do cron é a rede de segurança. Não reinterprete o payload como prova de pagamento.
+7. Venda cancelada e ordem `ESTORNO_SOLICITADO`: a devolução ainda depende da confirmação externa.
+   Cron reconsulta e retoma; só `ESTORNADA` comprova o lançamento de saída. A taxa original não é
+   apagada no cancelamento; eventuais devoluções de tarifa exigem conciliação.
+
+## Deploy e homologação da fase 1
+
+- Não há alteração de schema além da fase 0; nenhum `0165` é necessário nesta implementação.
+- Manter `INTEGRATION_SECRETS_KEY`; configurar `NEXT_PUBLIC_APP_URL` canônico para o retorno do checkout.
+  O cron usa o `CRON_SECRET` e a autenticação existentes. `vercel.json` registra
+  `/api/cron/payment-charges` com `*/5 * * * *`. Nenhuma chave Pagar.me vai em variável pública.
+- A loja fornece chave, ambiente e **ID da conta do painel**. A chave é validada por uma leitura
+  autenticada de pedidos. Não há endpoint confirmado para descoberta da conta; não foi inventado
+  `/accounts/me`. O ID informado é conferido contra `account.id` em cada webhook.
+- Após conexão, copiar a URL exibida uma vez e cadastrar `order.paid`, `order.payment_failed`,
+  `order.canceled`, `checkout.canceled`, `charge.refunded` e `chargeback.received` no painel Pagar.me.
+- **Antes de habilitar em produção**, homologar checkout em `sdx-api`, unidade de `expires_in`
+  (conversão isolada: checkout em minutos, Pix em segundos), filtro `orders?code=`, retenção da chave
+  de idempotência e cancelamento/estorno. `PATCH /orders/{id}/closed` e `DELETE /charges/{id}` com
+  `amount` são contratos candidatos isolados no cliente; não foram confirmados por chamada real.
+- Os testes usam fixtures manuais e transportes/módulos injetados; não acessam rede, `.env` ou banco.
+  Concorrência PostgreSQL real e QA visual/mobile ainda precisam de ambiente isolado.
+
+## Limitações e desvios conhecidos
+
+- Descoberta automática do ID da conta foi substituída por entrada do ID do painel (acima).
+- O token bruto é devolvido só na criação; o banco guarda apenas o hash. Copiar/reenviar no detalhe
+  funciona na mesma aba/sessão do navegador, que guarda a URL em `sessionStorage`. Outro navegador
+  precisa da mensagem/link já compartilhado; recuperação cross-device exige um contrato adicional
+  de token cifrado/recuperável, sem invalidar links existentes.
+- A UI da fase 1 oferece Pix/cartão e até 12 parcelas sem juros. O backend aceita boleto com cliente,
+  documento, endereço e vencimento, mas não há seletor/formulário de boleto na UI Pagar.me. A página
+  pública coleta CPF; CNPJ e complemento de endereço público ficam para evolução do pagador.
+- “Cancelar cobrança e editar” cancela e abre o editor existente. O editor não cria executor remoto:
+  depois de salvar, gere a cobrança na pendência. Isso evita uma agenda financeira sem executor.
+- O bloco de cobrança foi incorporado ao detalhe de atendimento; não foi adicionado filtro “cobrança
+  em aberto” à listagem geral de vendas nem integração a todos os outros detalhes históricos.
+- O saldo clearing usa os movimentos existentes e a cobrança guarda `dataDisponibilidade`; a
+  decomposição “a liberar/livre” ainda não foi adicionada à listagem de contas financeiras.
+- O limitador público é por processo, com memória limitada; proteção distribuída deve ser aplicada
+  também na borda. Não é uma garantia global entre instâncias serverless.
+- Retorno ao token no checkout só é enviado quando a página pública inicia o registro e
+  `NEXT_PUBLIC_APP_URL` está presente; um registro retomado exclusivamente pelo cron não tem token bruto.
+- Contestações são apenas arquivadas/registradas. Repasses, estorno parcial, devolução automática de
+  excedentes, reversão de tarifas e envio oficial de WhatsApp continuam fora desta etapa.
+
+## Handoff para fases 2 e 3
+
+- Chame `createPaymentCharge` dentro da transação da venda com `origin`, `expiresAt`, `dueDate` e
+  `payer` adequados; retorne a URL uma vez. A fase 2 precisa implementar retenção/liberação de
+  atendimento e cancelamento da venda após expiração **da cobrança**; o worker atual só expira a cobrança.
+- Reutilize `registerPaymentCharge`, `synchronizePaymentChargeOrder`, `observePaymentCharge` e
+  `consumePaidPaymentCharge`. Observações precisam vir de consulta autenticada. Preserve o evento
+  `ABERTA -> PAGA` com `registroId`; ele identifica o pagamento principal frente aos excedentes.
+- A fase 3 registra o adaptador no registry e inclui seu tipo em `ENABLED_PAYMENT_CHARGE_INTEGRATIONS`.
+  O worker já usa capacidades de taxa/estorno; janela bancária, certificado, vencimento e alerta de
+  validade precisam ser adicionados por essa fase. Nenhum ramo Bradesco faz chamada nesta etapa.
+- `createPaymentCharge` não emite registro eager. Provedores sem `registroNaAbertura` precisam criar
+  a linha de outbox no commit da venda e chamar a sincronização depois do commit.
+- O boleto híbrido mantém método `BOLETO` na transação mesmo pago via Pix, conforme o núcleo existente.
+  A página pública atual é um redirecionador de checkout; renderização de boleto/QR Bradesco entra na fase 3.
+- Preserve locks de venda/transação na criação e cobrança/registro na observação. Não coloque HTTP
+  em transações. Não libere a efetivação manual sem encerrar o executor remoto explicitamente.
