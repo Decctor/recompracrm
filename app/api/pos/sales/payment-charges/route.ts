@@ -15,13 +15,21 @@ import { and, desc, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { waitUntil } from "@vercel/functions";
+import { synchronizeSaleBoletoOutbox } from "@/lib/payment-charges/bradesco-outbox";
+import { runBoletoAction } from "@/lib/payment-charges/boleto-actions";
+import { getPaymentChargeProvider } from "@/lib/payment-charges/providers";
 
 const text = (name: string) => z.string({ required_error: `${name} não informado.`, invalid_type_error: `${name} inválido.` }).min(1);
 const GetSalePaymentChargesInputSchema = z.object({ saleId: text("Venda") });
 export type TGetSalePaymentChargesInput = z.infer<typeof GetSalePaymentChargesInputSchema>;
 const PaymentChargeActionInputSchema = z.object({
 	saleId: text("Venda"),
-	action: z.enum(["GERAR", "CANCELAR", "RETOMAR", "RECEBER"], { required_error: "Ação não informada.", invalid_type_error: "Ação inválida." }),
+	action: z.enum(["GERAR", "CANCELAR", "RETOMAR", "RECEBER", "ALTERAR_VENCIMENTO", "REEMITIR"], {
+		required_error: "Ação não informada.",
+		invalid_type_error: "Ação inválida.",
+	}),
+	dataVencimento: z.string({ invalid_type_error: "Vencimento inválido." }).datetime().optional(),
 	chargeId: text("Cobrança").optional(),
 	transactionId: text("Transação").optional(),
 	integrationId: text("Integração").optional(),
@@ -36,6 +44,7 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 		where: and(eq(paymentCharges.organizacaoId, organizationId), eq(paymentCharges.vendaId, input.saleId)),
 		orderBy: desc(paymentCharges.dataInsercao),
 		with: {
+			integracao: { columns: { tipo: true } },
 			registros: { orderBy: (fields, { desc }) => desc(fields.dataInsercao) },
 			eventos: { where: (fields, { eq }) => eq(fields.tipo, "PAGAMENTO_EXCEDENTE") },
 		},
@@ -43,6 +52,8 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 	return {
 		data: rows.map((row) => ({
 			id: row.id,
+			boleto: row.integracao.tipo === "BRADESCO_COBRANCA",
+			estornoIntegrado: getPaymentChargeProvider(row.integracao.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno,
 			urlPublica: isOpenPaymentChargeStatus(row.status) ? buildPaymentChargePublicUrl(row.id) : null,
 			status: row.status,
 			valor: row.valor,
@@ -55,6 +66,8 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 				id: order.id,
 				status: order.status,
 				provedorPedidoId: order.provedorPedidoId,
+				dataVencimento: order.dataVencimento,
+				linhaDigitavel: order.artefatos?.linhaDigitavel ?? null,
 				erroMensagem: order.erroMensagem,
 				dataInsercao: order.dataInsercao,
 			})),
@@ -80,14 +93,27 @@ async function runPaymentChargeAction({ input, session }: { input: TPaymentCharg
 				methods: input.methods!,
 				authorId: session.user.id,
 				idempotencyKey: input.idempotencyKey,
+				dueDate: input.dataVencimento ? new Date(input.dataVencimento) : null,
 			}),
 		);
+		waitUntil(synchronizeSaleBoletoOutbox(organizationId, input.saleId));
 		return { data: result, message: "Cobrança criada com sucesso." };
 	}
 	const charge = await db.query.paymentCharges.findFirst({
 		where: and(eq(paymentCharges.id, input.chargeId ?? ""), eq(paymentCharges.organizacaoId, organizationId), eq(paymentCharges.vendaId, input.saleId)),
 	});
 	if (!charge) throw new createHttpError.NotFound("Cobrança não encontrada.");
+	if (input.action === "ALTERAR_VENCIMENTO" || input.action === "REEMITIR") {
+		if (!input.dataVencimento) throw new createHttpError.BadRequest("Informe o vencimento.");
+		await runBoletoAction({
+			organizationId,
+			chargeId: charge.id,
+			dueDate: new Date(input.dataVencimento),
+			reissue: input.action === "REEMITIR",
+			authorId: session.user.id,
+		});
+		return { data: { id: charge.id, urlPublica: buildPaymentChargePublicUrl(charge.id) }, message: "Boleto atualizado com sucesso." };
+	}
 	if (input.action === "RETOMAR") await consumePaidPaymentCharge({ organizationId, chargeId: charge.id });
 	else {
 		if (input.action === "RECEBER" && (!input.metodo || input.metodo === "A_DEFINIR" || !input.contaFinanceiraId || !charge.transacaoFinanceiraId))

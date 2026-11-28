@@ -1,4 +1,4 @@
-# Cobranças remotas — fundação e fase 1 (Pagar.me/PDV)
+# Cobranças remotas — Pagar.me e boleto híbrido Bradesco
 
 Plano: `docs/dev-planning/payment-charges-integrations-plan.md`.
 
@@ -11,7 +11,8 @@ as duas primeiras tabelas são as projeções autoritativas. O terminal continua
 - `schemas/payment-charges.ts`: pagador, split, artefatos, observação sanitizada e segredo cifrado.
 - `state-machine.ts`: transições puras, conjuntos de estados vivos e resolução de observações.
 - `providers/types.ts`: contrato do adaptador; `providers/pagarme.ts` implementa checkout,
-  consulta autenticada, cancelamento, estorno e recebíveis. Bradesco continua não implementado.
+  consulta autenticada, cancelamento, estorno e recebíveis. `providers/bradesco.ts` implementa o
+  boleto híbrido descrito na seção da fase 3 abaixo.
 - `../finances/settle-sale-pending-transaction.ts`: trava e efetiva a pendência no mesmo commit do
   consumo do executor. `SaleSettlementError` é neutro; o terminal o traduz para os códigos existentes.
 - `../finances/run-sale-settlement-effects.ts`: cashback e fiscal após commit, independentes e sem
@@ -58,6 +59,8 @@ antes de compartilhar links com esta versão; não há migração automática ne
    público e confirma o cancelamento externo **antes** da transação da venda. Se observar pagamento,
    consome e interrompe o cancelamento. Para `CONSUMIDA`, o cancelamento da venda grava uma solicitação
    durável de estorno; só a consulta que confirmar `ESTORNADO` lança a saída na conta de repasse.
+   Provedor sem estorno integrado exige declaração e lançamento da devolução manual na mesma
+   transação do cancelamento, como descrito na fase 3.
 8. A perna remota não recebe `sessaoVendaId`. Código do caixa continua consultando apenas tentativas
    de terminal; cobranças não entram na conferência nem bloqueiam o fechamento.
 9. Segredos cifrados e hash do webhook são removidos das respostas por `maskIntegrationConfig`.
@@ -100,7 +103,8 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
   `ABERTA -> PAGA`: consumo, taxas e estorno usam **somente esse registro**, nunca um excedente.
 - `cancel.ts` e `refund.ts`: cancelamento antes do financeiro, troca explícita para recebimento
   manual e solicitação durável de devolução após cancelamento da venda. Provedores sem capacidade de
-  estorno continuam recusados. Falha após cancelamento externo é recuperável na nova tentativa.
+  estorno usam o caminho de devolução manual da fase 3. Falha após cancelamento externo é
+  recuperável na nova tentativa.
 - `fees.ts`: recebíveis paginados por cursor, taxa agregada com chave
   `taxas-cobranca:<cobrancaId>`, saída efetivada no clearing, disponibilidade pelo último recebível.
   Resultado vazio significa “ainda não disponível”, nunca taxa zero. `valorTaxaPlataforma` fica nulo.
@@ -181,8 +185,8 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 - A fase 3 registra o adaptador no registry e inclui seu tipo em `ENABLED_PAYMENT_CHARGE_INTEGRATIONS`.
   O worker já usa capacidades de taxa/estorno; janela bancária, certificado, vencimento e alerta de
   validade precisam ser adicionados por essa fase. Nenhum ramo Bradesco faz chamada nesta etapa.
-- `createPaymentCharge` não emite registro eager. Provedores sem `registroNaAbertura` precisam criar
-  a linha de outbox no commit da venda e chamar a sincronização depois do commit.
+- `createPaymentCharge` emite registro eager para Bradesco: a linha de outbox nasce no commit da
+  venda; `synchronizeSaleBoletoOutbox` é disparado em `waitUntil` depois do commit e o cron retoma.
 - O boleto híbrido mantém método `BOLETO` na transação mesmo pago via Pix, conforme o núcleo existente.
   A página pública atual é um redirecionador de checkout; renderização de boleto/QR Bradesco entra na fase 3.
 - Preserve locks de venda/transação na criação e cobrança/registro na observação. Não coloque HTTP
@@ -223,3 +227,92 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
 - Verificação offline: `npm run test:shop-online-payment`, além das suítes de cobrança, terminal,
   cashback e troco. Os testes usam fixtures e mocks, sem carregar `.env`, banco ou transportes HTTP.
   Homologação visual e concorrência PostgreSQL real dependem de ambiente isolado.
+
+## Fase 3 — Bradesco híbrido (aguarda homologação bancária)
+
+Implementação sem chamadas reais ou acesso a banco nesta etapa. Não há mudança de schema SQL:
+certificado, senha cifrada, hash do webhook e `baixarAposPagamentoPix` vivem no JSONB existente.
+Nenhum arquivo 0167 é necessário. Nenhuma dependência nova ou alteração de lockfile.
+
+### Conexão assistida
+
+1. Conta PJ; contrato com indicadores **175** (registro) e **182** (QR).
+2. Novo convênio exclusivo para API, chave Pix e app próprio da empresa no portal do banco.
+   Nunca compartilhar credencial da plataforma entre empresas.
+3. Client ID/secret, agência, conta, carteira e negociação de 18 dígitos.
+4. A1 `.pfx` e senha, ambos cifrados separadamente com AES-GCM. Node HTTPS usa o PFX diretamente;
+   não há parser PKCS#12 nas dependências. A validade é informada pelo operador no formulário,
+   exigindo mais de 60 dias; o handshake mTLS valida o certificado quando conecta.
+5. Escolher conta financeira **BANCO** ativa da organização; configurar prazo, limite após vencer,
+   juros, multa, início de encargos, instruções e tarifa fixa estimada opcional.
+6. A conexão valida por token OAuth2 mTLS. O código foi testado com transporte falso, nunca executado
+   contra o banco. Copiar a URL do webhook mostrada uma vez e cadastrar no portal/suporte bancário.
+7. Alertas de certificado em até 30 dias aparecem em Integrações e no admin de cobranças (inclusive
+   cobranças abertas sem outro erro). Não foi escolhido canal de mensagem externo: a validade é
+   autodeclarada e não deve gerar disparos para clientes ou alertas repetidos sem deduplicação.
+
+### Operação e financeiro
+
+- PDV oferece **Emitir boleto** só com conexão ativa. Exige cliente, documento e endereço, oferece
+  atalho ao cadastro e vencimento inicial pelos padrões. A transação permanece `BOLETO`, pendente,
+  sem sessão de caixa, na conta bancária configurada; métodos aceitos são `BOLETO` e `PIX`.
+- Registro usa o mesmo nosso número de até 11 dígitos em toda tentativa. Sempre consulta antes
+  de registrar; apenas resposta explícita de inexistência permite emissão. Timeout ou código 69
+  reconsulta; erro ambíguo preserva a outbox. Não existe HTTP dentro dos locks.
+- Janela 00h–03h de São Paulo impede todas as chamadas, inclusive token. Consulta de títulos
+  registrados a cada hora, ou 15 minutos nos dois dias antes/depois do vencimento. Backoff do núcleo
+  recupera falhas. Webhook com segredo válido é arquivado em `external_events`, origem `BRADESCO`,
+  e apenas dispara a consulta autenticada em `waitUntil`.
+- Códigos 13/51/61/62 confirmam pagamento; 51 identifica Pix, demais identificam boleto. A política
+  financeira do plano usa o **valor nominal imutável do registro local**: a API não informa o recebido,
+  a data de crédito nem encargos. Não inventamos data de pagamento. `dataEfetivacao` segue o instante
+  de consumo do núcleo; diferenças reais de juros, multa, crédito e tarifa exigem conciliação.
+  Sem principal local confiável, a observação não autoriza consumo.
+- O evento `ABERTA -> PAGA` continua identificando o registro principal. Consumo, cashback e fiscal
+  usam o núcleo existente. A tarifa configurada usa `fetchFees` e o lançamento idempotente existente
+  `taxas-cobranca:<cobrancaId>`/`taxasCobranca`, gerando SAIDA efetivada no banco. O cron retoma taxas.
+- Conciliação de pendência com Bradesco consulta/consome a cobrança antes do match; sem pagamento
+  confirmado, retorna conflito e mantém a pendência. Não contorna o executor via efetivação manual.
+- Página pública exibe boleto, linha digitável, I25 em SVG (padrão de quiet zone dos visual-kits),
+  QR Pix/copia-e-cola e impressão pelo navegador. Nenhum segredo/config integral vai ao público.
+- Alteração só persiste vencimento/previsão depois que a consulta ecoa o novo vencimento; reemissão
+  confirma baixa 57 antes de criar outro registro. O link da cobrança permanece igual.
+- Cancelamento aberto reutiliza o gate existente e confirma baixa antes de cancelar a venda.
+  Pagamento observado interrompe o cancelamento e passa pelo consumo.
+- Provedor sem `capabilities.estorno`: cancelar venda consumida exige declaração da devolução já
+  realizada (conta ativa da organização, Pix/transferência e referência do comprovante). A SAIDA
+  manual e evento `DEVOLUCAO_MANUAL` são gravados na transação do estorno da venda, sob lock da
+  cobrança; nenhuma transferência é executada. Gaveta/dinheiro não entra nesse caminho.
+- `baixarAposPagamentoPix` é **false** por padrão. Quando habilitado na configuração, solicita baixa
+  após observar Pix sem sobrescrever a evidência principal como cancelada/estornada. Não há toggle
+  na UI até confirmação do banco sobre fechamento automático da perna código de barras.
+
+### Homologação obrigatória / hipóteses isoladas
+
+O host de produção é deliberadamente `null` em `bradesco/contracts.ts`: **produção fica bloqueada**
+até obter o host oficial. `contracts.ts` e `mapping.ts` concentram caminhos/layout candidato,
+centavos, cinco decimais, encargos N+1, textos ASCII, limites 40/40/30, CPF/CNPJ e negociação.
+Os nomes de campos e o layout completo (inclusive zeros/brancos) precisam ser conferidos com o
+manual oficial. Fixtures são exemplos manuais, não capturas certificadas do banco.
+
+Confirmar também: resposta explícita de título inexistente (candidato HTTP 404), código 69,
+nosso número enviado/retornado, situação de título aberto (candidato 1), raiz da resposta,
+aliases de linha/código de barras/vencimento, negociação 18→11 (candidato últimos 11), baixa,
+txId obrigatório na alteração, unidade centavos, validade/identidade do certificado e forma do
+webhook. Hoje o parser recebe `ctitloCobrCdent` na raiz; payload diferente falha fechado.
+Consultas que omitirem artefatos não devem apagar os artefatos previamente registrados.
+
+O sandbox só responde cenários fixos e não simula pagamento. Após validar contrato/mTLS/registro/
+consulta/alteração/baixa em sandbox, o **primeiro pagamento real deve ser um boleto de baixo valor
+em produção**, com acompanhamento do gerente: pagar Pix, conferir se o código de barras fecha,
+conferir status 51, extrato, tarifa, consumo único e tentativa de consulta repetida. Repetir com
+pagamento pelo código de barras e com baixa/alteração; simular timeout usando transporte local.
+Confirmar que um segundo pagamento do mesmo híbrido é detectável no extrato; ele não é outra ordem
+e depende de conciliação humana. **Renovar certificado** atualiza somente as credenciais, validando
+novo token antes do commit, preservando convênio/conta/padrões/webhook e cobranças vivas; não precisa
+desconectar a integração. O commit confere a configuração original sob lock para evitar atualização
+perdida durante a validação externa.
+
+Testes locais sem `.env`, rede ou banco: `npm run test:bradesco`, além das suítes de cobranças e
+tentativas. Concorrência PostgreSQL real, homologação e QA de impressão/mobile permanecem manuais
+em ambiente isolado.

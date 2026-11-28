@@ -2,7 +2,7 @@ import type { TOrganizationMemberPermissions } from "@/schemas/organizations";
 import type { TIntegrationConfig } from "@/schemas/integrations";
 
 const MASK = "********";
-const PAYMENT_SECRET_KEYS = ["chaveSecreta", "clientSecret", "certificado", "webhookSegredoHash"] as const;
+const PAYMENT_SECRET_KEYS = ["chaveSecreta", "clientSecret", "certificado", "certificadoSenha", "webhookSegredoHash"] as const;
 
 function omitPaymentSecrets<T extends TIntegrationConfig>(config: T): Omit<T, (typeof PAYMENT_SECRET_KEYS)[number]> {
 	// JSONB can contain fields from an older/newer config version: remove the whole denylist.
@@ -19,7 +19,7 @@ function omitPaymentSecrets<T extends TIntegrationConfig>(config: T): Omit<T, (t
 export type TMaskedIntegrationConfig =
 	| Exclude<TIntegrationConfig, { tipo: "PAGARME" | "BRADESCO_COBRANCA" }>
 	| Omit<Extract<TIntegrationConfig, { tipo: "PAGARME" }>, "chaveSecreta" | "webhookSegredoHash">
-	| Omit<Extract<TIntegrationConfig, { tipo: "BRADESCO_COBRANCA" }>, "clientSecret" | "certificado">;
+	| Omit<Extract<TIntegrationConfig, { tipo: "BRADESCO_COBRANCA" }>, "clientSecret" | "certificado" | "certificadoSenha" | "webhookSegredoHash">;
 export function maskIntegrationConfig(config: TIntegrationConfig | null | undefined): TMaskedIntegrationConfig | null {
 	if (!config) return null;
 	switch (config.tipo) {

@@ -45,9 +45,17 @@ test("payment integrations are accepted, excluded from data sources and redact a
 	for (const raw of configs) {
 		const config = IntegrationConfigSchema.parse(raw);
 		assert.equal(DataSourceIntegrationConfigSchema.safeParse(raw).success, false);
-		const withExtraSecrets = { ...config, chaveSecreta: secret, clientSecret: secret, certificado: secret, webhookSegredoHash: "hash" };
+		const withExtraSecrets = {
+			...config,
+			chaveSecreta: secret,
+			clientSecret: secret,
+			certificado: secret,
+			certificadoSenha: secret,
+			webhookSegredoHash: "hash",
+		};
 		const masked = maskIntegrationConfig(withExtraSecrets);
-		for (const key of ["chaveSecreta", "clientSecret", "certificado", "webhookSegredoHash"]) assert.equal(key in (masked ?? {}), false);
+		for (const key of ["chaveSecreta", "clientSecret", "certificado", "certificadoSenha", "webhookSegredoHash"])
+			assert.equal(key in (masked ?? {}), false);
 		assert.equal(JSON.stringify(masked).includes("encrypted-secret"), false);
 		assert.equal(masked?.tipo, config.tipo);
 	}

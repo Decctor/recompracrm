@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/services/drizzle";
-import { paymentChargeOrders, paymentCharges, paymentChargeEvents } from "@/services/drizzle/schema";
+import { paymentChargeOrders, paymentCharges, paymentChargeEvents, financialTransactions } from "@/services/drizzle/schema";
 import { PaymentChargeObservationSchema, type TPaymentChargeObservation } from "@/schemas/payment-charges";
 import { resolvePaymentChargeObservation, resolvePaymentChargeOrderObservation } from "./state-machine";
 import { consumePaidPaymentCharge } from "./consume";
@@ -54,6 +54,8 @@ export async function observePaymentCharge({
 					repeatedPayment: repeated,
 				});
 		const orderResolution = resolvePaymentChargeOrderObservation({ status: order.status, observation: evidence });
+		const dueChanged =
+			evidence.status === "REGISTRADO" && evidence.dataVencimento && new Date(evidence.dataVencimento).getTime() !== order.dataVencimento?.getTime();
 		if (orderResolution.kind === "CONFLICT" && resolution.kind === "TRANSITION")
 			resolution = charge.status === "ABERTA" ? { kind: "TRANSITION", nextStatus: "INCERTA" } : { kind: "CONFLICT", pagamentoExcedente: false };
 		if (orderResolution.kind !== "CONFLICT")
@@ -64,8 +66,9 @@ export async function observePaymentCharge({
 					provedorPedidoId: evidence.provedorPedidoId,
 					provedorStatus: evidence.provedorStatus,
 					resultadoSanitizado: evidence,
-					artefatos: evidence.artefatos,
+					artefatos: evidence.artefatos ? { ...order.artefatos, ...evidence.artefatos } : order.artefatos,
 					dataExpiracao: evidence.dataExpiracao ? new Date(evidence.dataExpiracao) : order.dataExpiracao,
+					dataVencimento: evidence.dataVencimento ? new Date(evidence.dataVencimento) : order.dataVencimento,
 					dataRegistro: order.dataRegistro ?? new Date(),
 					bloqueadoEm: null,
 					erroCodigo: null,
@@ -75,6 +78,23 @@ export async function observePaymentCharge({
 				})
 				.where(and(eq(paymentChargeOrders.id, order.id), eq(paymentChargeOrders.versao, order.versao)));
 		let next = charge.status;
+		// Recover an accepted due-date change whose HTTP response/local action commit was lost.
+		if (dueChanged && evidence.dataVencimento && charge.status === "ABERTA" && orderResolution.kind !== "CONFLICT") {
+			const date = new Date(evidence.dataVencimento);
+			await tx.update(paymentCharges).set({ dataVencimento: date }).where(eq(paymentCharges.id, charge.id));
+			if (charge.transacaoFinanceiraId)
+				await tx
+					.update(financialTransactions)
+					.set({ dataPrevisao: date })
+					.where(
+						and(
+							eq(financialTransactions.id, charge.transacaoFinanceiraId),
+							eq(financialTransactions.organizacaoId, organizationId),
+							isNull(financialTransactions.dataEfetivacao),
+							isNull(financialTransactions.dataCancelamento),
+						),
+					);
+		}
 		if (resolution.kind === "TRANSITION") {
 			next = resolution.nextStatus;
 			if (next === "ESTORNADA") await recordPaymentChargeRefund(tx, charge);
@@ -94,7 +114,7 @@ export async function observePaymentCharge({
 				})
 				.where(and(eq(paymentCharges.id, charge.id), eq(paymentCharges.versao, charge.versao)));
 		}
-		if (resolution.kind !== "NOOP" || orderResolution.kind === "TRANSITION")
+		if (resolution.kind !== "NOOP" || orderResolution.kind === "TRANSITION" || dueChanged)
 			await tx.insert(paymentChargeEvents).values({
 				organizacaoId: organizationId,
 				cobrancaId: charge.id,
@@ -105,7 +125,9 @@ export async function observePaymentCharge({
 						? "PAGAMENTO_EXCEDENTE"
 						: resolution.kind === "CONFLICT" || orderResolution.kind === "CONFLICT"
 							? "EVIDENCIA_CONFLITANTE"
-							: "OBSERVACAO",
+							: dueChanged
+								? "VENCIMENTO_ATUALIZADO"
+								: "OBSERVACAO",
 				statusAnterior: charge.status,
 				statusPosterior: next,
 				evidenciaSanitizada: evidence,

@@ -5,8 +5,8 @@ import { registerPaymentCharge } from "@/lib/payment-charges/register";
 import { isValidCPF } from "@/lib/validation";
 import { PaymentChargePayerSchema } from "@/schemas/payment-charges";
 import { db } from "@/services/drizzle";
-import { paymentCharges } from "@/services/drizzle/schema";
-import { eq } from "drizzle-orm";
+import { paymentCharges, paymentChargeOrders } from "@/services/drizzle/schema";
+import { eq, and, desc } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -29,7 +29,8 @@ async function findCharge(token: string) {
 	const charge = await db.query.paymentCharges.findFirst({
 		where: eq(paymentCharges.tokenPublicoHash, hashPaymentChargeToken(token)),
 		with: {
-			organizacao: { columns: { nome: true, logoUrl: true, corPrimaria: true, telefone: true } },
+			integracao: { columns: { tipo: true, configuracao: true } },
+			organizacao: { columns: { nome: true, cnpj: true, logoUrl: true, corPrimaria: true, telefone: true } },
 			venda: {
 				columns: { id: true },
 				with: { itens: { columns: { id: true, quantidade: true, valorVendaTotalLiquido: true }, with: { produto: { columns: { descricao: true } } } } },
@@ -46,9 +47,34 @@ async function findCharge(token: string) {
 }
 async function getPublicPaymentCharge({ token }: { token: string }) {
 	const charge = await findCharge(token);
+	const config = charge.integracao.configuracao;
+	const open = charge.status === "ABERTA" && (!charge.dataExpiracao || charge.dataExpiracao > new Date());
+	const order =
+		open && config?.tipo === "BRADESCO_COBRANCA"
+			? await db.query.paymentChargeOrders.findFirst({
+					where: and(eq(paymentChargeOrders.cobrancaId, charge.id), eq(paymentChargeOrders.status, "REGISTRADO")),
+					orderBy: desc(paymentChargeOrders.dataInsercao),
+				})
+			: null;
 	return {
 		data: {
 			id: charge.id,
+			boleto:
+				config?.tipo === "BRADESCO_COBRANCA" && open
+					? {
+							beneficiario: charge.organizacao.nome,
+							beneficiarioDocumento: charge.organizacao.cnpj,
+							pagador: charge.pagador?.nome ?? "",
+							pagadorDocumento: charge.pagador?.documento ?? "",
+							pagadorEndereco: charge.pagador?.endereco
+								? `${charge.pagador.endereco.logradouro}, ${charge.pagador.endereco.numero} · ${charge.pagador.endereco.bairro} · ${charge.pagador.endereco.cidade}/${charge.pagador.endereco.uf} · CEP ${charge.pagador.endereco.cep}`
+								: "",
+							vencimento: order?.dataVencimento ?? charge.dataVencimento,
+							nossoNumero: order?.provedorPedidoId ?? null,
+							instrucoes: config.cobranca.instrucoes,
+							artefatos: order?.artefatos ?? null,
+						}
+					: null,
 			status: charge.status,
 			expirada: charge.status === "ABERTA" && charge.dataExpiracao !== null && charge.dataExpiracao <= new Date(),
 			valor: charge.valor,
@@ -57,7 +83,12 @@ async function getPublicPaymentCharge({ token }: { token: string }) {
 			metodoPago: charge.metodoPago,
 			parcelasPagas: charge.parcelasPagas,
 			dataExpiracao: charge.dataExpiracao,
-			organizacao: charge.organizacao,
+			organizacao: {
+				nome: charge.organizacao.nome,
+				logoUrl: charge.organizacao.logoUrl,
+				corPrimaria: charge.organizacao.corPrimaria,
+				telefone: charge.organizacao.telefone,
+			},
 			itens: charge.venda.itens.map((item) => ({
 				id: item.id,
 				nome: item.produto.descricao,

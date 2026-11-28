@@ -17,6 +17,12 @@ import { AlertTriangle, FileWarning } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useSalePaymentCharges } from "@/lib/queries/payment-charges";
+import { useManualChargeRefundsState } from "@/state-hooks/use-manual-charge-refunds-state";
+import { useQuery } from "@tanstack/react-query";
+import axios from "axios";
+import type { TGetFinancialAccountsOutput } from "@/app/api/finances/financial-accounts/route";
+import { Input } from "@/components/ui/input";
 
 type CancelConfirmedSaleDialogProps = {
 	saleId: string;
@@ -59,6 +65,21 @@ export function CancelConfirmedSaleDialog({
 	const queryClient = useQueryClient();
 	const [reason, setReason] = useState("");
 	const reasonIsValid = reason.trim().length >= 3;
+	const charges = useSalePaymentCharges(saleId);
+	const manualCharges = charges.data?.filter((charge) => !charge.estornoIntegrado && charge.status === "CONSUMIDA") ?? [];
+	const refunds = useManualChargeRefundsState();
+	const accounts = useQuery({
+		queryKey: ["manual-refund-accounts"],
+		enabled: manualCharges.length > 0,
+		queryFn: async () =>
+			(await axios.get<TGetFinancialAccountsOutput>("/api/finances/financial-accounts")).data.data.default?.accounts.filter(
+				(account) => account.ativo && !account.chaveSistema,
+			),
+	});
+	const manualReady =
+		!charges.isPending &&
+		!charges.isError &&
+		manualCharges.every((charge) => refunds.state[charge.id]?.contaFinanceiraId && refunds.state[charge.id]?.comprovante.trim().length >= 3);
 	// Sem escolha, o servidor usa o caixa onde o dinheiro entrou (se ainda aberto) ou o único aberto;
 	// com vários abertos e nenhum deles o de origem, ele recusa e pede a escolha feita aqui.
 	const { openSessions, sessaoVendaId, setSessaoVendaId, selectedSession } = useOpenSalesSessionSelection();
@@ -163,6 +184,44 @@ export function CancelConfirmedSaleDialog({
 								label="Caixa que devolve o dinheiro"
 							/>
 						) : null}
+						{charges.isError ? <p role="alert">{getErrorMessage(charges.error)}</p> : null}
+						{manualCharges.map((charge) => (
+							<fieldset className="flex flex-col gap-3 border-t pt-3" key={charge.id}>
+								<legend className="text-sm font-semibold">Devolução de {formatToMoney(charge.valor)}</legend>
+								<p className="text-sm">O banco não faz estorno pela API. Confirme como você já devolveu este valor ao cliente.</p>
+								<label className="flex flex-col gap-1 text-sm">
+									Conta da devolução
+									<select
+										value={refunds.state[charge.id]?.contaFinanceiraId ?? ""}
+										onChange={(event) => refunds.updateRefund(charge.id, { contaFinanceiraId: event.target.value })}
+									>
+										<option value="">Selecione</option>
+										{accounts.data?.map((account) => (
+											<option key={account.id} value={account.id}>
+												{account.nome}
+											</option>
+										))}
+									</select>
+								</label>
+								<label className="flex flex-col gap-1 text-sm">
+									Forma da devolução
+									<select
+										value={refunds.state[charge.id]?.metodo ?? "PIX"}
+										onChange={(event) => refunds.updateRefund(charge.id, { metodo: event.target.value as "PIX" | "OUTRO" })}
+									>
+										<option value="PIX">Pix</option>
+										<option value="OUTRO">Transferência ou outra forma</option>
+									</select>
+								</label>
+								<label className="flex flex-col gap-1 text-sm">
+									Descrição ou referência do comprovante
+									<Input
+										value={refunds.state[charge.id]?.comprovante ?? ""}
+										onChange={(event) => refunds.updateRefund(charge.id, { comprovante: event.target.value })}
+									/>
+								</label>
+							</fieldset>
+						))}
 					</div>
 				)}
 
@@ -174,8 +233,15 @@ export function CancelConfirmedSaleDialog({
 						<LoadingButton
 							variant="destructive"
 							loading={isPending}
-							disabled={!reasonIsValid}
-							onClick={() => cancelSale({ id: saleId, reason: reason.trim(), saleSessionId: hasCashPayment ? sessaoVendaId : null })}
+							disabled={!reasonIsValid || !manualReady}
+							onClick={() =>
+								cancelSale({
+									id: saleId,
+									reason: reason.trim(),
+									saleSessionId: hasCashPayment ? sessaoVendaId : null,
+									devolucoesManuais: manualCharges.map((charge) => refunds.state[charge.id]),
+								})
+							}
 						>
 							CANCELAR VENDA E ESTORNAR
 						</LoadingButton>

@@ -13,6 +13,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { RECONCILIATION_VALUE_TOLERANCE } from "./constants";
 import { learnReconciliationRule } from "./rules";
+import { reconcileBradescoPaymentCharge } from "@/lib/payment-charges/reconciliation";
 
 /**
  * Ações de sincronização da conciliação (docs/bank-reconciliation-design.md §6).
@@ -69,15 +70,17 @@ export async function confirmReconciliationMatch({ organizacaoId, autorId, match
 
 	let acao: "VINCULADO" | "EFETIVADO" = "VINCULADO";
 	if (!match.transacaoFinanceira.dataEfetivacao) {
-		await effectFinancialTransactionCore({
-			transactionId: match.transacaoFinanceira.id,
-			orgId: organizacaoId,
-			authorId: autorId,
-			dataEfetivacao: match.extratoTransacao.dataTransacao,
-			contaFinanceiraId: match.transacaoFinanceira.contaFinanceiraId ?? match.extratoTransacao.contaFinanceiraId,
-			metodo: match.transacaoFinanceira.metodo === "A_DEFINIR" && match.extratoTransacao.metodo ? match.extratoTransacao.metodo : null,
-			origem: "CONCILIACAO",
-		});
+		const consumed = await reconcileBradescoPaymentCharge(organizacaoId, match.transacaoFinanceira.id);
+		if (!consumed)
+			await effectFinancialTransactionCore({
+				transactionId: match.transacaoFinanceira.id,
+				orgId: organizacaoId,
+				authorId: autorId,
+				dataEfetivacao: match.extratoTransacao.dataTransacao,
+				contaFinanceiraId: match.transacaoFinanceira.contaFinanceiraId ?? match.extratoTransacao.contaFinanceiraId,
+				metodo: match.transacaoFinanceira.metodo === "A_DEFINIR" && match.extratoTransacao.metodo ? match.extratoTransacao.metodo : null,
+				origem: "CONCILIACAO",
+			});
 		acao = "EFETIVADO";
 	}
 

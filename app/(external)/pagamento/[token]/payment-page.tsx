@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { formatToMoney } from "@/lib/formatting";
 import { CheckCircle2, LockKeyhole } from "lucide-react";
 import Image from "next/image";
+import HybridBoleto from "@/components/PaymentCharges/HybridBoleto";
 
 const labels = {
 	ABERTA: "Aguardando pagamento",
@@ -79,7 +80,9 @@ export default function PaymentPage({ token }: { token: string }) {
 								</li>
 							))}
 						</ul>
-						{open ? (
+						{open && data.boleto ? (
+							<HybridBoleto boleto={data.boleto} valor={data.valor} />
+						) : open ? (
 							<form
 								className="flex flex-col gap-4"
 								onSubmit={(event) => {
