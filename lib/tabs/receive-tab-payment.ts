@@ -1,5 +1,5 @@
 import { writeDefaultAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
-import { type TResolvedPaymentSplit, getPaymentProvider, resolvePaymentFinancialAccounts } from "@/lib/payments";
+import { type TResolvedPaymentSplit, LocalPaymentProvider, resolvePaymentFinancialAccounts } from "@/lib/payments";
 import { createAccountingEntry } from "@/lib/sales/sale-processing/create-accounting-entry";
 import { validateSalesSessionSeller } from "@/lib/sales-sessions";
 import type { TPaymentMethodEnum } from "@/schemas/enums";
@@ -191,7 +191,7 @@ export async function receiveTabPaymentInTransaction({
 	}
 
 	// O provider monta "Pagamento via {metodo} ({obs}) - {saleLabel}"; o pagador vai em obs.
-	const [paymentResult] = await getPaymentProvider(organization).processPayments(
+	const [paymentResult] = await new LocalPaymentProvider().processPayments(
 		{
 			vendaId: draftSale.id,
 			lancamentoContabilId: entryId,

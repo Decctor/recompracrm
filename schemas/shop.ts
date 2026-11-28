@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AppliedCouponSchema, type TAppliedCoupon } from "./coupons";
 import {
   PaymentMethodEnum,
+  ShopOnlinePaymentMethodEnum,
   ShopCompositionBlockTypeEnum,
   ShopHeaderCoverTypeEnum,
   ShopModeEnum,
@@ -197,10 +198,25 @@ export const ShopPaymentMethodEnum = PaymentMethodEnum.extract([
 export type TShopPaymentMethod = z.infer<typeof ShopPaymentMethodEnum>;
 
 export const ShopPaymentConfigurationSchema = z.object({
-  metodosAceitos: z
-    .array(ShopPaymentMethodEnum)
-    .min(1, { message: "Selecione pelo menos um método de pagamento." })
-    .default(["DINHEIRO", "PIX"]),
+	online: z
+		.object({
+			ativo: z.boolean({ required_error: "Ativação não informada.", invalid_type_error: "Ativação inválida." }).default(false),
+			integracaoId: z
+				.string({ required_error: "Integração não informada.", invalid_type_error: "Integração inválida." })
+				.min(1)
+				.nullable()
+				.default(null),
+			metodos: z.array(ShopOnlinePaymentMethodEnum, { required_error: "Métodos não informados.", invalid_type_error: "Métodos inválidos." }).min(1, "Selecione pelo menos um método online.").default(["PIX", "CARTAO_CREDITO"]),
+			validadeMinutos: z
+				.number({ required_error: "Validade não informada.", invalid_type_error: "Validade inválida." })
+				.int()
+				.min(1)
+				.max(1440)
+				.default(30),
+		})
+		.nullable()
+		.default(null),
+	metodosAceitos: z.array(ShopPaymentMethodEnum).min(1, { message: "Selecione pelo menos um método de pagamento." }).default(["DINHEIRO", "PIX"]),
 });
 export type TShopPaymentConfiguration = z.infer<
   typeof ShopPaymentConfigurationSchema
@@ -339,6 +355,7 @@ export const DEFAULT_SHOP_SETTINGS_CONFIGURATION: TShopSettingsConfiguration = {
     },
   },
   pagamento: {
+    online: null,
     metodosAceitos: ["DINHEIRO", "PIX"],
   },
   operacao: {
@@ -545,6 +562,8 @@ export const CreateShopOrderInputSchema = z.object({
   cliente: ShopCustomerSchema,
   entrega: ShopDeliverySchema,
   pagamento: z.object({
+    online: z.boolean({ invalid_type_error: "Opção de pagamento inválida." }).default(false),
+    email: z.string({ invalid_type_error: "E-mail inválido." }).optional().nullable(),
     metodo: ShopPaymentMethodEnum,
     observacoes: z
       .string({
@@ -588,7 +607,7 @@ export type TShopDraftMetadata = {
   recompensas: TShopRewardSnapshot[];
   recompensa: null;
   pagamento: {
-    tipo: "NO_LOCAL";
+    tipo: "NO_LOCAL" | "ONLINE";
     metodo: TShopPaymentMethod;
     descricao: string;
     observacoes: string | null;

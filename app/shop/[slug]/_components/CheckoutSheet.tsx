@@ -45,7 +45,8 @@ export default function CheckoutSheet() {
 			triggerHaptic(HAPTICS.success);
 			orderState.clearCart();
 			setIsCheckoutOpen(false);
-			router.replace("/shop/" + slug + "/pedidos/" + data.data.publicAccessToken);
+			if (data.data.paymentUrl) window.location.assign(data.data.paymentUrl);
+			else router.replace("/shop/" + slug + "/pedidos/" + data.data.publicAccessToken);
 		},
 		onError: (error) => {
 			triggerHaptic(HAPTICS.warning);
@@ -59,7 +60,10 @@ export default function CheckoutSheet() {
 
 	const isInCheckout = (SHOP_CHECKOUT_STEPS as readonly string[]).includes(checkoutStep);
 
-	const cartLines = useMemo(() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde), [cart.items, catalog.products, orderState.state.coupon.resgate?.brinde]);
+	const cartLines = useMemo(
+		() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde),
+		[cart.items, catalog.products, orderState.state.coupon.resgate?.brinde],
+	);
 	const couponItems = useMemo(
 		() =>
 			cartLines.map((line) => ({

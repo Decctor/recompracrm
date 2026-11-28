@@ -1,6 +1,6 @@
 import type { TPaymentAttemptProviderEnum, TPaymentInstallmentPartyEnum, TPaymentMethodEnum } from "@/schemas/enums";
 import { type DB, type DBTransaction, db } from "@/services/drizzle";
-import { accessClients, accessPrincipals, financialTransactions, paymentAttempts, sales } from "@/services/drizzle/schema";
+import { accessClients, accessPrincipals, financialTransactions, paymentAttempts, paymentCharges, sales } from "@/services/drizzle/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { PAYMENT_TERMINAL_CLIENT_CODE } from "./constants";
 import { PaymentTerminalError } from "./errors";
@@ -125,6 +125,17 @@ export async function createAssignedPaymentAttempt(params: TCreateAssignedPaymen
 
 	// Uma venda pode ter várias pernas em cartão (uma tentativa por transação pendente); o que não
 	// pode é a MESMA transação ter duas tentativas vivas — o índice parcial garante, aqui vira 409.
+	await tx
+		.select({ id: financialTransactions.id })
+		.from(financialTransactions)
+		.where(and(eq(financialTransactions.id, financialTransactionId), eq(financialTransactions.organizacaoId, organizationId)))
+		.for("update");
+	const remote = await tx.query.paymentCharges.findFirst({
+		where: and(eq(paymentCharges.transacaoFinanceiraId, financialTransactionId), inArray(paymentCharges.status, ["ABERTA", "PAGA", "INCERTA"])),
+		columns: { id: true },
+	});
+	if (remote)
+		throw new PaymentTerminalError(409, "CONFLICT", "Este pagamento possui cobrança remota em aberto. Cancele-a antes de enviar à maquininha.");
 	const active = await tx.query.paymentAttempts.findFirst({
 		where: and(
 			eq(paymentAttempts.organizacaoId, organizationId),
@@ -141,10 +152,10 @@ export async function createAssignedPaymentAttempt(params: TCreateAssignedPaymen
 
 	const transaction = await tx.query.financialTransactions.findFirst({
 		where: and(eq(financialTransactions.id, financialTransactionId), eq(financialTransactions.organizacaoId, organizationId)),
-		columns: { id: true, valor: true, metodo: true, dataEfetivacao: true, tentativaPagamentoId: true },
+		columns: { id: true, valor: true, metodo: true, dataEfetivacao: true, tentativaPagamentoId: true, cobrancaId: true, dataCancelamento: true },
 	});
 	if (!transaction) throw new PaymentTerminalError(404, "NOT_FOUND", "Transação financeira da cobrança não encontrada.");
-	if (transaction.dataEfetivacao || transaction.tentativaPagamentoId) {
+	if (transaction.dataEfetivacao || transaction.tentativaPagamentoId || transaction.cobrancaId || transaction.dataCancelamento) {
 		throw new PaymentTerminalError(409, "CONFLICT", "A transação financeira desta cobrança já foi efetivada.");
 	}
 	if (Math.abs(transaction.valor - params.valor) > 0.005 || transaction.metodo !== params.metodo) {

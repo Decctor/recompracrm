@@ -28,6 +28,14 @@ export const CheckoutPaymentSplitSchema = z.object({
 	// executar esta cobrança. Só para CARTAO_*; a venda é confirmada com a transação pendente e a
 	// aprovação na maquininha a efetiva (lib/payment-attempts).
 	dispositivoId: z.string({ invalid_type_error: "Tipo não válido para o terminal de pagamento." }).optional().nullable(),
+	cobrancaRemota: z
+		.object({
+			integracaoId: z.string({ required_error: "Integração não informada.", invalid_type_error: "Integração inválida." }).min(1),
+			metodosAceitos: z.array(PaymentMethodEnum, { required_error: "Métodos não informados.", invalid_type_error: "Métodos inválidos." }).min(1),
+			dataVencimento: z.string({ invalid_type_error: "Vencimento inválido." }).datetime().optional().nullable(),
+		})
+		.optional()
+		.nullable(),
 });
 
 export type TCheckoutPaymentSplit = z.infer<typeof CheckoutPaymentSplitSchema>;
@@ -47,6 +55,7 @@ export function getDefaultCheckoutPaymentSplit(overrides?: Partial<Omit<TCheckou
 		observacoes: overrides?.observacoes ?? null,
 		contaFinanceiraId: overrides?.contaFinanceiraId ?? null,
 		dispositivoId: overrides?.dispositivoId ?? null,
+		cobrancaRemota: overrides?.cobrancaRemota ?? null,
 	};
 }
 
@@ -68,6 +77,16 @@ export function isInstallmentPayment(payment: Pick<TCheckoutPaymentSplit, "metod
 
 export function isCheckoutPaymentSplitValid(payment: TCheckoutPaymentSplit, context: PaymentValidationContext) {
 	if (!Number.isFinite(payment.valor) || payment.valor <= 0) return false;
+	if (payment.cobrancaRemota) {
+		const methods = payment.cobrancaRemota.metodosAceitos;
+		if (payment.dispositivoId || payment.efetivacaoTipo !== "PENDENTE" || !methods.length || new Set(methods).size !== methods.length) return false;
+		if (methods.some((method) => !["PIX", "CARTAO_CREDITO", "BOLETO"].includes(method))) return false;
+		if (methods.includes("BOLETO") && (!context.hasLinkedClient || !payment.cobrancaRemota.dataVencimento)) return false;
+		return (
+			payment.metodo === (methods.length === 1 ? methods[0] : "A_DEFINIR") ||
+			(payment.metodo === "BOLETO" && methods.length === 2 && methods.includes("BOLETO") && methods.includes("PIX"))
+		);
+	}
 	if (payment.dispositivoId && !isPaymentTerminalMethod(payment.metodo)) return false;
 	if (payment.metodo === "A_DEFINIR" && payment.efetivacaoTipo !== "PENDENTE") return false;
 	if (payment.metodo === "FIADO_NOTA" && !context.hasLinkedClient) return false;

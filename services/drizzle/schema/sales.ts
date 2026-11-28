@@ -1,3 +1,4 @@
+import { paymentCharges } from "./payment-charges";
 import { fiscalSaleDestinationEnum, fiscalCreditDecisionEnum } from "./enums";
 import type { TSaleCapiMetadata, TSaleIntegrationMetadata } from "@/schemas/sales";
 import { relations, sql } from "drizzle-orm";
@@ -189,6 +190,7 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
 		fields: [sales.atribuicaoCampanhaConversaoId],
 		references: [campaignConversions.id],
 	}),
+	cobrancas: many(paymentCharges),
 	itens: many(saleItems),
 	transacoesCashback: many(cashbackProgramTransactions),
 	entregaLocalizacao: one(clientLocations, {

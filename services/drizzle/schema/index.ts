@@ -60,3 +60,5 @@ export * from "./files";
 export * from "./integration-import-jobs";
 export * from "./visual-kits";
 export * from "./campaign-events";
+
+export * from "./payment-charges";

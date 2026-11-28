@@ -36,6 +36,20 @@ export async function getShopCatalogData(orgId: string) {
 	if (!settings || !settings.ativo) throw new createHttpError.NotFound("Loja digital indisponível.");
 
 	const configuracoes = normalizeShopSettingsConfiguration(settings.configuracoes);
+	// A disconnected integration cannot remain advertised in public checkout.
+	if (configuracoes.pagamento.online?.ativo) {
+		const integration = await db.query.integrations.findFirst({
+			where: (fields, { and, eq }) =>
+				and(
+					eq(fields.id, configuracoes.pagamento.online!.integracaoId ?? ""),
+					eq(fields.organizacaoId, orgId),
+					eq(fields.tipo, "PAGARME"),
+					eq(fields.ativo, true),
+				),
+			columns: { id: true },
+		});
+		if (!integration) configuracoes.pagamento.online.ativo = false;
+	}
 	const availability = getShopAvailability({ ativo: settings.ativo, configuracoes });
 	// O estado do canal é lido aqui (e não só dentro do catálogo) porque a ordem dos grupos mora
 	// nele: a mesma leitura serve para filtrar produtos e para ordenar a vitrine.

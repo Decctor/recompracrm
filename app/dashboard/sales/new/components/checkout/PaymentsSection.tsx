@@ -22,6 +22,11 @@ import type { TUseSaleState } from "@/state-hooks/use-sale-state";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
 import { CalendarClock, Check, CheckCheck, Clock, Landmark, Plus, Wallet, X } from "lucide-react";
 import TerminalPicker from "./TerminalPicker";
+import { usePagarmeIntegrations } from "@/lib/queries/payment-charges";
+import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
+import { useBradescoIntegrations } from "@/lib/queries/bradesco";
+import { useClientById } from "@/lib/queries/clients";
+import { isValidCpfCnpj } from "@/lib/validation";
 
 type PaymentsSectionProps = {
 	saleState: TUseSaleState;
@@ -37,6 +42,8 @@ type PaymentCardProps = {
 	saleState: TUseSaleState;
 	payment: TUseSaleState["state"]["pagamentos"][number];
 	terminals: TPaymentTerminalListItem[];
+	integrations: TGetPagarmeIntegrationsOutput["data"];
+	boletoBlockedReason?: string | null;
 	storeCredit?: TStoreCreditGuard | null;
 };
 
@@ -78,20 +85,20 @@ function resolveTerminalBlockedReason(saleState: TUseSaleState, payment: Payment
 	return null;
 }
 
-function PaymentCard({ saleState, payment, terminals, storeCredit }: PaymentCardProps) {
+function PaymentCard({ saleState, payment, terminals, integrations, storeCredit, boletoBlockedReason }: PaymentCardProps) {
 	const paymentMethodConfig = saleState.organizationPaymentMethodsConfig[payment.metodo];
 	const selectedMethod = SalePaymentMethodsOptions.find((method) => method.value === payment.metodo);
 	const selectedForecastDate = payment.dataPrevisao ? new Date(payment.dataPrevisao) : undefined;
 	const supportedMethodOptions = SalePaymentMethodsOptions.filter((method) => saleState.organizationPaymentMethodsConfig[method.value]?.suportado);
 	const installmentOptions = getPaymentInstallmentsOptions(paymentMethodConfig);
-	const shouldShowInstallments = installmentOptions.length > 0;
+	const shouldShowInstallments = installmentOptions.length > 0 && !payment.cobrancaRemota;
 	// Conta financeira: só aparece nos métodos configurados como editáveis (ex.: PIX recebido em
 	// conta diferente nas vendas B2B). A padrão já vem selecionada.
 	const accountOptions = saleState.organizationFinancialAccounts;
-	const shouldShowAccount = (paymentMethodConfig?.contaFinanceiraEditavel ?? false) && accountOptions.length > 0;
+	const shouldShowAccount = !payment.cobrancaRemota && (paymentMethodConfig?.contaFinanceiraEditavel ?? false) && accountOptions.length > 0;
 	const selectedAccount = accountOptions.find((account) => account.id === payment.contaFinanceiraId);
 	const terminalBlockedReason = terminals.length > 0 ? resolveTerminalBlockedReason(saleState, payment) : null;
-	const shouldShowTerminal = terminals.length > 0 && (isPaymentTerminalMethod(payment.metodo) || !!payment.dispositivoId);
+	const shouldShowTerminal = !payment.cobrancaRemota && terminals.length > 0 && (isPaymentTerminalMethod(payment.metodo) || !!payment.dispositivoId);
 	const isTerminalCharge = !!payment.dispositivoId;
 	// RESTANTE acompanha o total sozinho (desconto, item, cupom); digitar o valor o torna FIXO.
 	const isRemaining = payment.valorModo === "RESTANTE";
@@ -107,7 +114,12 @@ function PaymentCard({ saleState, payment, terminals, storeCredit }: PaymentCard
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button variant={payment.efetivacaoTipo === "IMEDIATA" ? "success-light" : "warning-light"} size="fit" className="px-2 py-1 rounded-lg">
+								<Button
+									disabled={!!payment.cobrancaRemota}
+									variant={payment.efetivacaoTipo === "IMEDIATA" ? "success-light" : "warning-light"}
+									size="fit"
+									className="px-2 py-1 rounded-lg"
+								>
 									{payment.efetivacaoTipo === "IMEDIATA" ? <CheckCheck className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
 								</Button>
 							}
@@ -147,7 +159,7 @@ function PaymentCard({ saleState, payment, terminals, storeCredit }: PaymentCard
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button variant="ghost" size="sm" className="flex items-center gap-1.5 uppercase text-xs">
+								<Button disabled={!!payment.cobrancaRemota} variant="ghost" size="sm" className="flex items-center gap-1.5 uppercase text-xs">
 									{selectedMethod?.icon ?? <Wallet className="w-4 h-4" />}
 									{selectedMethod?.label ?? payment.metodo}
 								</Button>
@@ -218,6 +230,113 @@ function PaymentCard({ saleState, payment, terminals, storeCredit }: PaymentCard
 				<p className="text-micro text-right text-muted-foreground">Nada a cobrar: os outros pagamentos já cobrem o total.</p>
 			) : null}
 			{storeCredit && payment.metodo === STORE_CREDIT_METHOD ? <StoreCreditHint storeCredit={storeCredit} /> : null}
+			{integrations.length > 0 ? (
+				<label className="flex flex-wrap items-center justify-end gap-2 text-xs">
+					Como cobrar
+					<select
+						aria-label="Como cobrar este pagamento"
+						className="max-w-full rounded-md border bg-background p-2"
+						value={
+							payment.cobrancaRemota
+								? `${payment.cobrancaRemota.integracaoId}:${payment.cobrancaRemota.metodosAceitos.length > 1 ? "ESCOLHE" : payment.cobrancaRemota.metodosAceitos[0]}`
+								: "LOCAL"
+						}
+						onChange={(event) => {
+							if (event.target.value === "LOCAL") {
+								saleState.updatePagamento(payment.id, { cobrancaRemota: null, metodo: "PIX", efetivacaoTipo: "IMEDIATA" });
+								return;
+							}
+							const [id, option] = event.target.value.split(":");
+							const config = integrations.find((integration) => integration.id === id)?.configuracao;
+							if (config?.tipo === "BRADESCO_COBRANCA") {
+								if (boletoBlockedReason) return;
+								const due = new Date();
+								due.setDate(due.getDate() + config.cobranca.prazoVencimentoDias);
+								const date = due.toISOString().slice(0, 10);
+								saleState.updatePagamento(payment.id, {
+									cobrancaRemota: { integracaoId: id, metodosAceitos: ["BOLETO", "PIX"], dataVencimento: `${date}T12:00:00.000Z` },
+									metodo: "BOLETO",
+									dispositivoId: null,
+									efetivacaoTipo: "PENDENTE",
+									totalParcelas: null,
+									contaFinanceiraId: config.contaFinanceiraId,
+									dataPrevisao: date,
+								});
+								return;
+							}
+							if (config?.tipo !== "PAGARME") return;
+							const methods = option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO"];
+							saleState.updatePagamento(payment.id, {
+								cobrancaRemota: { integracaoId: id, metodosAceitos: methods },
+								metodo: methods.length === 1 ? methods[0] : "A_DEFINIR",
+								dispositivoId: null,
+								efetivacaoTipo: "PENDENTE",
+								totalParcelas: null,
+								contaFinanceiraId: null,
+								dataPrevisao: getTodayDateInputValue(),
+							});
+						}}
+					>
+						<option value="LOCAL">Receber na loja</option>
+						{integrations.flatMap((integration) =>
+							integration.configuracao?.tipo === "PAGARME"
+								? [
+										integration.configuracao.cobranca.metodos.includes("PIX") ? (
+											<option key={`${integration.id}:PIX`} value={`${integration.id}:PIX`}>
+												Enviar link Pix · {integration.apelido}
+											</option>
+										) : null,
+										integration.configuracao.cobranca.metodos.includes("CARTAO_CREDITO") ? (
+											<option key={`${integration.id}:CARTAO_CREDITO`} value={`${integration.id}:CARTAO_CREDITO`}>
+												Enviar link cartão · {integration.apelido}
+											</option>
+										) : null,
+										integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO").length > 1 ? (
+											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`}>
+												Enviar link · cliente escolhe · {integration.apelido}
+											</option>
+										) : null,
+									]
+								: integration.configuracao?.tipo === "BRADESCO_COBRANCA"
+									? [
+											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`} disabled={!!boletoBlockedReason}>
+												Emitir boleto · {integration.apelido}
+												{boletoBlockedReason ? ` · ${boletoBlockedReason}` : ""}
+											</option>,
+										]
+									: [],
+						)}
+					</select>
+				</label>
+			) : null}
+			{payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") ? (
+				<label className="flex flex-col gap-1 text-xs">
+					Vencimento do boleto
+					<input
+						type="date"
+						value={payment.cobrancaRemota.dataVencimento?.slice(0, 10) ?? ""}
+						onChange={(event) =>
+							saleState.updatePagamento(payment.id, {
+								cobrancaRemota: { ...payment.cobrancaRemota!, dataVencimento: `${event.target.value}T12:00:00.000Z` },
+								dataPrevisao: event.target.value,
+							})
+						}
+					/>
+				</label>
+			) : null}
+			{boletoBlockedReason && integrations.some((row) => row.configuracao?.tipo === "BRADESCO_COBRANCA") ? (
+				<p className="text-xs text-muted-foreground">
+					{boletoBlockedReason}.{" "}
+					<a
+						className="underline"
+						href={saleState.state.cliente ? `/dashboard/customers/${encodeURIComponent(saleState.state.cliente.id)}` : "/dashboard/customers?view=database"}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Completar cadastro do cliente
+					</a>
+				</p>
+			) : null}
 
 			{shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
 				<div className="w-full flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
@@ -317,6 +436,20 @@ export default function PaymentsSection({ saleState, pagamentosEfetivados, allow
 	const hasSettledPayments = (pagamentosEfetivados?.length ?? 0) > 0;
 	// Uma consulta por checkout; organização sem maquininha recebe lista vazia e nenhum controle novo.
 	const { data: terminals = [] } = usePaymentTerminals({ enabled: allowTerminal });
+	const { data: remoteIntegrations = [] } = usePagarmeIntegrations(allowTerminal);
+	const { data: boletoIntegrations = [] } = useBradescoIntegrations(allowTerminal);
+	const { data: boletoClient } = useClientById({ id: boletoIntegrations.length ? (saleState.state.cliente?.id ?? "") : "" });
+	const boletoBlockedReason = !saleState.state.cliente
+		? "Selecione um cliente"
+		: !isValidCpfCnpj(boletoClient?.cpfCnpj ?? "") ||
+			  !boletoClient?.localizacaoLogradouro ||
+			  !boletoClient.localizacaoNumero ||
+			  !boletoClient.localizacaoBairro ||
+			  !boletoClient.localizacaoCidade ||
+			  !boletoClient.localizacaoEstado ||
+			  !boletoClient.localizacaoCep
+			? "Cliente precisa de CPF/CNPJ válido e endereço completo"
+			: null;
 	const hasTerminalCharge = saleState.state.pagamentos.some((payment) => payment.dispositivoId);
 
 	return (
@@ -389,7 +522,15 @@ export default function PaymentsSection({ saleState, pagamentosEfetivados, allow
 			) : null}
 
 			{saleState.state.pagamentos.map((payment) => (
-				<PaymentCard key={payment.id} saleState={saleState} payment={payment} terminals={allowTerminal ? terminals : []} storeCredit={storeCredit} />
+				<PaymentCard
+					key={payment.id}
+					saleState={saleState}
+					payment={payment}
+					terminals={allowTerminal ? terminals : []}
+					integrations={allowTerminal ? [...remoteIntegrations, ...boletoIntegrations] : []}
+					boletoBlockedReason={boletoBlockedReason}
+					storeCredit={storeCredit}
+				/>
 			))}
 			{hasTerminalCharge ? (
 				<p className="text-[11px] text-muted-foreground">

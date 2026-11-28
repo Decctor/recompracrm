@@ -1,5 +1,6 @@
 "use client";
 
+import { isValidCpfCnpj } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +30,15 @@ function parseMoneyInput(value: string) {
 export default function PaymentStep({ onNext }: { onNext: () => void }) {
 	const { catalog, orderState } = useShop();
 	const { payment, delivery, cart, cashback, coupon } = orderState.state;
+	const onlineConfig = catalog.shopSettings.configuracoes.pagamento.online;
+	const online = payment.online && onlineConfig?.ativo;
+	const customer = orderState.state.customer;
+	const payerValid =
+		!!customer.nome?.trim() &&
+		customer.cpfCnpj?.replace(/\D/g, "").length === 11 &&
+		isValidCpfCnpj(customer.cpfCnpj ?? "") &&
+		/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payment.email ?? "") &&
+		/^\d{10,13}$/.test(customer.telefone.replace(/\D/g, ""));
 	const acceptedMethods = new Set(catalog.shopSettings.configuracoes.pagamento.metodosAceitos);
 	const methods = PAYMENT_METHODS.filter((method) => acceptedMethods.has(method.value));
 
@@ -56,7 +66,8 @@ export default function PaymentStep({ onNext }: { onNext: () => void }) {
 	};
 
 	const handleNext = () => {
-		if (!acceptedMethods.has(payment.metodo)) return;
+		if (online ? !payerValid : !acceptedMethods.has(payment.metodo)) return;
+		orderState.updatePayment({ online: !!online });
 		onNext();
 	};
 
@@ -78,32 +89,81 @@ export default function PaymentStep({ onNext }: { onNext: () => void }) {
 				<p className="text-sm text-muted-foreground">O pagamento será realizado na {delivery.modalidade === "RETIRADA" ? "retirada" : "entrega"}.</p>
 			</div>
 
-			<div className="grid gap-2">
-				{methods.map((method) => {
-					const Icon = method.icon;
-					const selected = payment.metodo === method.value;
-					return (
-						<button
-							key={method.value}
-							type="button"
-							onClick={() => orderState.updatePayment({ metodo: method.value, precisaTroco: method.value === "DINHEIRO" && payment.precisaTroco })}
-							className={`flex items-center gap-3 rounded-2xl border-2 p-4 text-left transition-colors ${
-								selected ? "border-brand bg-brand/5" : "border-border hover:border-brand/40"
-							}`}
-						>
-							<span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${selected ? "bg-brand text-brand-foreground" : "bg-muted"}`}>
-								<Icon className="size-5" />
-							</span>
-							<span className="min-w-0">
-								<span className="block text-sm font-bold">{method.label}</span>
-								<span className="block text-xs text-muted-foreground">{method.description}</span>
-							</span>
-						</button>
-					);
-				})}
-			</div>
-
-			{payment.metodo === "DINHEIRO" ? (
+			{onlineConfig?.ativo ? (
+				<div className="flex flex-col gap-3 rounded-2xl border p-4">
+					<div className="flex items-center justify-between gap-3">
+						<Label htmlFor="shop-pay-online">Pagar agora (Pix ou cartão)</Label>
+						<Switch id="shop-pay-online" checked={!!online} onCheckedChange={(value) => orderState.updatePayment({ online: value, precisaTroco: false })} />
+					</div>
+					<p className="text-xs text-muted-foreground">
+						O preparo começa após a confirmação do pagamento. Prazo para pagar: {onlineConfig.validadeMinutos} minutos.
+					</p>
+					{online ? (
+						<div className="flex flex-col gap-3">
+							<Label htmlFor="shop-payer-name">Nome completo</Label>
+							<Input
+								id="shop-payer-name"
+								autoComplete="name"
+								value={customer.nome ?? ""}
+								onChange={(e) => orderState.updateCustomer({ nome: e.target.value })}
+							/>
+							<Label htmlFor="shop-payer-cpf">CPF</Label>
+							<Input
+								id="shop-payer-cpf"
+								inputMode="numeric"
+								value={customer.cpfCnpj ?? ""}
+								onChange={(e) => orderState.updateCustomer({ cpfCnpj: e.target.value })}
+							/>
+							<Label htmlFor="shop-payer-email">E-mail</Label>
+							<Input
+								id="shop-payer-email"
+								type="email"
+								autoComplete="email"
+								value={payment.email ?? ""}
+								onChange={(e) => orderState.updatePayment({ email: e.target.value })}
+							/>
+							<Label htmlFor="shop-payer-phone">Telefone</Label>
+							<Input
+								id="shop-payer-phone"
+								type="tel"
+								autoComplete="tel"
+								value={customer.telefone}
+								onChange={(e) => orderState.updateCustomer({ telefone: e.target.value })}
+							/>
+						</div>
+					) : null}
+				</div>
+			) : null}
+			{!online ? (
+				<>
+					<p className="text-sm font-bold">Pagar na entrega/retirada</p>
+					<div className="grid gap-2">
+						{methods.map((method) => {
+							const Icon = method.icon;
+							const selected = payment.metodo === method.value;
+							return (
+								<button
+									key={method.value}
+									type="button"
+									onClick={() => orderState.updatePayment({ metodo: method.value, precisaTroco: method.value === "DINHEIRO" && payment.precisaTroco })}
+									className={`flex items-center gap-3 rounded-2xl border-2 p-4 text-left transition-colors ${
+										selected ? "border-brand bg-brand/5" : "border-border hover:border-brand/40"
+									}`}
+								>
+									<span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${selected ? "bg-brand text-brand-foreground" : "bg-muted"}`}>
+										<Icon className="size-5" />
+									</span>
+									<span className="min-w-0">
+										<span className="block text-sm font-bold">{method.label}</span>
+										<span className="block text-xs text-muted-foreground">{method.description}</span>
+									</span>
+								</button>
+							);
+						})}
+					</div>
+				</>
+			) : null}
+			{!online && payment.metodo === "DINHEIRO" ? (
 				<div className="flex flex-col gap-3 rounded-2xl border bg-muted/30 p-4">
 					<div className="flex items-center justify-between gap-3">
 						<div>
@@ -153,7 +213,12 @@ export default function PaymentStep({ onNext }: { onNext: () => void }) {
 			</div>
 
 			<div className="sticky bottom-0 z-10 -mx-4 mt-auto border-t bg-background px-4 py-3 lg:-mx-6 lg:px-6">
-				<Button variant="brand" className="h-12 w-full rounded-xl font-bold" onClick={handleNext} disabled={!acceptedMethods.has(payment.metodo)}>
+				<Button
+					variant="brand"
+					className="h-12 w-full rounded-xl font-bold"
+					onClick={handleNext}
+					disabled={online ? !payerValid : !acceptedMethods.has(payment.metodo)}
+				>
 					CONTINUAR
 				</Button>
 			</div>

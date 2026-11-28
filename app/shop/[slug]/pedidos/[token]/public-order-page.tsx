@@ -55,6 +55,7 @@ type TOrderStage = {
 // Posição de cada status na jornada. Um status que não é etapa do modo do pedido (EM_ENTREGA numa
 // retirada) cai na última etapa já alcançada, em vez de voltar para a primeira.
 const STATUS_RANK: Record<TSaleAttendanceStatusEnum, number> = {
+	AGUARDANDO_PAGAMENTO: -1,
 	NAO_INICIADO: 0,
 	EM_PREPARO: 1,
 	PRONTO: 2,
@@ -189,12 +190,25 @@ function OrderStatus({ order, isRefetching, onRefresh }: { order: PublicOrder; i
 	const isFinished = order.statusAtendimento === "ENTREGUE";
 	const isPartial = order.statusAtendimento === "PARCIALMENTE_ENTREGUE";
 
-	const title = isCanceled ? "Pedido cancelado" : isPartial ? "Entrega parcial" : currentStage.title;
+	const awaiting = order.statusAtendimento === "AGUARDANDO_PAGAMENTO";
+	const title = isCanceled
+		? order.payment.status === "EXPIRADA"
+			? "Pedido cancelado — pagamento não realizado"
+			: "Pedido cancelado"
+		: awaiting
+			? "Aguardando pagamento"
+			: isPartial
+				? "Entrega parcial"
+				: currentStage.title;
 	const description = isCanceled
-		? "Este pedido foi cancelado."
+		? order.payment.status === "EXPIRADA"
+			? "O prazo de pagamento terminou. Os benefícios utilizados foram devolvidos."
+			: "Este pedido foi cancelado."
 		: isPartial
 			? "Uma parte do pedido foi entregue. A loja seguirá com os itens restantes."
-			: currentStage.description;
+			: awaiting
+				? "Pague para liberar seu pedido para preparo."
+				: currentStage.description;
 
 	return (
 		<section className="overflow-hidden rounded-2xl border bg-card shadow-sm" aria-live="polite">
@@ -206,6 +220,7 @@ function OrderStatus({ order, isRefetching, onRefresh }: { order: PublicOrder; i
 							{title}
 						</h1>
 						<p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-muted-foreground">{description}</p>
+						{order.payment.status === "CONSUMIDA" ? <p className="mt-2 text-sm font-bold">Pagamento confirmado</p> : null}
 					</div>
 					<div className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground">
 						<Clock3 className="size-3.5" />
@@ -213,7 +228,17 @@ function OrderStatus({ order, isRefetching, onRefresh }: { order: PublicOrder; i
 					</div>
 				</div>
 
-				{isCanceled ? (
+				{awaiting ? (
+					<div className="flex flex-col gap-3">
+						{order.payment.url ? (
+							<Button asChild>
+								<a href={order.payment.url}>Pagar agora</a>
+							</Button>
+						) : (
+							<p className="text-sm text-muted-foreground">Prazo encerrado. Estamos atualizando o pedido.</p>
+						)}
+					</div>
+				) : isCanceled ? (
 					<div className="flex items-center gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
 						<AlertCircle className="size-5 shrink-0 text-destructive" />
 						<span>Entre em contato com a loja se precisar de mais informações.</span>
@@ -497,7 +522,7 @@ function DeliveryAndPayment({ order }: { order: PublicOrder }) {
 				<div>
 					<h2 className="text-sm font-black">Pagamento</h2>
 					<p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-						{getShopPaymentLabel(order.payment.method) ?? "Forma de pagamento não informada"}
+						{getShopPaymentLabel(order.payment.method) ?? (order.payment.status ? "Pagamento online" : "Forma de pagamento não informada")}
 					</p>
 					{order.payment.description ? <p className="mt-0.5 text-xs text-muted-foreground">{order.payment.description}</p> : null}
 				</div>

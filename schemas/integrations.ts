@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { PaymentChargeEnvironmentEnum, PaymentChargeAccountModelEnum, PaymentChargeInterestTypeEnum } from "./enums";
+import { EncryptedSecretSchema } from "./payment-charges";
+export type { TEncryptedSecret } from "./payment-charges";
 import { PaymentMethodEnum } from "./enums";
 import { MediaAdsCatalogSyncStateSchema } from "./media-ads";
 
@@ -190,10 +193,7 @@ export const SqlViewsIntegrationConfigSchema = z.object({
 	 * SUBSÍDIO chegam todos como OUTRO). Lida pelas regras de acúmulo de cashback.
 	 */
 	paymentMethodMapping: z
-		.record(
-			z.string({ invalid_type_error: "Tipo não válido para a forma de pagamento original." }),
-			PaymentMethodEnum,
-		)
+		.record(z.string({ invalid_type_error: "Tipo não válido para a forma de pagamento original." }), PaymentMethodEnum)
 		.optional()
 		.default({}),
 });
@@ -218,7 +218,76 @@ export const DataSourceIntegrationConfigSchema = z.discriminatedUnion("tipo", [
 ]);
 export type TDataSourceIntegrationConfig = z.infer<typeof DataSourceIntegrationConfigSchema>;
 
+const chargeText = (field: string) =>
+	z.string({ required_error: `${field} não informado.`, invalid_type_error: `Tipo não válido para ${field}.` }).min(1);
+const chargeNumber = (field: string) =>
+	z
+		.number({ required_error: `${field} não informado.`, invalid_type_error: `Tipo não válido para ${field}.` })
+		.finite()
+		.nonnegative();
+export const PagarmeIntegrationConfigSchema = z.object({
+	tipo: z.literal("PAGARME"),
+	ambiente: PaymentChargeEnvironmentEnum,
+	contaPagarmeId: chargeText("Conta Pagar.me"),
+	modeloConta: PaymentChargeAccountModelEnum,
+	recebedorId: chargeText("Recebedor").nullable(),
+	chaveSecreta: EncryptedSecretSchema,
+	webhookSegredoHash: chargeText("Hash do segredo de webhook"),
+	contaFinanceiraId: chargeText("Conta financeira"),
+	cobranca: z.object(
+		{
+			metodos: z
+				.array(PaymentMethodEnum.extract(["PIX", "CARTAO_CREDITO", "BOLETO"]), {
+					required_error: "Métodos não informados.",
+					invalid_type_error: "Métodos inválidos.",
+				})
+				.min(1),
+			parcelasMaximas: chargeNumber("Parcelas máximas").int().positive(),
+			parcelasSemJuros: chargeNumber("Parcelas sem juros").int().positive(),
+			validadeRegistroMinutos: chargeNumber("Validade do registro").int().positive(),
+			validadeLinkHoras: chargeNumber("Validade do link").positive().nullable(),
+		},
+		{ required_error: "Configuração de cobrança não informada.", invalid_type_error: "Configuração de cobrança inválida." },
+	),
+});
+export type TPagarmeIntegrationConfig = z.infer<typeof PagarmeIntegrationConfigSchema>;
+export const BradescoCobrancaIntegrationConfigSchema = z.object({
+	tipo: z.literal("BRADESCO_COBRANCA"),
+	ambiente: PaymentChargeEnvironmentEnum,
+	clientId: chargeText("Client ID"),
+	clientSecret: EncryptedSecretSchema,
+	certificado: EncryptedSecretSchema,
+	certificadoSenha: EncryptedSecretSchema.optional(),
+	webhookSegredoHash: chargeText("Hash do segredo de webhook").optional(),
+	baixarAposPagamentoPix: z.boolean({ invalid_type_error: "Opção de baixa inválida." }).default(false),
+	certificadoValidade: chargeText("Validade do certificado").datetime(),
+	agencia: chargeText("Agência"),
+	conta: chargeText("Conta"),
+	carteira: chargeText("Carteira"),
+	negociacao: chargeText("Negociação").regex(/^\d{18}$/, "Negociação deve ter 18 dígitos."),
+	chavePix: chargeText("Chave Pix"),
+	contaFinanceiraId: chargeText("Conta financeira"),
+	cobranca: z.object(
+		{
+			prazoVencimentoDias: chargeNumber("Prazo de vencimento").int(),
+			diasLimitePagamentoAposVencimento: chargeNumber("Limite após vencimento").int(),
+			juros: z.object(
+				{ tipo: PaymentChargeInterestTypeEnum, percentual: chargeNumber("Juros") },
+				{ required_error: "Juros não informados.", invalid_type_error: "Juros inválidos." },
+			),
+			multaPercentual: chargeNumber("Multa"),
+			diasAposVencimentoParaEncargos: chargeNumber("Prazo para encargos").int(),
+			instrucoes: chargeText("Instruções").nullable(),
+			tarifaPorBoleto: chargeNumber("Tarifa por boleto").nullable(),
+		},
+		{ required_error: "Configuração de cobrança não informada.", invalid_type_error: "Configuração de cobrança inválida." },
+	),
+});
+export type TBradescoCobrancaIntegrationConfig = z.infer<typeof BradescoCobrancaIntegrationConfigSchema>;
+
 export const IntegrationConfigSchema = z.discriminatedUnion("tipo", [
+	PagarmeIntegrationConfigSchema,
+	BradescoCobrancaIntegrationConfigSchema,
 	MetaAdsIntegrationConfigSchema,
 	// MetaCapiIntegrationConfigSchema, TrackingIntegrationConfigSchema — fases futuras.
 	OnlineSoftwareIntegrationConfigSchema,

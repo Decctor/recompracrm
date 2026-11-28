@@ -12,6 +12,9 @@ import {
 	financialTransactions,
 	productStockLots,
 	paymentAttempts,
+	paymentCharges,
+	paymentChargeOrders,
+	paymentChargeEvents,
 	saleItems,
 	sales,
 	tabPayments,
@@ -20,6 +23,12 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { cancelPaymentAttemptFromPlatform, OPEN_PAYMENT_ATTEMPT_STATUSES } from "@/lib/payment-attempts";
 import { attendanceStatusValues } from "@/lib/sales/sale-processing/attendance";
+import { cancelPaymentCharge } from "@/lib/payment-charges/cancel";
+import { loadChargeIntegration } from "@/lib/payment-charges/create";
+import { getPaymentChargeProvider } from "@/lib/payment-charges/providers";
+import { recordRefundRequestInTransaction, recordManualPaymentChargeRefund } from "@/lib/payment-charges/refund";
+import type { TManualPaymentChargeRefund } from "@/schemas/payment-charge-refunds";
+import { synchronizePaymentChargeOrder } from "@/lib/payment-charges/register";
 
 export async function processConfirmedSaleCancellation({
 	organizationId,
@@ -27,20 +36,23 @@ export async function processConfirmedSaleCancellation({
 	authorId,
 	reason,
 	sessaoVendaId,
+	devolucoesManuais = [],
 }: {
 	organizationId: string;
 	saleId: string;
-	authorId: string;
+	authorId: string | null;
 	reason: string;
 	// Caixa escolhido por quem cancela. Opcional: sem ele, o servidor resolve (ver pickCashRefundSession).
 	sessaoVendaId?: string | null;
+	devolucoesManuais?: TManualPaymentChargeRefund[];
 }) {
 	const sale = await db.query.sales.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, saleId), eq(fields.organizacaoId, organizationId)),
 		with: {
+			cobrancas: { columns: { id: true } },
 			documentosFiscais: { columns: { id: true, statusInterno: true, documentoOrigemId: true } },
 			lancamentosContabeis: {
-				columns: { id: true, idContaDebito: true, idContaCredito: true, valor: true, titulo: true },
+				columns: { id: true, idContaDebito: true, idContaCredito: true, valor: true, titulo: true, chaveIdempotencia: true },
 				with: { transacoesFinanceiras: true },
 			},
 			movimentacoesEstoque: true,
@@ -67,8 +79,83 @@ export async function processConfirmedSaleCancellation({
 		...new Set(cashTransactions.filter((transaction) => transaction.tipo === "ENTRADA").map((transaction) => transaction.sessaoVendaId)),
 	].filter((id): id is string => id != null);
 
+	// Provider cancellation precedes the sale transaction. A payment observed here consumes and aborts cancellation.
+	const remoteCharges = sale.cobrancas?.length
+		? await db.query.paymentCharges.findMany({ where: and(eq(paymentCharges.organizacaoId, organizationId), eq(paymentCharges.vendaId, saleId)) })
+		: [];
+	for (const charge of remoteCharges) {
+		if (charge.status === "ABERTA") await cancelPaymentCharge({ organizationId, chargeId: charge.id, authorId });
+		if (charge.status === "CONSUMIDA") {
+			const { integration } = await loadChargeIntegration(db, organizationId, charge.integracaoId, false);
+			if (
+				!getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno &&
+				!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id)
+			)
+				throw new createHttpError.Conflict("Informe como o dinheiro desta cobrança foi devolvido antes de cancelar.");
+		}
+	}
+
 	// Cobrança na maquininha: só cancela a venda enquanto a tentativa ainda não chegou ao terminal
 	await db.transaction(async (tx) => {
+		// Serialize against standalone charge creation, which locks the sale before its pending transaction.
+		const [currentSale] = await tx
+			.select({ id: sales.id, statusVenda: sales.statusVenda })
+			.from(sales)
+			.where(and(eq(sales.id, saleId), eq(sales.organizacaoId, organizationId)))
+			.for("update");
+		if (!currentSale || currentSale.statusVenda !== "CONFIRMADA")
+			throw new createHttpError.Conflict("A venda já foi alterada. Atualize a tela antes de cancelar.");
+		const charges = await tx
+			.select()
+			.from(paymentCharges)
+			.where(
+				and(
+					eq(paymentCharges.organizacaoId, organizationId),
+					eq(paymentCharges.vendaId, saleId),
+					inArray(paymentCharges.status, ["ABERTA", "PAGA", "INCERTA", "CONSUMIDA"]),
+				),
+			)
+			.orderBy(paymentCharges.id)
+			.for("update");
+		for (const charge of charges) {
+			if (charge.status === "CONSUMIDA") {
+				const { integration } = await loadChargeIntegration(tx, organizationId, charge.integracaoId, false);
+				if (getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA").capabilities.estorno)
+					await recordRefundRequestInTransaction(tx, charge, authorId);
+				else if (!devolucoesManuais.some((refund) => refund.cobrancaId === charge.id))
+					throw new createHttpError.Conflict("Informe a devolução manual desta cobrança.");
+				continue;
+			}
+			if (charge.status !== "ABERTA")
+				throw new createHttpError.Conflict(
+					"Esta venda possui pagamento remoto recebido ou incerto. Concilie o pagamento e a devolução antes de cancelar a venda.",
+				);
+			const activeOrder = await tx.query.paymentChargeOrders.findFirst({
+				where: and(
+					eq(paymentChargeOrders.organizacaoId, organizationId),
+					eq(paymentChargeOrders.cobrancaId, charge.id),
+					inArray(paymentChargeOrders.status, ["PENDENTE_REGISTRO", "REGISTRADO"]),
+				),
+				columns: { id: true },
+			});
+			if (activeOrder)
+				throw new createHttpError.Conflict("Uma cobrança foi criada durante o cancelamento. Atualize a venda e tente cancelar novamente.");
+			await tx
+				.update(paymentCharges)
+				.set({ status: "CANCELADA", dataEncerramento: new Date(), versao: sql`${paymentCharges.versao} + 1` })
+				.where(and(eq(paymentCharges.id, charge.id), eq(paymentCharges.organizacaoId, organizationId)));
+			await tx.insert(paymentChargeEvents).values({
+				organizacaoId: organizationId,
+				cobrancaId: charge.id,
+				origem: authorId ? "USUARIO" : "SISTEMA",
+				tipo: "CANCELAMENTO",
+				statusAnterior: "ABERTA",
+				statusPosterior: "CANCELADA",
+				usuarioId: authorId,
+				descricao: `Venda cancelada: ${reason}`,
+			});
+		}
+
 		const activeAttempts = await tx
 			.select()
 			.from(paymentAttempts)
@@ -116,7 +203,9 @@ export async function processConfirmedSaleCancellation({
 			await cancelCouponRedemption({ trx: tx, organizacaoId: organizationId, redemptionId: redemption.id });
 		}
 
-		for (const transaction of sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras)) {
+		for (const transaction of sale.lancamentosContabeis
+			.filter((entry) => !entry.chaveIdempotencia?.startsWith("taxas-cobranca:"))
+			.flatMap((entry) => entry.transacoesFinanceiras)) {
 			// `provedorStatus` segue sendo o que os leitores de venda (fiado, fatura de cartão) consultam;
 			// `dataCancelamento` é o que tira a parcela pendente de contas a receber e do fluxo de caixa.
 			const cancelsPending = !transaction.dataEfetivacao && !transaction.dataCancelamento;
@@ -136,7 +225,7 @@ export async function processConfirmedSaleCancellation({
 				.set({ status: "ESTORNADO", estornadoPorUsuarioId: authorId, dataEstorno: new Date(), motivoEstorno: `Venda cancelada: ${reason}` })
 				.where(and(eq(tabPayments.vendaId, saleId), eq(tabPayments.organizacaoId, organizationId), eq(tabPayments.status, "ATIVO")));
 		}
-		const originalEntry = sale.lancamentosContabeis[0];
+		const originalEntry = sale.lancamentosContabeis.find((entry) => !entry.chaveIdempotencia?.startsWith("taxas-cobranca:"));
 		if (originalEntry) {
 			const [reversalEntry] = await tx
 				.insert(accountingEntries)
@@ -165,6 +254,10 @@ export async function processConfirmedSaleCancellation({
 				});
 
 			// Saída de dinheiro do caixa na sessão atual, refletindo o estorno na gaveta.
+			for (const charge of charges.filter((row) => row.status === "CONSUMIDA")) {
+				const manual = devolucoesManuais.find((refund) => refund.cobrancaId === charge.id);
+				if (manual) await recordManualPaymentChargeRefund(tx, charge, manual, authorId);
+			}
 			if (activeSession && reversalEntry?.id) {
 				await registerRefundCashMovement({
 					tx,
@@ -249,5 +342,18 @@ export async function processConfirmedSaleCancellation({
 			.where(and(eq(sales.id, saleId), eq(sales.organizacaoId, organizationId)));
 	});
 
+	// Requests are durable in the transaction above. A failed provider call is retried by the cron.
+	for (const charge of remoteCharges.filter((charge) => charge.status === "CONSUMIDA")) {
+		const order = await db.query.paymentChargeOrders.findFirst({
+			where: and(eq(paymentChargeOrders.cobrancaId, charge.id), eq(paymentChargeOrders.status, "ESTORNO_SOLICITADO")),
+		});
+		if (order) {
+			try {
+				await synchronizePaymentChargeOrder(organizationId, order.id);
+			} catch {
+				console.error("[payment-charges] Estorno pendente de nova tentativa.", { chargeId: charge.id });
+			}
+		}
+	}
 	return { saleId, statusVenda: "CANCELADA" as const, statusAtendimento: "CANCELADO" as const };
 }

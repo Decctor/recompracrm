@@ -18,7 +18,9 @@ import { processCouponRedemption } from "@/lib/coupons/redemption";
 import { readShopDeliveryFee } from "@/lib/shop/config";
 import { processSaleCupomAutoPrintIfEligible, processSalePreparationTicketAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
 import { createAssignedPaymentAttempt, normalizePaymentsForTerminal, resolvePaymentTerminalAssignments } from "@/lib/payment-attempts";
-import { type TResolvedPaymentSplit, getPaymentProvider } from "@/lib/payments";
+import { createPaymentCharge } from "@/lib/payment-charges/create";
+import { synchronizeSaleBoletoOutbox } from "@/lib/payment-charges/bradesco-outbox";
+import { type TResolvedPaymentSplit, LocalPaymentProvider } from "@/lib/payments";
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
 import { SALE_CHANGE_TOLERANCE } from "@/lib/sales/sale-change";
 import { validateSalesSessionSeller } from "@/lib/sales-sessions";
@@ -48,6 +50,10 @@ import { attendanceStatusValues } from "@/lib/sales/sale-processing/attendance";
 
 export type TProcessSaleConfirmationInput = {
 	validatePOSFiscalEmission?: boolean;
+	shopPaymentCharge?: {
+		pagador: import("@/schemas/payment-charges").TPaymentChargePayer;
+		dataExpiracao: Date;
+	};
 	organization: TOrganizationEntity;
 
 	saleId: string;
@@ -309,7 +315,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	const terminalAssignments = resolvePaymentTerminalAssignments({ payments: input.salePayments, saleTotal: remainingSaleTotal });
 	const salePayments = terminalAssignments.length > 0 ? normalizePaymentsForTerminal(input.salePayments) : input.salePayments;
 
-	const paymentProvider = getPaymentProvider(input.organization);
+	const paymentProvider = new LocalPaymentProvider();
 	const paymentResults = await paymentProvider.processPayments(
 		{
 			vendaId: input.saleId,
@@ -360,6 +366,27 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	}
 	// Compatibilidade: quem só conhece uma cobrança por venda lê a primeira.
 	const tentativaPagamento = tentativasPagamento[0] ?? null;
+	const cobrancasRemotas = [];
+	for (const [index, payment] of salePayments.entries()) {
+		if (!payment.cobrancaRemota) continue;
+		const transactionId = paymentResults.find((result) => result.indicePagamento === index)?.transacaoId;
+		if (!transactionId) throw new createHttpError.InternalServerError("Transação da cobrança remota não criada.");
+		cobrancasRemotas.push(
+			await createPaymentCharge({
+				tx,
+				organizationId: input.organization.id,
+				saleId: input.saleId,
+				transactionId,
+				integrationId: payment.cobrancaRemota.integracaoId,
+				methods: payment.cobrancaRemota.metodosAceitos,
+				dueDate: payment.cobrancaRemota.dataVencimento ? new Date(payment.cobrancaRemota.dataVencimento) : null,
+				authorId: input.saleAuthorId,
+				...(input.shopPaymentCharge
+					? { origin: "LOJA" as const, payer: input.shopPaymentCharge.pagador, expiresAt: input.shopPaymentCharge.dataExpiracao }
+					: {}),
+			}),
+		);
+	}
 
 	// Pagamentos entram pelo valor entregue pelo cliente; o excesso sobre o total vira uma SAÍDA
 	// de troco em dinheiro no mesmo lançamento (valida as regras e lança, ou aborta a confirmação).
@@ -822,6 +849,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 		vendaId: input.saleId,
 		lancamentoContabilId: entry.id,
 		pagamentos: paymentResults,
+		cobrancasRemotas,
 		tentativaPagamento,
 		tentativasPagamento,
 		troco: change?.valor ?? 0,
@@ -833,6 +861,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 // Pós-commit com o resultado do cupom exposto: o fechamento de conta avisa o operador quando o
 // cupom pedido no switch não saiu. Os demais chamadores usam processSaleConfirmationPostCommit.
 export async function processSaleConfirmationPostCommitDetailed(input: TProcessSaleConfirmationPostCommitInput) {
+	waitUntil(synchronizeSaleBoletoOutbox(input.organization.id, input.saleId));
 	waitUntil(publishPendingCampaignEventsSafely({ organizationId: input.organization.id, sourceType: "VENDA", sourceId: input.saleId }));
 	// Cupom automático ANTES da emissão fiscal: cupom é latência-sensível (TTL 30min) e a emissão
 	// pode envolver o provedor. Um ponto cobre POS (create-and-confirm e confirm), comanda e shop.
@@ -869,7 +898,8 @@ export async function processSaleConfirmationPostCommit(input: TProcessSaleConfi
 
 export async function processSaleConfirmation(input: TProcessSaleConfirmationInput) {
 	const confirmation = await db.transaction((tx) => processSaleConfirmationInTransaction({ tx, input }));
-	const fiscal = await processSaleConfirmationPostCommit(input);
+	// Online shop orders become operational only after the payment is consumed.
+	const fiscal = input.initialAttendanceStatus === "AGUARDANDO_PAGAMENTO" ? null : await processSaleConfirmationPostCommit(input);
 
 	return {
 		...confirmation,

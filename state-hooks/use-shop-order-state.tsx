@@ -33,6 +33,8 @@ type TShopOrderState = {
     resgates: TShopRewardSnapshot[];
   };
   payment: {
+    online: boolean;
+    email: string;
     metodo: TShopPaymentMethod;
     observacoes: string;
     precisaTroco: boolean;
@@ -96,6 +98,8 @@ function getDefaultState(
     coupon: { resgate: null },
     reward: { resgates: [] },
     payment: {
+      online: false,
+      email: "",
       metodo: "DINHEIRO",
       observacoes: "",
       precisaTroco: false,
@@ -135,7 +139,7 @@ export function useShopOrderState({
         cashback: parsed.cashback ?? prev.cashback,
         coupon: parsed.coupon ?? prev.coupon,
         reward: parsed.reward ?? prev.reward,
-        payment: parsed.payment ?? prev.payment,
+        payment: { ...prev.payment, ...parsed.payment },
         idempotencyKey: parsed.idempotencyKey ?? prev.idempotencyKey,
         publicAccessToken: parsed.publicAccessToken ?? prev.publicAccessToken,
       }));
@@ -459,6 +463,8 @@ export function useShopOrderState({
       entrega: state.delivery,
       itens: state.cart.items,
       pagamento: {
+        online: state.payment.online ?? false,
+        email: state.payment.email || null,
         metodo: state.payment.metodo,
         observacoes:
           [

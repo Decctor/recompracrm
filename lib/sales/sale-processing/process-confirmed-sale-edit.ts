@@ -1,3 +1,4 @@
+import { OPEN_PAYMENT_CHARGE_STATUSES } from "@/lib/payment-charges/state-machine";
 import { resolveSaleFiscalChoices } from "@/lib/fiscal/sale-credit-choices";
 import type { TFiscalSaleChoices } from "@/schemas/fiscal";
 import { normalizeCouponGiftItem, roundCouponGiftCurrency } from "@/lib/coupons/gift-pricing";
@@ -13,7 +14,7 @@ import { cancelCouponRedemption } from "@/lib/coupons/redemption";
 import { getCouponCheckoutConditionIssue, readCouponCheckoutConditions } from "@/lib/coupons/conditions";
 import { ACCOUNTING_ENTRY_BALANCE_TOLERANCE, getAccountingEntryBalanceError } from "@/lib/finances/accounting-entry-balance";
 import { findActivePaymentAttemptForSale } from "@/lib/payment-attempts";
-import { type TCheckoutPaymentSplit, getPaymentProvider, resolvePaymentFinancialAccounts } from "@/lib/payments";
+import { type TCheckoutPaymentSplit, LocalPaymentProvider, resolvePaymentFinancialAccounts } from "@/lib/payments";
 import { validateSalesSessionSeller } from "@/lib/sales-sessions";
 import { getSaleChangeTotal } from "@/lib/sales/sale-change";
 import { resolveSaleEditability } from "@/lib/sales/sale-editability";
@@ -172,6 +173,8 @@ function buildItemMetadataSnapshot(item: TEditSaleItemInput) {
 }
 
 export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx: DBTransaction; input: TProcessConfirmedSaleEditInput }) {
+	if (input.pagamentos.some((payment) => payment.cobrancaRemota))
+		throw new createHttpError.BadRequest("Confirme a edição e gere o link de cobrança na transação pendente da venda.");
 	const organizationId = input.organization.id;
 
 	// Lock da linha da venda: serializa contra transições de atendimento e edições concorrentes —
@@ -260,6 +263,14 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 	// Cobrança em andamento na maquininha congela a venda: valor, método e parcelas da tentativa
 	// são imutáveis e a transação pendente é a que ela vai efetivar. Cancele a cobrança primeiro
 	// (ação de saída do PDV) para trocar o método ou editar o pedido.
+	const activeCharge = await tx.query.paymentCharges.findFirst({
+		where: (fields, { and, eq, inArray }) =>
+			and(eq(fields.organizacaoId, organizationId), eq(fields.vendaId, input.saleId), inArray(fields.status, [...OPEN_PAYMENT_CHARGE_STATUSES])),
+		columns: { id: true },
+	});
+	if (activeCharge)
+		throw new createHttpError.Conflict("Esta venda possui uma cobrança remota em aberto. Cancele ou concilie a cobrança antes de editar a venda.");
+
 	const activeAttempt = await findActivePaymentAttemptForSale({ organizationId, saleId: input.saleId, database: tx });
 	if (activeAttempt) {
 		throw new createHttpError.Conflict("Esta venda tem uma cobrança em andamento na maquininha. Cancele a cobrança antes de editar a venda.");
@@ -721,7 +732,9 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 	const previousDeliveryFee =
 		typeof previousDraftMetadata.taxaEntrega === "number" ? previousDraftMetadata.taxaEntrega : readShopDeliveryFee(sale.rascunhoMetadados);
 	if (freeShippingKept && (input.taxaEntrega ?? 0) > 0) {
-		throw new createHttpError.BadRequest("Esta venda usou um cupom de frete grátis: a taxa de entrega não pode ser cobrada. Remova o cupom para salvar.");
+		throw new createHttpError.BadRequest(
+			"Esta venda usou um cupom de frete grátis: a taxa de entrega não pode ser cobrada. Remova o cupom para salvar.",
+		);
 	}
 	const deliveryFee =
 		resolvedDeliveryMode === "ENTREGA" && !freeShippingKept ? Math.min(input.taxaEntrega ?? previousDeliveryFee, input.acrescimosTotal ?? 0) : 0;
@@ -818,7 +831,7 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 		vendaId: input.saleId,
 	});
 
-	const paymentProvider = getPaymentProvider(input.organization);
+	const paymentProvider = new LocalPaymentProvider();
 	const paymentResults =
 		input.pagamentos.length > 0
 			? await paymentProvider.processPayments(

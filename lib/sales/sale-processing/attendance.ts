@@ -30,7 +30,7 @@ export function resolveInitialAttendanceStatus(modalidade: TDeliveryModeEnum | n
 }
 
 // Transicoes operacionais permitidas. Cancelamento operacional e tratado separadamente.
-const ALLOWED_ATTENDANCE_TRANSITIONS: Record<TSaleAttendanceStatusEnum, TSaleAttendanceStatusEnum[]> = {
+const ALLOWED_ATTENDANCE_TRANSITIONS: Partial<Record<TSaleAttendanceStatusEnum, TSaleAttendanceStatusEnum[]>> = {
 	NAO_INICIADO: ["EM_PREPARO", "PRONTO", "ENTREGUE", "CANCELADO"],
 	EM_PREPARO: ["PRONTO", "EM_ENTREGA", "ENTREGUE", "CANCELADO"],
 	PRONTO: ["EM_ENTREGA", "ENTREGUE", "PARCIALMENTE_ENTREGUE", "CANCELADO"],

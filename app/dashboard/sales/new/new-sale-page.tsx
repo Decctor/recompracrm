@@ -324,11 +324,14 @@ export default function NewSalePage({
 			if (tentativaPagamento) void queryClient.invalidateQueries({ queryKey: getPendingTerminalChargesQueryKey() });
 			saleState.setSuccess({
 				mode: "FINALIZADA",
+				cobrancasRemotas: data.data.confirmation.cobrancasRemotas,
 				saleId: data.data.saleId,
 				title: tentativaPagamento ? "Venda confirmada, cobrança enviada à maquininha" : "Venda finalizada com sucesso",
 				description: tentativaPagamento
 					? `O pagamento será efetivado quando a maquininha "${tentativaPagamento.dispositivoNome}" aprovar. Você já pode atender o próximo cliente.`
-					: "Pagamento confirmado e venda concluída.",
+					: data.data.confirmation.cobrancasRemotas.length > 0
+						? "Venda confirmada. Compartilhe o link para receber o pagamento."
+						: "Pagamento confirmado e venda concluída.",
 				...getSaleSuccessSnapshot(saleState),
 				tentativaPagamento: tentativaPagamento
 					? { id: tentativaPagamento.id, dispositivoId: tentativaPagamento.dispositivoId, dispositivoNome: tentativaPagamento.dispositivoNome }
@@ -511,6 +514,7 @@ export default function NewSalePage({
 				dataPrevisao: payment.dataPrevisao,
 				observacoes: payment.observacoes,
 				dispositivoId: payment.dispositivoId,
+				cobrancaRemota: payment.cobrancaRemota,
 			})),
 			cashbackResgate: saleState.state.cashbackResgate,
 			cupomResgate: saleState.state.cupomResgate,

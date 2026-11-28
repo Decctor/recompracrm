@@ -76,6 +76,10 @@
 	},
 	"crons": [
 		{
+			"path": "/api/cron/payment-charges",
+			"schedule": "*/5 * * * *"
+		},
+		{
 			"path": "/api/cron/uploads-sweep",
 			"schedule": "17 * * * *"
 		},

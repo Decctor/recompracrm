@@ -15,6 +15,13 @@ Este documento formaliza o fluxo desejado para pedidos do `SHOP`, incluindo conf
 
 ## Decisões Fechadas
 
+Pagamento online opcional foi acrescentado na fase 2 do plano
+`dev-planning/payment-charges-integrations-plan.md`. Nesse modo, o pedido confirmado começa em
+`AGUARDANDO_PAGAMENTO`, fora do atendimento, e só entra em `NAO_INICIADO` no consumo da cobrança.
+O cancelamento por expiração reverte os benefícios pelo processo central. As regras abaixo de
+pagamento no recebimento continuam aplicáveis aos pedidos sem cobrança online. Detalhes e
+homologação: `lib/payment-charges/README.md`, seção “Fase 2 — checkout online da loja”.
+
 - Pedidos do `SHOP` nascem como vendas `CONFIRMADA`.
 - Pedidos do `SHOP` nascem com `statusAtendimento = "NAO_INICIADO"`.
 - Processos públicos do `SHOP` podem registrar autoria nula.

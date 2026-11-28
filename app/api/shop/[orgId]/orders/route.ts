@@ -1,3 +1,6 @@
+import { validateShopOnlinePayment } from "@/lib/shop/online-payment";
+import { PaymentChargePayerSchema } from "@/schemas/payment-charges";
+import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { normalizeCouponGiftItem, roundCouponGiftCurrency } from "@/lib/coupons/gift-pricing";
 import { getCashbackRedemptionBlockReason } from "@/lib/cashback/redemption-policy";
 import { appApiHandler } from "@/lib/app-api";
@@ -40,6 +43,12 @@ function hashShopOrderPayload(input: ReturnType<typeof CreateShopOrderInputSchem
   const recompensas = resolveRewardRedemptionLinesInput(input);
   const normalized = {
     ...input,
+    // Keep offline request hashes compatible with checkouts submitted before online payments.
+    pagamento: {
+      ...input.pagamento,
+      online: input.pagamento.online || undefined,
+      email: input.pagamento.online ? input.pagamento.email : undefined,
+    },
     recompensaResgate: undefined,
     recompensasResgate: recompensas
       ? [...recompensas]
@@ -299,6 +308,14 @@ async function validateCouponRequest({
   };
 }
 
+async function getShopPaymentUrl(orgId: string, saleId: string) {
+	const charge = await db.query.paymentCharges.findFirst({
+		where: (fields, { and, eq }) => and(eq(fields.organizacaoId, orgId), eq(fields.vendaId, saleId), eq(fields.origem, "LOJA")),
+		columns: { id: true },
+	});
+	return charge ? buildPaymentChargePublicUrl(charge.id) : null;
+}
+
 async function createShopOrder(request: NextRequest) {
   const orgId = extractOrgId(request.nextUrl.pathname);
   const body = await request.json();
@@ -349,6 +366,7 @@ async function createShopOrder(request: NextRequest) {
           saleId: existingRequest.vendaId,
           orderNumber: getPublicOrderNumber(existingRequest.vendaId),
           publicAccessToken: input.publicAccessToken,
+					paymentUrl: await getShopPaymentUrl(orgId, existingRequest.vendaId),
         },
         message: "Pedido enviado com sucesso.",
       });
@@ -377,6 +395,7 @@ async function createShopOrder(request: NextRequest) {
             saleId: existingSale.id,
             orderNumber: getPublicOrderNumber(existingSale.id),
             publicAccessToken: input.publicAccessToken,
+						paymentUrl: await getShopPaymentUrl(orgId, existingSale.id),
           },
           message: "Pedido enviado com sucesso.",
         });
@@ -488,9 +507,31 @@ async function createShopOrder(request: NextRequest) {
   const computedTotal = Math.max(0, subtotal - couponDiscount - requestedCashback) + deliveryFee;
   const totalToPay = input.cupomResgate?.brinde ? roundCouponGiftCurrency(computedTotal) : computedTotal;
 
-  if (totalToPay > 0 && !configuracoes.pagamento.metodosAceitos.includes(input.pagamento.metodo)) {
+	if (totalToPay > 0 && !input.pagamento.online && !configuracoes.pagamento.metodosAceitos.includes(input.pagamento.metodo)) {
     throw new createHttpError.BadRequest("Método de pagamento não disponível para esta loja.");
   }
+
+	const online = input.pagamento.online && totalToPay > 0 ? await validateShopOnlinePayment(orgId, configuracoes.pagamento.online) : null;
+	const payer = online
+		? PaymentChargePayerSchema.parse({
+				versao: 1,
+				nome: input.cliente.nome?.trim() || client.nome,
+				documento: (input.cliente.cpfCnpj || client.cpfCnpj || "").replace(/\D/g, ""),
+				email: input.pagamento.email,
+				telefone: formatPhoneAsBase(input.cliente.telefone),
+				endereco: null,
+			})
+		: null;
+	if (
+		payer &&
+		(!payer.documento ||
+			payer.documento.length !== 11 ||
+			!isValidCpfCnpj(payer.documento) ||
+			!payer.email ||
+			!payer.telefone ||
+			!/^\d{10,13}$/.test(payer.telefone))
+	)
+		throw new createHttpError.BadRequest("Informe nome, CPF, e-mail e telefone válidos para pagar online.");
 
   let requestRecord: { id: string };
   if (resumeSaleId && existingRequest) {
@@ -532,9 +573,11 @@ async function createShopOrder(request: NextRequest) {
     })),
     recompensa: null,
     pagamento: {
-      tipo: "NO_LOCAL",
-      metodo: input.pagamento.metodo,
-      descricao: `${getShopPaymentDescription(input.pagamento.metodo)} na ${input.entrega.modalidade === "ENTREGA" ? "entrega" : "retirada"}`,
+			tipo: online ? "ONLINE" : "NO_LOCAL",
+			metodo: online ? online.metodos[0] : input.pagamento.metodo,
+			descricao: online
+				? "Pagamento online (Pix ou cartão)"
+				: `${getShopPaymentDescription(input.pagamento.metodo)} na ${input.entrega.modalidade === "ENTREGA" ? "entrega" : "retirada"}`,
       observacoes: input.pagamento.observacoes ?? null,
     },
     entrega: {
@@ -661,7 +704,8 @@ async function createShopOrder(request: NextRequest) {
             organization,
             payments: [
               {
-                metodo: input.pagamento.metodo,
+								metodo: online ? (online.metodos.length === 1 ? online.metodos[0] : "A_DEFINIR") : input.pagamento.metodo,
+								cobrancaRemota: online ? { integracaoId: online.integracaoId, metodosAceitos: online.metodos } : null,
                 valor: totalToPay,
                 efetivacaoTipo: "PENDENTE",
                 dataPrevisao: new Date().toISOString(),
@@ -688,7 +732,8 @@ async function createShopOrder(request: NextRequest) {
       saleCouponRedemptionSurface: appliedCoupon ? "LOJA_DIGITAL" : undefined,
       accountingEntryDebitAccountId: organizationSaleDefaults.debitoContaId,
       accountingEntryCreditAccountId: organizationSaleDefaults.creditoContaId,
-      initialAttendanceStatus: "NAO_INICIADO",
+			initialAttendanceStatus: online ? "AGUARDANDO_PAGAMENTO" : "NAO_INICIADO",
+			shopPaymentCharge: online && payer ? { pagador: payer, dataExpiracao: new Date(Date.now() + online.validadeMinutos * 60_000) } : undefined,
       accumulateCashback: false,
     });
 
@@ -713,6 +758,7 @@ async function createShopOrder(request: NextRequest) {
       saleId: saleId!,
       orderNumber: getPublicOrderNumber(saleId!),
       publicAccessToken: input.publicAccessToken,
+			paymentUrl: await getShopPaymentUrl(orgId, saleId!),
     },
     message: "Pedido enviado com sucesso.",
   });

@@ -16,6 +16,7 @@ export type TPaymentSplit = {
 	// criar UMA transação pendente, mesmo parcelado: o parcelamento é da adquirente, não do
 	// contas-a-receber.
 	dispositivoId?: string | null;
+	cobrancaRemota?: import("./schemas").TCheckoutPaymentSplit["cobrancaRemota"];
 };
 
 export type TResolvedPaymentSplit = TPaymentSplit & {
