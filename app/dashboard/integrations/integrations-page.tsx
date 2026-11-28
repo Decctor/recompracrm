@@ -5,6 +5,7 @@ import { DATA_SOURCE_INTEGRATION_PROVIDERS } from "@/lib/integrations/data-sourc
 import { useDataSourceIntegrationConnect } from "@/lib/integrations/use-data-source-integration-connect";
 import { IntegrationProviderCard, type TIntegrationProviderCardModel } from "./_components/IntegrationProviderCard";
 import PagarmeConnections from "@/components/PaymentCharges/PagarmeConnections";
+import BradescoConnections from "@/components/PaymentCharges/BradescoConnections";
 
 const PROVIDERS: TIntegrationProviderCardModel[] = DATA_SOURCE_INTEGRATION_PROVIDERS.map((provider) => ({
 	id: provider.id,
@@ -52,6 +53,7 @@ export default function IntegrationsPage({ sessionUser: _sessionUser, membership
 			</div>
 
 			<PagarmeConnections canManage={canManage} />
+			<BradescoConnections canManage={canManage} />
 			{connectDialogs}
 		</div>
 	);
