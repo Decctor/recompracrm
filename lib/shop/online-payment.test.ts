@@ -44,8 +44,8 @@ function serialDatabase(tx: any) {
 	};
 }
 
-test("online payment accepts active Stripe and Pagar.me methods and rejects unsupported providers", async () => {
-	for (const tipo of ["STRIPE_CONNECT", "PAGARME", "BRADESCO_COBRANCA"]) {
+test("online payment accepts active Stripe, Pagar.me and Asaas methods and rejects unsupported providers", async () => {
+	for (const tipo of ["STRIPE_CONNECT", "PAGARME", "ASAAS", "BRADESCO_COBRANCA"]) {
 		const service = loadService("lib/shop/online-payment.ts", {
 			"@/services/drizzle": { db: {} },
 			"@/lib/payment-charges/create": { loadChargeIntegration: async () => ({ config: { tipo, cobranca: { metodos: ["CARTAO_CREDITO"] } } }) },
@@ -57,6 +57,18 @@ test("online payment accepts active Stripe and Pagar.me methods and rejects unsu
 			await assert.rejects(service.validateShopOnlinePayment("org", { ...online, metodos: ["PIX"] }));
 		}
 	}
+});
+
+test("Asaas online payment requires one allowed method per charge", async () => {
+	const service = loadService("lib/shop/online-payment.ts", {
+		"@/services/drizzle": { db: {} },
+		"@/lib/payment-charges/create": {
+			loadChargeIntegration: async () => ({ config: { tipo: "ASAAS", cobranca: { metodos: ["PIX", "CARTAO_CREDITO"] } } }),
+		},
+	});
+	await assert.rejects(
+		service.validateShopOnlinePayment("org", { ativo: true, integracaoId: "integration", metodos: ["PIX", "CARTAO_CREDITO"], validadeMinutos: 30 }),
+	);
 });
 
 test("legacy payment JSON remains offline; online validity defaults to thirty minutes", () => {

@@ -51,10 +51,24 @@ export function useStripeConnectIntegrations(enabled = true) {
 export function useOnlinePaymentIntegrations(enabled = true) {
 	const pagarme = usePagarmeIntegrations(enabled);
 	const stripe = useStripeConnectIntegrations(enabled);
+	const asaas = useAsaasIntegrations(enabled);
 	return {
-		data: [...(pagarme.data ?? []), ...(stripe.data ?? [])],
-		isLoading: pagarme.isLoading || stripe.isLoading,
-		isError: pagarme.isError || stripe.isError,
-		error: pagarme.error ?? stripe.error,
+		data: [...(pagarme.data ?? []), ...(stripe.data ?? []), ...(asaas.data ?? [])],
+		isLoading: pagarme.isLoading || stripe.isLoading || asaas.isLoading,
+		isError: pagarme.isError || stripe.isError || asaas.isError,
+		error: pagarme.error ?? stripe.error ?? asaas.error,
+	};
+}
+
+export function useAsaasIntegrations(enabled = true) {
+	const queryKey = ["asaas-integrations"];
+	return {
+		...useQuery({
+			queryKey,
+			enabled,
+			queryFn: async () =>
+				(await axios.get<import("@/app/api/integrations/asaas/route").TGetAsaasIntegrationsOutput>("/api/integrations/asaas")).data.data,
+		}),
+		queryKey,
 	};
 }

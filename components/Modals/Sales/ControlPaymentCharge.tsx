@@ -27,6 +27,7 @@ export default function ControlPaymentCharge({
 }) {
 	const { state, updateCharge } = usePaymentChargeActionState();
 	const integrations = useOnlinePaymentIntegrations(action === "GERAR");
+	const selectedConfig = integrations.data?.find((row) => row.id === state.integracaoId)?.configuracao;
 	const accounts = useQuery({
 		queryKey: ["payment-charge-receipt-accounts"],
 		enabled: action === "RECEBER",
@@ -100,7 +101,7 @@ export default function ControlPaymentCharge({
 				) : action === "GERAR" ? (
 					<>
 						<label className="space-y-1">
-							Conta Pagar.me ou Stripe
+							Conta Pagar.me, Stripe ou Asaas
 							<select
 								className="w-full rounded-md border bg-background p-2"
 								value={state.integracaoId}
@@ -109,9 +110,11 @@ export default function ControlPaymentCharge({
 									updateCharge({
 										integracaoId: event.target.value,
 										metodosAceitos:
-											integration?.configuracao?.tipo === "PAGARME" || integration?.configuracao?.tipo === "STRIPE_CONNECT"
-												? integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO")
-												: ["PIX"],
+											integration?.configuracao?.tipo === "ASAAS"
+												? [integration.configuracao.cobranca.metodos[0]]
+												: integration?.configuracao?.tipo === "PAGARME" || integration?.configuracao?.tipo === "STRIPE_CONNECT"
+													? integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO")
+													: ["PIX"],
 									});
 								}}
 							>
@@ -130,13 +133,23 @@ export default function ControlPaymentCharge({
 								value={state.metodosAceitos.length > 1 ? "ESCOLHE" : state.metodosAceitos[0]}
 								onChange={(event) =>
 									updateCharge({
-										metodosAceitos: event.target.value === "ESCOLHE" ? ["PIX", "CARTAO_CREDITO"] : [event.target.value as "PIX" | "CARTAO_CREDITO"],
+										metodosAceitos: event.target.value === "ESCOLHE" ? ["PIX", "CARTAO_CREDITO"] : [event.target.value as "PIX" | "CARTAO_CREDITO" | "BOLETO"],
 									})
 								}
 							>
-								<option value="PIX">Pix</option>
-								<option value="CARTAO_CREDITO">Cartão</option>
-								<option value="ESCOLHE">Cliente escolhe</option>
+								{selectedConfig?.tipo === "ASAAS" ? (
+									selectedConfig.cobranca.metodos.map((method) => (
+										<option key={method} value={method}>
+											{method === "PIX" ? "Pix" : method === "BOLETO" ? "Boleto" : "Cartão"}
+										</option>
+									))
+								) : (
+									<>
+										<option value="PIX">Pix</option>
+										<option value="CARTAO_CREDITO">Cartão</option>
+										<option value="ESCOLHE">Cliente escolhe</option>
+									</>
+								)}
 							</select>
 						</label>
 					</>

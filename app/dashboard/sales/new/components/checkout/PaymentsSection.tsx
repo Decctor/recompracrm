@@ -264,7 +264,7 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 								});
 								return;
 							}
-							if (config?.tipo !== "PAGARME" && config?.tipo !== "STRIPE_CONNECT") return;
+							if (config?.tipo !== "PAGARME" && config?.tipo !== "STRIPE_CONNECT" && config?.tipo !== "ASAAS") return;
 							const methods =
 								option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO" | "BOLETO"];
 							saleState.updatePagamento(payment.id, {
@@ -280,9 +280,12 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 					>
 						<option value="LOCAL">Receber na loja</option>
 						{integrations.flatMap((integration) =>
-							integration.configuracao?.tipo === "PAGARME" || integration.configuracao?.tipo === "STRIPE_CONNECT"
+							integration.configuracao?.tipo === "PAGARME" ||
+							integration.configuracao?.tipo === "STRIPE_CONNECT" ||
+							integration.configuracao?.tipo === "ASAAS"
 								? [
-										integration.configuracao.tipo === "STRIPE_CONNECT" && integration.configuracao.cobranca.metodos.includes("BOLETO") ? (
+										(integration.configuracao.tipo === "STRIPE_CONNECT" || integration.configuracao.tipo === "ASAAS") &&
+										integration.configuracao.cobranca.metodos.includes("BOLETO") ? (
 											<option key={`${integration.id}:BOLETO`} value={`${integration.id}:BOLETO`}>
 												Enviar link boleto · {integration.apelido}
 											</option>
@@ -297,6 +300,7 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 												Enviar link cartão · {integration.apelido}
 											</option>
 										) : null,
+										integration.configuracao.tipo !== "ASAAS" &&
 										integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO").length > 1 ? (
 											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`}>
 												Enviar link · cliente escolhe · {integration.apelido}

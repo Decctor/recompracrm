@@ -43,7 +43,7 @@ export async function getShopCatalogData(orgId: string) {
 				and(
 					eq(fields.id, configuracoes.pagamento.online!.integracaoId ?? ""),
 					eq(fields.organizacaoId, orgId),
-					inArray(fields.tipo, ["PAGARME", "STRIPE_CONNECT"]),
+					inArray(fields.tipo, ["PAGARME", "STRIPE_CONNECT", "ASAAS"]),
 					eq(fields.ativo, true),
 				),
 			columns: { id: true },

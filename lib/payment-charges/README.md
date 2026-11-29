@@ -1,4 +1,4 @@
-# Cobranças remotas — Pagar.me, Stripe Connect e boleto híbrido Bradesco
+# Cobranças remotas — Pagar.me, Stripe Connect, Asaas e boleto híbrido Bradesco
 
 Plano: `docs/dev-planning/payment-charges-integrations-plan.md`.
 
@@ -76,7 +76,7 @@ Conta de repasse: `FIRST_PARTY_ACCOUNT_KEYS.PAGARME(integracaoId)` e
 ## Liberação: desligado por padrão
 
 `lib/payment-charges/release.ts` é a trava enquanto a homologação dos provedores está pendente.
-Sem `PAYMENT_CHARGES_ORGANIZATIONS`, nenhuma organização conecta Pagar.me ou Bradesco, gera
+Sem `PAYMENT_CHARGES_ORGANIZATIONS`, nenhuma organização conecta Pagar.me, Bradesco, Stripe ou Asaas, gera
 cobrança, nem liga o checkout online da loja; as telas escondem os recursos
 (`usePaymentChargesAvailability`, `GET /api/payment-charges/availability`). Ids separados por vírgula
 liberam só essas organizações (homologação em produção); `*` libera todas. Cobranças já criadas
@@ -462,3 +462,85 @@ Referências: [Checkout Session](https://docs.stripe.com/api/checkout/sessions/c
 [direct charges](https://docs.stripe.com/connect/direct-charges?platform=web&ui=stripe-hosted),
 [Pix](https://docs.stripe.com/payments/pix), [boleto](https://docs.stripe.com/payments/boleto),
 [repasses no Brasil](https://support.stripe.com/questions/brazil-specific-payout-schedule-and-payment-availability?locale=pt-BR).
+
+## Asaas
+
+Cada organização conecta a própria conta com uma API Key de Sandbox ou Produção. Não há OAuth,
+subcontas, split nem comissão de plataforma nesta versão. O dinheiro pertence à conta conectada.
+`GET /wallets/` identifica a carteira durante a conexão; a chave é cifrada com
+`INTEGRATION_SECRETS_KEY` e nunca retorna na listagem. O token do webhook é independente da API Key:
+gerado na conexão, exibido uma vez e persistido somente como hash. Não é necessário criar variável
+global `ASAAS_API_KEY`. A conta clearing tem a chave `ASAAS:<integracaoId>`.
+
+O card, a conexão, a desconexão e a criação de cobranças usam o release gate existente. O cron
+e os webhooks continuam conciliando cobranças anteriores. A exclusão de organização já remove
+integrações, contas, cobranças, registros e eventos relacionados; nenhuma tabela nova foi criada.
+
+### Fluxo e limites da versão
+
+- `POST /payments` cria uma cobrança avulsa com `externalReference = registroId`, em reais.
+  O pagador precisa de CPF/CNPJ; o adaptador localiza ou cria o cliente antes da cobrança.
+  A página hospedada pelo Asaas coleta o pagamento; dados de cartão não passam pelo RecompraCRM.
+- Um método por cobrança: Pix, cartão à vista ou boleto. Não usamos `UNDEFINED`, que permite
+  escolher os métodos habilitados na conta, sem limitar a seleção ao snapshot local. PDV oferece
+  os três; a loja online mantém seu contrato de Pix/cartão e escolhe um deles para o Asaas.
+- Vencimento padrão: três dias, configurável de 1 a 365 dias na conexão. Multa, juros e desconto
+  são enviados com valor zero. `OVERDUE` continua registrado: vencimento não comprova baixa externa.
+- `CONFIRMED` e `RECEIVED` comprovam pagamento; disponibilidade do dinheiro é independente.
+  Estorno pendente/parcial e chargeback preservam `PAGO` com aviso no admin. Recebimento manual
+  (`billingType = RECEIVED_IN_CASH`), estado desconhecido e referências duplicadas exigem conciliação.
+  Nunca transformá-los em uma nova emissão nem em recebimento confirmado pelo provedor.
+- Cancelamento exclui somente cobrança pendente e reconsulta em seguida, inclusive se a exclusão
+  falhar. Se o pagamento vencer a corrida, retorna `PAGO`; cancelamento nunca chama estorno.
+- Estorno integrado somente integral, sem divergência, em Pix/cartão. Boleto depende da devolução
+  assistida no Asaas; o fluxo local mostra estorno falho e permite consultar novamente após a devolução.
+  Um estorno parcial não lança uma devolução integral no financeiro.
+- Taxa: diferença entre `value` e `netValue`, quando o saldo está recebido e o líquido existe.
+  Antes disso o resultado é vazio e o módulo aplica seu backoff. `creditDate` informa disponibilidade.
+
+### Respostas perdidas e reserva durável
+
+`externalReference` é uma referência de busca, sem garantia documentada de idempotência de criação.
+Antes do POST de cobrança/estorno, o núcleo reserva `registro_enviado_em`/`estorno_enviado_em` com
+atualização condicional. A reserva fica gravada antes do HTTP e não é apagada pelo retry do admin.
+Reinício do processo ou resposta perdida nunca autorizam repetir o POST. A consulta pagina e
+confere a referência exata; uma cobrança encontrada é recuperada normalmente.
+
+Se o registro enviado continuar ausente, ele permanece pendente e o cancelamento não afirma
+ausência definitiva. Confira a conta, a referência e os logs no Asaas; não apague a reserva nem
+crie outro pagamento para destravar. Estorno enviado sem confirmação também exige conciliação;
+depois de concluir no portal, **Consultar devolução de novo** apenas consulta o resultado antes
+de contabilizar. Não existe repetição automática de uma mutação ambígua.
+
+### Implantação e webhook
+
+1. Aplicar `drizzle/0168_asaas_integration.sql` com `scripts/apply-sql-migration.ts` **antes do deploy**:
+   adiciona `ASAAS` ao enum e duas colunas de reserva em `payment_charge_orders`. **Não aplicada
+   durante esta implementação.** Não há criação de tabelas nem migração de credenciais existentes.
+2. Preservar `INTEGRATION_SECRETS_KEY`, `NEXT_PUBLIC_APP_URL`, cron e allowlist existentes.
+   Habilitar somente a organização de homologação; conectar uma chave do ambiente escolhido.
+3. No Asaas, cadastrar webhook POST para
+   `https://<dominio>/api/integrations/asaas/webhook/<integracaoId>`. Copiar o token exibido na conexão
+   para **Auth Token**; o Asaas envia `asaas-access-token`. Nunca usar a API Key nesse campo.
+4. Eventos: `PAYMENT_CREATED`, `PAYMENT_UPDATED`, `PAYMENT_CONFIRMED`, `PAYMENT_RECEIVED`,
+   `PAYMENT_OVERDUE`, `PAYMENT_DELETED`, `PAYMENT_REFUNDED`, `PAYMENT_REFUND_IN_PROGRESS`,
+   `PAYMENT_PARTIALLY_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`, `PAYMENT_CHARGEBACK_DISPUTE`,
+   `PAYMENT_AWAITING_CHARGEBACK_REVERSAL`. A tela de conexão mostra a lista para copiar.
+
+O endpoint autentica antes de arquivar em `external_events` (origem `ASAAS`, varchar existente).
+Processa em `waitUntil`, resolve somente registros da integração e reconsulta a API com a chave
+cifrada. Payload, retorno do navegador e comprovante do cliente não são prova de recebimento.
+
+Homologar: permissões da API Key e formato de `/wallets/`; métodos realmente habilitados; cartão
+à vista na fatura e eventual oferta de débito (não habilitado nesta versão); boleto pago por Pix
+e o `billingType` resultante; valores e datas de líquido;
+corrida pagar/excluir; devolução integral/parcial/pendente e devolução assistida de boleto;
+reentrega do webhook, reinício após envio e consulta por referência imediatamente após criação.
+Só testes com fakes foram executados; nenhuma API, chave real ou banco foi acessado.
+
+Referências: [criar cobrança](https://docs.asaas.com/reference/criar-nova-cobranca),
+[WalletId](https://docs.asaas.com/reference/recuperar-walletid),
+[webhooks](https://docs.asaas.com/docs/sobre-os-webhooks),
+[eventos](https://docs.asaas.com/docs/webhook-para-cobrancas),
+[estornos](https://docs.asaas.com/docs/estornos),
+[devolução assistida de boleto](https://docs.asaas.com/changelog/endpoint-para-estorno-de-boleto).

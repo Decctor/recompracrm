@@ -1060,6 +1060,58 @@ convertidas em confirmação: preservam o registro e exigem intervenção pelo f
 Conferir fee_details/application_fee_amount para não duplicar taxa antes de ativar taxa de plataforma.
 Runbook completo e testes offline: seção Stripe Connect em `lib/payment-charges/README.md`.
 
+## Asaas
+
+O quarto provedor usa uma API Key cifrada por integração, em Sandbox ou Produção, sem alterar o
+billing da plataforma. A conexão descobre a carteira autenticada com `/wallets/` e provisiona
+`ASAAS:<integracaoId>`. Esta entrega não cria subcontas, OAuth, split ou tarifa de plataforma.
+GET/POST/DELETE em `/api/integrations/asaas` seguem permissões e release gate dos demais provedores;
+o card fica ao lado deles. Nenhuma tabela nova: exclusão de organização usa os fluxos existentes.
+
+O adaptador possui transporte injetável e mapeamento puro. Cria cliente por documento e cobrança
+avulsa em `/payments`, com `externalReference = registroId`, moeda BRL em reais, retorno ao link
+público e sem multa/juros/desconto. Vencimento configurável (padrão três dias). Pix, boleto e
+cartão à vista são oferecidos separadamente no PDV; a loja aceita Pix ou cartão, um por configuração
+Asaas. Não usar `UNDEFINED`, pois não restringe a fatura à lista local de métodos aceitos.
+
+`CONFIRMED`/`RECEIVED` mapeiam para `PAGO` com valor bruto e método da consulta; diferenças passam
+à máquina de estados e ficam `INCERTA`. `REFUNDED` fecha o estorno; estorno pendente/parcial e
+chargeback preservam pagamento e expõem o status ao admin. Cobrança excluída fica cancelada,
+salvo se já paga. `OVERDUE` não prova cancelamento; recebimento manual em dinheiro e estados
+desconhecidos bloqueiam a automação para conciliação. Taxas usam bruto menos líquido disponível;
+antes da disponibilidade retornam lista vazia para o backoff comum.
+
+Cancelamento usa DELETE apenas para pendentes, com nova consulta mesmo em erro; não faz estorno.
+Devolução automática exige Pix/cartão, valor integral e nenhuma divergência ou devolução parcial.
+Boleto requer devolução assistida pelo portal; o admin consulta novamente depois da conclusão.
+
+Sem idempotência de criação documentada no Asaas, buscas por referência não autorizam repetir
+POST após resposta perdida. A migração `0168_asaas_integration.sql` adiciona o enum `ASAAS` e
+`registro_enviado_em`/`estorno_enviado_em` no registro. Reservas condicionais antes do HTTP impedem
+dois envios concorrentes e sobrevivem a crashes e retries do admin. Reconsulta paginada recupera
+o pagamento quando encontrado; ausência após envio e referências duplicadas exigem conciliação,
+sem encerrar o registro para emitir outro. Essa migração está **não aplicada** e deve preceder o
+deploy via `scripts/apply-sql-migration.ts`.
+
+Webhook por integração: `/api/integrations/asaas/webhook/<integracaoId>`, autenticado pelo header
+`asaas-access-token` com segredo dedicado exibido uma única vez ao conectar (somente hash no banco).
+Configurar no Dashboard Asaas os eventos de criação/atualização, confirmação/recebimento,
+vencimento/exclusão, devolução integral/parcial/em processamento e as três fases de chargeback,
+conforme lista exata no README e na tela. Arquivar em `external_events` com origem `ASAAS`;
+processar em `waitUntil` reconsultando a API. Nunca consumir a venda usando só o payload.
+
+Não há variável global de chave Asaas. Reutilizar `INTEGRATION_SECRETS_KEY`, `NEXT_PUBLIC_APP_URL`
+e `PAYMENT_CHARGES_ORGANIZATIONS`; homologar em organização restrita antes da liberação ampla.
+Pendências de homologação e procedimento para respostas perdidas: seção Asaas em
+`lib/payment-charges/README.md`. Testes offline: `npm run test:asaas`, incluído em
+`test:payment-charges`; cenários de métodos também cobertos em `test:shop-online-payment`.
+
+Referências Asaas: [cobrança](https://docs.asaas.com/reference/criar-nova-cobranca),
+[identidade da conta](https://docs.asaas.com/reference/recuperar-walletid),
+[webhook](https://docs.asaas.com/docs/sobre-os-webhooks),
+[eventos de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas),
+[estorno](https://docs.asaas.com/docs/estornos).
+
 ## Referências
 
 - Pagar.me: [checkout](https://docs.pagar.me/reference/checkout-2), [Pix](https://docs.pagar.me/reference/pix-2),

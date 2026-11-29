@@ -359,7 +359,10 @@ function PaymentSection({
 	updateConfig: (config: TShopSettingsConfiguration) => void;
 }) {
 	const selected = config.pagamento.metodosAceitos;
-	const { data: integrations, isLoading } = useOnlinePaymentIntegrations();
+	const { data: allIntegrations, isLoading } = useOnlinePaymentIntegrations();
+	const integrations = allIntegrations?.filter(
+		(item) => item.configuracao?.tipo !== "ASAAS" || item.configuracao.cobranca.metodos.some((method) => method !== "BOLETO"),
+	);
 	const availability = usePaymentChargesAvailability();
 	const online = config.pagamento.online ?? {
 		ativo: false,
@@ -369,6 +372,7 @@ function PaymentSection({
 	};
 	const updateOnline = (values: Partial<typeof online>) =>
 		updateConfig({ ...config, pagamento: { ...config.pagamento, online: { ...online, ...values } } });
+	const selectedIntegrationConfig = integrations?.find((row) => row.id === online.integracaoId)?.configuracao;
 
 	const toggleMethod = (method: TShopPaymentMethod, enabled: boolean) => {
 		const metodosAceitos = enabled ? [...new Set([...selected, method])] : selected.filter((item) => item !== method);
@@ -384,23 +388,43 @@ function PaymentSection({
 			{availability.enabled || online.ativo ? (
 				<div className="flex flex-col gap-4 rounded-2xl border p-4">
 					<div className="flex items-center justify-between gap-3">
-						<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me ou Stripe</Label>
+						<Label htmlFor="shop-online-enabled">Pagamento online com Pagar.me, Stripe ou Asaas</Label>
 						<Switch
 							id="shop-online-enabled"
 							checked={online.ativo}
 							disabled={isLoading || (!online.ativo && !integrations?.length)}
-							onCheckedChange={(ativo) => updateOnline({ ativo, integracaoId: online.integracaoId ?? integrations?.[0]?.id ?? null })}
+							onCheckedChange={(ativo) => {
+								const item = integrations?.find((row) => row.id === online.integracaoId) ?? integrations?.[0];
+								updateOnline({
+									ativo,
+									integracaoId: item?.id ?? null,
+									...(item?.configuracao?.tipo === "ASAAS"
+										? { metodos: [item.configuracao.cobranca.metodos.find((method) => method !== "BOLETO") ?? "PIX"] as ("PIX" | "CARTAO_CREDITO")[] }
+										: {}),
+								});
+							}}
 						/>
 					</div>
 					{!integrations?.length ? (
 						<p className="text-sm text-muted-foreground">
-							Conecte uma integração Pagar.me ou Stripe ativa em Integrações para habilitar o pagamento online.
+							Conecte uma integração Pagar.me, Stripe ou Asaas ativa em Integrações para habilitar o pagamento online.
 						</p>
 					) : null}
 					{online.ativo ? (
 						<>
 							<Label htmlFor="shop-online-integration">Integração</Label>
-							<Select value={online.integracaoId ?? ""} onValueChange={(integracaoId) => updateOnline({ integracaoId })}>
+							<Select
+								value={online.integracaoId ?? ""}
+								onValueChange={(integracaoId) => {
+									const item = integrations?.find((row) => row.id === integracaoId);
+									updateOnline({
+										integracaoId,
+										...(item?.configuracao?.tipo === "ASAAS"
+											? { metodos: [item.configuracao.cobranca.metodos.find((method) => method !== "BOLETO") ?? "PIX"] as ("PIX" | "CARTAO_CREDITO")[] }
+											: {}),
+									});
+								}}
+							>
 								<SelectTrigger id="shop-online-integration">
 									<SelectValue placeholder="Selecione uma integração" />
 								</SelectTrigger>
@@ -408,7 +432,7 @@ function PaymentSection({
 									<SelectGroup>
 										{integrations?.map((item) => (
 											<SelectItem key={item.id} value={item.id}>
-												{item.apelido ?? (item.configuracao?.tipo === "STRIPE_CONNECT" ? "Stripe" : "Pagar.me")}
+												{item.apelido ?? (item.configuracao?.tipo === "STRIPE_CONNECT" ? "Stripe" : item.configuracao?.tipo === "ASAAS" ? "Asaas" : "Pagar.me")}
 											</SelectItem>
 										))}
 									</SelectGroup>
@@ -419,10 +443,14 @@ function PaymentSection({
 									<Label htmlFor={`shop-online-${method}`}>{method === "PIX" ? "Pix" : "Cartão de crédito"}</Label>
 									<Switch
 										id={`shop-online-${method}`}
+										disabled={selectedIntegrationConfig?.tipo === "ASAAS" && !selectedIntegrationConfig.cobranca.metodos.includes(method)}
 										checked={online.metodos.includes(method)}
 										onCheckedChange={(enabled) => {
 											const metodos = enabled ? [...online.metodos, method] : online.metodos.filter((item) => item !== method);
-											if (metodos.length) updateOnline({ metodos });
+											if (metodos.length)
+												updateOnline({
+													metodos: enabled && integrations?.find((row) => row.id === online.integracaoId)?.configuracao?.tipo === "ASAAS" ? [method] : metodos,
+												});
 										}}
 									/>
 								</div>
