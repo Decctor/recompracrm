@@ -1,6 +1,7 @@
 "use client";
 
 import type { TPatchSalesFulfillmentInput, TSalesFulfillmentCard } from "@/app/api/sales/fulfillment/route";
+import { SalesSessionPicker, useOpenSalesSessionSelection } from "@/components/CashSessions/SalesSessionPicker";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
 import { STORE_CREDIT_METHOD } from "@/lib/finances/store-credit/constants";
 import { formatToMoney } from "@/lib/formatting";
@@ -15,7 +16,8 @@ type StageTransitionConfirmationMenuProps = {
 	organizationConfig: TOrganizationConfiguration;
 	isPending: boolean;
 	onPatch: (input: TPatchSalesFulfillmentInput) => void;
-	onConfirm: () => void;
+	/** Caixa que recebeu o pagamento da entrega (null = sem caixa). */
+	onConfirm: (salesSessionId: string | null) => void;
 	onConfirmWithoutPayment: () => void;
 	onCancel: () => void;
 };
@@ -49,6 +51,16 @@ export function StageTransitionConfirmationMenu({
 	const displayIdentifier = formatOrderIdentifier(card.idExterno);
 	const pendingPaymentsLabel = `${editablePayments.length} recebimento${editablePayments.length === 1 ? "" : "s"} pendente${editablePayments.length === 1 ? "" : "s"}`;
 
+	// O que o entregador recebe entra numa gaveta: com caixa aberto, o recebimento é contado nele
+	// (com um só aberto, ele já vem escolhido). Dinheiro com caixa obrigatório não sai sem caixa —
+	// a regra é do servidor; aqui só não deixamos o botão prometer o que ele vai recusar.
+	const sessionsConfig = organizationConfig.preferencias.sessoesVenda;
+	const sessionsEnabled = !isPaid && !!sessionsConfig?.habilitado;
+	const { openSessions, sessaoVendaId, setSessaoVendaId, selectedSession } = useOpenSalesSessionSelection({ enabled: sessionsEnabled });
+	const receivesUnattachedCash = coverage.transacoesAReceber.some((payment) => payment.metodo === "DINHEIRO" && !payment.sessaoVendaId);
+	const sessionRequired = sessionsEnabled && receivesUnattachedCash && !!sessionsConfig?.obrigatorio;
+	const missingSession = sessionRequired && !sessaoVendaId;
+
 	return (
 		<ResponsiveMenu
 			menuTitle="Confirmar entrega"
@@ -58,10 +70,10 @@ export function StageTransitionConfirmationMenu({
 			menuSecondaryActionButtonVariant="outline"
 			menuActionButtonClassName={!isPaid ? "col-span-2 w-full" : undefined}
 			menuCancelButtonText="CANCELAR"
-			actionFunction={onConfirm}
+			actionFunction={() => onConfirm(sessionsEnabled ? sessaoVendaId : null)}
 			secondaryActionFunction={!isPaid ? onConfirmWithoutPayment : undefined}
 			actionIsLoading={isPending}
-			menuActionButtonDisabled={isPending}
+			menuActionButtonDisabled={isPending || missingSession}
 			menuSecondaryActionButtonDisabled={isPending}
 			stateIsLoading={false}
 			stateError={null}
@@ -122,6 +134,20 @@ export function StageTransitionConfirmationMenu({
 						</QuickActionRow>
 					))}
 				</div>
+			) : null}
+
+			{sessionsEnabled ? (
+				openSessions.length > 0 ? (
+					<SalesSessionPicker
+						openSessions={openSessions}
+						selectedSession={selectedSession}
+						onSelect={setSessaoVendaId}
+						required={sessionRequired}
+						label="Caixa que recebe o pagamento"
+					/>
+				) : sessionRequired ? (
+					<p className="text-xs font-semibold text-destructive">Abra um caixa para receber o dinheiro desta entrega.</p>
+				) : null
 			) : null}
 		</ResponsiveMenu>
 	);

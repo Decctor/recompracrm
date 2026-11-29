@@ -5,6 +5,7 @@ import { resolveAccountingDefaultAccountIds } from "@/lib/finances/resolve-accou
 import { normalizeFinancialTransactionValue } from "@/lib/finances/financial-transaction-value";
 import { getOrganizationPaymentMethodsConfig } from "@/lib/payments/defaults";
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
+import { attachSettledReceiptsToSession, lockSoleOpenSalesSession } from "@/lib/sales-sessions/attach-settled-receipts";
 import type { TOrganizationConfiguration } from "@/schemas/organizations";
 import type { DBTransaction } from "@/services/drizzle";
 import { accountingEntries, financialTransactions } from "@/services/drizzle/schema";
@@ -287,12 +288,29 @@ export async function settleManagedSaleOfflinePayments(tx: DBTransaction, { orga
 		(transaction) => transaction.tipo === "ENTRADA" && !transaction.dataEfetivacao && transaction.provedorStatus === PROVIDER_STATUS.PENDING,
 	);
 
+	if (pendingOffline.length === 0) return;
+
 	for (const transaction of pendingOffline) {
 		await tx
 			.update(financialTransactions)
 			.set({ dataEfetivacao: new Date(), efetivacaoOrigem: "INTEGRACAO", provedorStatus: PROVIDER_STATUS.APPROVED })
 			.where(eq(financialTransactions.id, transaction.id));
 	}
+
+	// O canal concluiu o pedido e ninguém disse qual gaveta recebeu: com um único caixa aberto, é ele.
+	const soleSession = await lockSoleOpenSalesSession(tx, { orgId: organizationId });
+	if (!soleSession) return;
+	const sale = await tx.query.sales.findFirst({
+		where: (fields, { and, eq }) => and(eq(fields.id, saleId), eq(fields.organizacaoId, organizationId)),
+		columns: { vendedorId: true },
+	});
+	await attachSettledReceiptsToSession(tx, {
+		orgId: organizationId,
+		saleId,
+		saleSellerId: sale?.vendedorId ?? null,
+		session: soleSession,
+		transactionIds: pendingOffline.map((transaction) => transaction.id),
+	});
 }
 
 /** Chave de idempotência do lançamento de estorno de um lançamento de venda gerenciada. */

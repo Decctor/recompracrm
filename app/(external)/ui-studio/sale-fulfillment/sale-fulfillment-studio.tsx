@@ -47,6 +47,7 @@ const STUDIO_SALE = {
 			grupoParcelasId: null,
 			lancamentoContabilId: "entry-studio-1",
 			contaFinanceiraId: "account-studio-1",
+			sessaoVendaId: null,
 		},
 		{
 			id: "payment-studio-2",
@@ -62,6 +63,7 @@ const STUDIO_SALE = {
 			grupoParcelasId: null,
 			lancamentoContabilId: "entry-studio-1",
 			contaFinanceiraId: "account-studio-2",
+			sessaoVendaId: null,
 		},
 	],
 	resumoPagamentos: { totalEditaveis: 1, totalPendentes: 1, totalEfetivadas: 1 },
@@ -115,7 +117,14 @@ const STUDIO_SALE = {
 			produto: { id: "product-studio-2", nome: "Tábua de corte em bambu", codigo: "TAB-042", unidade: "UN", imagemCapaUrl: null },
 			produtoVariante: null,
 			adicionais: [
-				{ id: "addon-studio-1", nome: "Gravação personalizada", quantidade: 1, valorUnitario: 12, valorTotal: 12, opcao: { id: "option-studio-1", nome: "Gravação personalizada", produtoAddOn: { nome: "Personalização:" } } },
+				{
+					id: "addon-studio-1",
+					nome: "Gravação personalizada",
+					quantidade: 1,
+					valorUnitario: 12,
+					valorTotal: 12,
+					opcao: { id: "option-studio-1", nome: "Gravação personalizada", produtoAddOn: { nome: "Personalização:" } },
+				},
 			],
 		},
 		{

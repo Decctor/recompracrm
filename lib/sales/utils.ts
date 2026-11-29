@@ -135,6 +135,7 @@ export type SalePaymentTransactionInput = {
 	dataPrevisao?: Date | string | null;
 	provedorStatus?: string | null;
 	contaFinanceiraId?: string | null;
+	sessaoVendaId?: string | null;
 	modificadoresMetadata?: { origem?: string | null } | null;
 };
 
@@ -152,6 +153,8 @@ export type ClassifiedPayment = {
 	motivoNaoEditavel: string | null;
 	grupoParcelasId: string | null;
 	contaFinanceiraId: string | null;
+	/** Caixa em que o recebimento entrou (null = fora de caixa). */
+	sessaoVendaId: string | null;
 };
 
 export type PaymentClassification = {
@@ -227,6 +230,7 @@ export function classifySalePaymentTransactions(transactions: SalePaymentTransac
 			motivoNaoEditavel,
 			grupoParcelasId: resolveInstallmentGroupId(transaction),
 			contaFinanceiraId: transaction.contaFinanceiraId ?? null,
+			sessaoVendaId: transaction.sessaoVendaId ?? null,
 		};
 	});
 
