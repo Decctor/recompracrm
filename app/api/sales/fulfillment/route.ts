@@ -72,6 +72,7 @@ const SALE_FULFILLMENT_WITH = {
 					dataEfetivacao: true,
 					dataPrevisao: true,
 					provedorStatus: true,
+					sessaoVendaId: true,
 				},
 			},
 		},
@@ -222,7 +223,9 @@ async function getSalesFulfillment({ input, orgId, policy }: { input: TGetSalesF
 					acrescimosTotal: sale.acrescimosTotal,
 					entregaLocalizacao: sale.entregaLocalizacao,
 					entregaReferencia: sale.integracaoMetadados?.entrega?.referencia ?? null,
-					entregaTroco: cashChange?.trocoPara ? { pagaCom: cashChange.trocoPara, valor: Math.round((cashChange.trocoPara - cashChange.valor) * 100) / 100 } : null,
+					entregaTroco: cashChange?.trocoPara
+						? { pagaCom: cashChange.trocoPara, valor: Math.round((cashChange.trocoPara - cashChange.valor) * 100) / 100 }
+						: null,
 					itens: sale.itens,
 					documentosFiscais: sale.documentosFiscais,
 				},

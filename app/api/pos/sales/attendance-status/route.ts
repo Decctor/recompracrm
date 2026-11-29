@@ -20,6 +20,8 @@ const UpdateSaleAttendanceStatusInputSchema = z.object({
 	allowUnpaidDelivery: z.boolean({ invalid_type_error: "Tipo não válido para entrega sem recebimento." }).optional().default(false),
 	paymentMethod: PaymentMethodEnum.optional().nullable(),
 	financialAccountId: z.string({ invalid_type_error: "Tipo não válido para conta financeira." }).optional().nullable(),
+	// Caixa que recebeu o pagamento da entrega.
+	salesSessionId: z.string({ invalid_type_error: "Tipo não válido para o caixa." }).optional().nullable(),
 	// Canais gerenciados (ex.: iFood): motivo exigido pelo canal ao cancelar o pedido.
 	cancellationCode: z.string({ invalid_type_error: "Tipo não válido para o motivo de cancelamento." }).optional().nullable(),
 });
@@ -82,6 +84,7 @@ async function updateSaleAttendanceStatus({ input, session }: { input: TUpdateSa
 		allowUnpaidDelivery: channel ? true : input.allowUnpaidDelivery,
 		paymentMethod: input.paymentMethod,
 		financialAccountId: input.financialAccountId,
+		salesSessionId: input.salesSessionId,
 		enableStockDeduction: channel ? policy.estoque : true,
 		enableAutomaticFiscalEmission: channel ? policy.fiscal : true,
 	});

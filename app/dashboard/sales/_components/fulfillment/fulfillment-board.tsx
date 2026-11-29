@@ -248,7 +248,7 @@ export default function FulfillmentBoard({ organizationId, organizationConfig, c
 		card: TSalesFulfillmentCard,
 		target: TSaleAttendanceStatusEnum,
 		previousStatus: TSaleAttendanceStatusEnum,
-		options?: { settlePendingPayment?: boolean; allowUnpaidDelivery?: boolean },
+		options?: { settlePendingPayment?: boolean; allowUnpaidDelivery?: boolean; salesSessionId?: string | null },
 	) {
 		setPendingCardIds((prev) => new Set(prev).add(card.id));
 		try {
@@ -257,6 +257,7 @@ export default function FulfillmentBoard({ organizationId, organizationConfig, c
 				attendanceStatus: target,
 				settlePendingPayment: options?.settlePendingPayment ?? false,
 				allowUnpaidDelivery: options?.allowUnpaidDelivery ?? false,
+				salesSessionId: options?.salesSessionId ?? null,
 			});
 			toast.success(`Pedido movido para ${ATTENDANCE_STATUS_LABEL[target]}.`);
 			await queryClient.invalidateQueries({ queryKey: SALES_FULFILLMENT_QUERY_KEY });
@@ -319,11 +320,13 @@ export default function FulfillmentBoard({ organizationId, organizationConfig, c
 		initiateMove(card, String(over.id) as TSaleAttendanceStatusEnum);
 	}
 
-	async function handleConfirmDelivery(card: TSalesFulfillmentCard) {
+	async function handleConfirmDelivery(card: TSalesFulfillmentCard, salesSessionId: string | null) {
 		if (!pendingTransition) return;
+		const settlePendingPayment = !resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: card.valorTotal }).isCovered;
 		await commitMove(card, pendingTransition.targetStatus, pendingTransition.previousStatus, {
 			// Fiado em aberto já cobre a entrega: só pede efetivação quando falta pagamento de fato.
-			settlePendingPayment: !resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: card.valorTotal }).isCovered,
+			settlePendingPayment,
+			salesSessionId: settlePendingPayment ? salesSessionId : null,
 		});
 		setPendingTransition(null);
 	}
@@ -444,7 +447,7 @@ export default function FulfillmentBoard({ organizationId, organizationConfig, c
 					organizationConfig={organizationConfig}
 					isPending={pendingCardIds.has(pendingTransitionCard.id)}
 					onPatch={handlePatchCard}
-					onConfirm={() => void handleConfirmDelivery(pendingTransitionCard)}
+					onConfirm={(salesSessionId) => void handleConfirmDelivery(pendingTransitionCard, salesSessionId)}
 					onConfirmWithoutPayment={() => void handleDeliverWithoutPayment(pendingTransitionCard)}
 					onCancel={cancelPendingTransition}
 				/>

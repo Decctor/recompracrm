@@ -28,9 +28,9 @@ export function describeSession(session: TOpenSalesSession) {
 }
 
 /** Sessoes abertas + a selecionada; com uma unica sessao aberta ela e escolhida sozinha. */
-export function useOpenSalesSessionSelection() {
+export function useOpenSalesSessionSelection({ enabled = true }: { enabled?: boolean } = {}) {
 	const [sessaoVendaId, setSessaoVendaId] = useState<string | null>(null);
-	const { data: openSessions } = useQuery({ queryKey: ["open-sales-sessions"], queryFn: fetchOpenSalesSessions });
+	const { data: openSessions } = useQuery({ queryKey: ["open-sales-sessions"], queryFn: fetchOpenSalesSessions, enabled });
 	useEffect(() => {
 		if (openSessions?.length === 1) setSessaoVendaId((current) => current ?? openSessions[0].id);
 	}, [openSessions]);
