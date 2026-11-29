@@ -8,6 +8,15 @@ const secret = { versao: 1 as const, cifra: "encrypted-secret" };
 test("payment integrations are accepted, excluded from data sources and redact all credentials", () => {
 	const configs = [
 		{
+			tipo: "ASAAS",
+			ambiente: "SANDBOX",
+			contaAsaasId: "wallet",
+			contaFinanceiraId: "clearing",
+			chaveSecreta: secret,
+			webhookSegredoHash: "hash",
+			cobranca: { metodos: ["PIX"], prazoVencimentoDias: 3 },
+		},
+		{
 			tipo: "STRIPE_CONNECT",
 			contaStripeId: "acct_store",
 			livemode: false,

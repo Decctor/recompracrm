@@ -121,6 +121,9 @@ export const paymentChargeOrders = newTable(
 		proximaSincronizacaoEm: timestamp("proxima_sincronizacao_em"),
 		tentativasSincronizacao: integer("tentativas_sincronizacao").notNull().default(0),
 		bloqueadoEm: timestamp("bloqueado_em"),
+		// Providers without idempotent writes: reserve once before HTTP, survive process crashes/retries.
+		registroEnviadoEm: timestamp("registro_enviado_em"),
+		estornoEnviadoEm: timestamp("estorno_enviado_em"),
 
 		versao: integer("versao").notNull().default(1),
 		dataRegistro: timestamp("data_registro"),

@@ -22,6 +22,7 @@ import {
 	PagarmeIntegrationConfigSchema,
 	BradescoCobrancaIntegrationConfigSchema,
 	StripeConnectIntegrationConfigSchema,
+	AsaasIntegrationConfigSchema,
 } from "@/schemas/integrations";
 import { isValidCpfCnpj } from "@/lib/validation";
 
@@ -37,7 +38,9 @@ export async function loadChargeIntegration(tx: Pick<DBTransaction, "query">, or
 				? BradescoCobrancaIntegrationConfigSchema.parse(integration.configuracao)
 				: integration.tipo === "STRIPE_CONNECT"
 					? StripeConnectIntegrationConfigSchema.parse(integration.configuracao)
-					: null;
+					: integration.tipo === "ASAAS"
+						? AsaasIntegrationConfigSchema.parse(integration.configuracao)
+						: null;
 	if (!config) throw new createHttpError.BadRequest("Integração não permite cobranças remotas.");
 	return { integration, config };
 }
@@ -151,10 +154,16 @@ export async function createPaymentCharge({
 			payer = snapshot.success ? snapshot.data : null;
 		}
 	}
+	if (config.tipo === "ASAAS" && methods.length !== 1) throw new createHttpError.BadRequest("Selecione um único método para a cobrança Asaas.");
 	const supported = config.tipo !== "BRADESCO_COBRANCA" ? config.cobranca.metodos : ["BOLETO", "PIX"];
 	if (!methods.length || new Set(methods).size !== methods.length || methods.some((method) => !supported.includes(method as never)))
 		throw new createHttpError.BadRequest("Métodos não aceitos por esta integração.");
-	if (config.tipo !== "STRIPE_CONNECT" && methods.includes("BOLETO") && (!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId))
+	if (
+		config.tipo !== "STRIPE_CONNECT" &&
+		config.tipo !== "ASAAS" &&
+		methods.includes("BOLETO") &&
+		(!dueDate || !payer?.documento || !payer.endereco || !sale.clienteId)
+	)
 		throw new createHttpError.BadRequest("Boleto exige cliente com documento, endereço e vencimento.");
 	if (
 		config.tipo === "BRADESCO_COBRANCA" &&

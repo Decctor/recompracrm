@@ -301,9 +301,27 @@ export const StripeConnectIntegrationConfigSchema = z.object({
 });
 export type TStripeConnectIntegrationConfig = z.infer<typeof StripeConnectIntegrationConfigSchema>;
 
+export const AsaasIntegrationConfigSchema = z.object({
+	tipo: z.literal("ASAAS", { required_error: "Tipo não informado.", invalid_type_error: "Tipo inválido." }),
+	ambiente: PaymentChargeEnvironmentEnum,
+	contaAsaasId: chargeText("Carteira Asaas"),
+	chaveSecreta: EncryptedSecretSchema,
+	webhookSegredoHash: chargeText("Hash do webhook"),
+	contaFinanceiraId: chargeText("Conta financeira"),
+	cobranca: z.object(
+		{
+			metodos: PagarmeIntegrationConfigSchema.shape.cobranca.shape.metodos,
+			prazoVencimentoDias: chargeNumber("Prazo de vencimento").int().min(1).max(365).default(3),
+		},
+		{ required_error: "Cobrança não informada.", invalid_type_error: "Cobrança inválida." },
+	),
+});
+export type TAsaasIntegrationConfig = z.infer<typeof AsaasIntegrationConfigSchema>;
+
 export const IntegrationConfigSchema = z.discriminatedUnion("tipo", [
 	PagarmeIntegrationConfigSchema,
 	StripeConnectIntegrationConfigSchema,
+	AsaasIntegrationConfigSchema,
 	BradescoCobrancaIntegrationConfigSchema,
 	MetaAdsIntegrationConfigSchema,
 	// MetaCapiIntegrationConfigSchema, TrackingIntegrationConfigSchema — fases futuras.

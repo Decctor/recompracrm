@@ -17,13 +17,16 @@ function omitPaymentSecrets<T extends TIntegrationConfig>(config: T): Omit<T, (t
  * para a UI conseguir renderizar o estado da conexão.
  */
 export type TMaskedIntegrationConfig =
-	| Exclude<TIntegrationConfig, { tipo: "PAGARME" | "BRADESCO_COBRANCA" }>
+	| Exclude<TIntegrationConfig, { tipo: "PAGARME" | "BRADESCO_COBRANCA" | "ASAAS" }>
+	| Omit<Extract<TIntegrationConfig, { tipo: "ASAAS" }>, "chaveSecreta" | "webhookSegredoHash">
 	| Omit<Extract<TIntegrationConfig, { tipo: "PAGARME" }>, "chaveSecreta" | "webhookSegredoHash">
 	| Omit<Extract<TIntegrationConfig, { tipo: "BRADESCO_COBRANCA" }>, "clientSecret" | "certificado" | "certificadoSenha" | "webhookSegredoHash">;
 export function maskIntegrationConfig(config: TIntegrationConfig | null | undefined): TMaskedIntegrationConfig | null {
 	if (!config) return null;
 	switch (config.tipo) {
 		case "STRIPE_CONNECT":
+			return omitPaymentSecrets(config);
+		case "ASAAS":
 			return omitPaymentSecrets(config);
 		case "PAGARME":
 			return omitPaymentSecrets(config);

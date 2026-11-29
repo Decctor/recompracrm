@@ -293,6 +293,15 @@ const pendingOrder = {
 	tentativasSincronizacao: 0,
 	cobranca: { moeda: "BRL" },
 };
+test("non-idempotent provider writes reserve durable markers before external mutation", async () => {
+	for (const operation of ["REGISTRO", "ESTORNO"] as const) {
+		const updates: any[] = [];
+		const service = loadRegister({ order: { ...pendingOrder }, adapter: {}, updates, events: [], observed: [] });
+		const { ref } = await service.loadPaymentChargeOrder("org", "order");
+		await ref.reserveMutation(operation);
+		assert.ok(updates[0][operation === "REGISTRO" ? "registroEnviadoEm" : "estornoEnviadoEm"] instanceof Date);
+	}
+});
 const observationOf = (status: string) =>
 	PaymentChargeObservationSchema.parse({
 		versao: 1,

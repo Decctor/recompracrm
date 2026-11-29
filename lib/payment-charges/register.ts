@@ -18,7 +18,7 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 	});
 	if (!order) throw new createHttpError.NotFound("Registro não encontrado.");
 	const { integration, config } = await loadChargeIntegration(db, organizationId, order.integracaoId, false);
-	const adapter = getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT", config);
+	const adapter = getPaymentChargeProvider(integration.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT" | "ASAAS", config);
 	const ref = {
 		integracaoId: integration.id,
 		registroId: order.id,
@@ -27,6 +27,24 @@ export async function loadPaymentChargeOrder(organizationId: string, orderId: st
 		artefatos: order.artefatos,
 		valor: order.valor,
 		dataInsercao: order.dataInsercao,
+		registroEnviadoEm: order.registroEnviadoEm,
+		estornoEnviadoEm: order.estornoEnviadoEm,
+		reserveMutation: async (operation: "REGISTRO" | "ESTORNO") => {
+			const field = operation === "REGISTRO" ? "registroEnviadoEm" : "estornoEnviadoEm";
+			const [reserved] = await db
+				.update(paymentChargeOrders)
+				.set({ [field]: new Date() })
+				.where(
+					and(
+						eq(paymentChargeOrders.id, order.id),
+						eq(paymentChargeOrders.organizacaoId, organizationId),
+						eq(paymentChargeOrders.status, operation === "REGISTRO" ? "PENDENTE_REGISTRO" : "ESTORNO_SOLICITADO"),
+						sql`${paymentChargeOrders[field]} IS NULL`,
+					),
+				)
+				.returning({ id: paymentChargeOrders.id });
+			if (!reserved) throw new Error("Envio ao provedor já reservado. Consulte antes de repetir.");
+		},
 		configuracao: config,
 	};
 	return { order, adapter, ref };

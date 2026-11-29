@@ -62,7 +62,8 @@ async function getSalePaymentCharges({ input, organizationId }: { input: TGetSal
 		data: rows.map((row) => ({
 			id: row.id,
 			boleto: row.integracao.tipo === "BRADESCO_COBRANCA",
-			estornoIntegrado: getPaymentChargeProvider(row.integracao.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT").capabilities.estorno,
+			estornoIntegrado: getPaymentChargeProvider(row.integracao.tipo as "PAGARME" | "BRADESCO_COBRANCA" | "STRIPE_CONNECT" | "ASAAS").capabilities
+				.estorno,
 			urlPublica: isOpenPaymentChargeStatus(row.status) ? buildPaymentChargePublicUrl(row.id) : null,
 			status: row.status,
 			valor: row.valor,
