@@ -596,11 +596,14 @@ export const useSaleState = ({ initialState, organizationConfig, contasFinanceir
 				pagamentos: prev.pagamentos.map((payment) => {
 					if (payment.id !== id) return payment;
 					const metodoAtualizado = updates.metodo ?? payment.metodo;
+					// Sair de uma cobrança remota (link, boleto) devolve os padrões do método: a cobrança tinha
+					// trocado efetivação, previsão e conta, e o pagamento volta a ser recebido na loja.
+					const leavesRemoteCharge = updates.cobrancaRemota === null && !!payment.cobrancaRemota;
 					const nextPaymentDefaults =
-						updates.metodo && updates.metodo !== payment.metodo
+						(updates.metodo && updates.metodo !== payment.metodo) || leavesRemoteCharge
 							? getOrganizationPaymentMethodDefault({
 									organizationConfig,
-									metodo: updates.metodo,
+									metodo: metodoAtualizado,
 									entregaModalidade: prev.entregaModalidade,
 								})
 							: null;

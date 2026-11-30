@@ -22,7 +22,7 @@ import type { TUseSaleState } from "@/state-hooks/use-sale-state";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
 import { CalendarClock, Check, CheckCheck, Clock, Landmark, Plus, Wallet, X } from "lucide-react";
 import TerminalPicker from "./TerminalPicker";
-import RemoteChargePicker, { LOCAL_CHARGE_OPTION } from "./RemoteChargePicker";
+import RemoteChargePicker, { LOCAL_CHARGE_OPTION, resolveRemoteChargeOption } from "./RemoteChargePicker";
 import { useOnlinePaymentIntegrations } from "@/lib/queries/payment-charges";
 import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
 import { useBradescoIntegrations } from "@/lib/queries/bradesco";
@@ -114,10 +114,13 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 	const isBradescoBoleto =
 		!!payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") &&
 		integrations.find((row) => row.id === payment.cobrancaRemota?.integracaoId)?.configuracao?.tipo === "BRADESCO_COBRANCA";
+	// Só há escolha de cobrança quando alguma conta conectada cobra o método deste pagamento.
+	const hasRemoteChoice = integrations.some((integration) => resolveRemoteChargeOption(integration, payment.metodo, boletoBlockedReason));
 	const selectedDueDate = payment.cobrancaRemota?.dataVencimento ? new Date(payment.cobrancaRemota.dataVencimento) : undefined;
 	function selectRemoteCharge(value: string) {
 		if (value === LOCAL_CHARGE_OPTION) {
-			saleState.updatePagamento(payment.id, { cobrancaRemota: null, metodo: "PIX", efetivacaoTipo: "IMEDIATA" });
+			// Mantém o método; o estado da venda devolve os padrões dele (efetivação, previsão, conta).
+			saleState.updatePagamento(payment.id, { cobrancaRemota: null });
 			return;
 		}
 		const [id, option] = value.split(":");
@@ -150,6 +153,17 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 			contaFinanceiraId: null,
 			dataPrevisao: getTodayDateInputValue(),
 		});
+	}
+	// O método vem primeiro. Trocar de método mantém a mesma conta de cobrança quando ela cobra o novo
+	// método (Pix → cartão no mesmo link); se não cobra, o pagamento volta a ser recebido na loja.
+	function selectMethod(metodo: TUseSaleState["state"]["pagamentos"][number]["metodo"]) {
+		const currentIntegration = integrations.find((integration) => integration.id === payment.cobrancaRemota?.integracaoId);
+		const option = currentIntegration ? resolveRemoteChargeOption(currentIntegration, metodo, boletoBlockedReason) : null;
+		if (option && !option.disabledReason) {
+			selectRemoteCharge(option.value);
+			return;
+		}
+		saleState.updatePagamento(payment.id, { metodo });
 	}
 	return (
 		<div className="w-full flex flex-col gap-2 rounded-lg border px-2 py-2">
@@ -203,7 +217,7 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button disabled={!!payment.cobrancaRemota} variant="ghost" size="sm" className="flex items-center gap-1.5 uppercase text-xs">
+								<Button variant="ghost" size="sm" className="flex items-center gap-1.5 uppercase text-xs">
 									{selectedMethod?.icon ?? <Wallet className="w-4 h-4" />}
 									{selectedMethod?.label ?? payment.metodo}
 								</Button>
@@ -216,7 +230,7 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 							<DropdownMenuSeparator />
 							<DropdownMenuGroup>
 								{supportedMethodOptions.map((method) => (
-									<DropdownMenuItem key={method.value} onClick={() => saleState.updatePagamento(payment.id, { metodo: method.value })}>
+									<DropdownMenuItem key={method.value} onClick={() => selectMethod(method.value)}>
 										<div className="flex items-center gap-2 w-full justify-between">
 											<div className="flex items-center gap-2">
 												{method.icon}
@@ -274,7 +288,7 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 				<p className="text-micro text-right text-muted-foreground">Nada a cobrar: os outros pagamentos já cobrem o total.</p>
 			) : null}
 			{storeCredit && payment.metodo === STORE_CREDIT_METHOD ? <StoreCreditHint storeCredit={storeCredit} /> : null}
-			{boletoBlockedReason && integrations.some((row) => row.configuracao?.tipo === "BRADESCO_COBRANCA") ? (
+			{payment.metodo === "BOLETO" && boletoBlockedReason && integrations.some((row) => row.configuracao?.tipo === "BRADESCO_COBRANCA") ? (
 				<p className="text-micro text-right text-muted-foreground">
 					Boleto Bradesco: {boletoBlockedReason.charAt(0).toLowerCase() + boletoBlockedReason.slice(1)}.{" "}
 					<a
@@ -288,12 +302,13 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 				</p>
 			) : null}
 
-			{integrations.length > 0 || shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
+			{hasRemoteChoice || shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
 				<div className="w-full flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
 					{/* Ordem do modificador mais estrutural para o mais temporal: como cobra → onde cai → como divide → quando entra. */}
-					{integrations.length > 0 ? (
+					{hasRemoteChoice ? (
 						<RemoteChargePicker
 							integrations={integrations}
+							metodo={payment.metodo}
 							value={remoteChargeValue}
 							onChange={selectRemoteCharge}
 							boletoBlockedReason={boletoBlockedReason}
