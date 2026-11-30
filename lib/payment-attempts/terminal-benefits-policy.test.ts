@@ -17,6 +17,7 @@ const program = {
 	modalidadeDescontosPermitida: true,
 	resgateLimiteTipo: "PERCENTUAL" as const,
 	resgateLimiteValor: 50,
+	resgateRegraValorMinimo: 0,
 };
 const cashback = buildTerminalCashbackView({ program, availableBalance: 30, surfaceBlockReason: null });
 const couponBase = { titulo: "10% off", descricao: null, codigo: "DEZ", vigenciaFim: null };
@@ -118,4 +119,21 @@ test("no benefit requested keeps the items total and needs no client", () => {
 	});
 	assert.deepEqual(rewardsOnly.recompensas, [{ recompensaId: "r1", quantidade: 2 }]);
 	assert.equal(rewardsOnly.total, 0);
+});
+
+test("cashback below the program's minimum purchase is refused with the minimum in the message", () => {
+	const withMinimum = buildTerminalCashbackView({ program: { ...program, resgateRegraValorMinimo: 200 }, availableBalance: 300, surfaceBlockReason: null });
+	assert.equal(getTerminalCashbackMaximum(withMinimum, 199.99), 0);
+	assert.equal(getTerminalCashbackMaximum(withMinimum, 200), 100);
+	rejects(
+		() =>
+			decideTerminalBenefits({
+				itemsTotal: 150,
+				hasClient: true,
+				request: { cashbackResgate: 10 },
+				coupons: [],
+				cashback: withMinimum,
+			}),
+		/a partir de R\$\s?200,00/,
+	);
 });

@@ -252,7 +252,9 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 
 	const maximumCashbackAllowed = useMemo(
 		() =>
-			isRedemptionAllowedViaPoi ? getMaxCashbackToUse(availableCashback, Math.max(0, state.sale.valor - couponDiscount), redemptionLimitConfig) : 0,
+			isRedemptionAllowedViaPoi
+				? getMaxCashbackToUse(availableCashback, Math.max(0, state.sale.valor - couponDiscount), redemptionLimitConfig, state.sale.valor)
+				: 0,
 		[isRedemptionAllowedViaPoi, availableCashback, state.sale.valor, couponDiscount, redemptionLimitConfig],
 	);
 	const finalValue = useMemo(

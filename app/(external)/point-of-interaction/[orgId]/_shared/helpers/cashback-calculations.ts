@@ -7,6 +7,7 @@ type TClientLookUp = {
 		terminologia?: TCashbackProgramTerminologyEnum | null;
 		resgateLimiteTipo: string | null;
 		resgateLimiteValor: number | null;
+		resgateRegraValorMinimo?: number | null;
 		acumuloPermitirViaPontoIntegracao: boolean;
 		acumuloPermitirViaIntegracao: boolean;
 	} | null;
@@ -38,10 +39,17 @@ export function getRedemptionLimitConfig(saldos: TClientLookUp[] | undefined | n
 		terminologia: programa?.terminologia ?? "DINHEIRO",
 		tipo: programa?.resgateLimiteTipo ?? null,
 		valor: programa?.resgateLimiteValor ?? null,
+		valorMinimoCompra: programa?.resgateRegraValorMinimo ?? 0,
 	};
 }
 
-export function getMaxCashbackToUse(available: number, saleValue: number, limitConfig: TRedemptionLimit): number {
+/**
+ * `minimumBaseValue`: valor que o servidor compara com o mínimo da compra — o valor informado da
+ * venda, antes do cupom (`input.sale.valor` na rota). Ausente = `saleValue`.
+ */
+export function getMaxCashbackToUse(available: number, saleValue: number, limitConfig: TRedemptionLimit, minimumBaseValue = saleValue): number {
+	// "A partir de": abaixo do mínimo da compra o cashback não vira desconto. O servidor confere o mesmo.
+	if (limitConfig.valorMinimoCompra > 0 && minimumBaseValue + 1e-9 < limitConfig.valorMinimoCompra) return 0;
 	let maxByLimit = saleValue;
 	if (limitConfig.tipo && limitConfig.valor !== null) {
 		if (limitConfig.tipo === "FIXO") {

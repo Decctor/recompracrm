@@ -67,6 +67,19 @@ export default function CashbackProgramsRedemptionBlock({ cashbackProgram, updat
 							) : null}
 						</div>
 						<p className="text-xs text-muted-foreground">{limitHint}</p>
+						<div className="w-full sm:w-1/2 pt-1">
+							<NumberInput
+								value={cashbackProgram.resgateRegraValorMinimo ?? 0}
+								label="VALOR MÍNIMO DA COMPRA (R$)"
+								placeholder="Ex: 200"
+								handleChange={(value) => updateCashbackProgram({ resgateRegraValorMinimo: value })}
+							/>
+						</div>
+						<p className="text-xs text-muted-foreground">
+							{(cashbackProgram.resgateRegraValorMinimo ?? 0) > 0
+								? `O desconto em ${unitLabel} só vale em compras a partir desse valor (antes do desconto).`
+								: `Sem mínimo: o desconto em ${unitLabel} vale em qualquer compra.`}
+						</p>
 					</div>
 				) : null}
 			</div>

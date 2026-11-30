@@ -28,6 +28,8 @@ export type TRedemptionLimit = {
 	terminologia: TCashbackProgramTerminologyEnum;
 	tipo: string | null;
 	valor: number | null;
+	/** Valor mínimo da compra (antes do cashback) para resgatar; 0 = sem mínimo. */
+	valorMinimoCompra: number;
 };
 
 export type TClientData = TClientByLookupOutput["data"];

@@ -1,5 +1,6 @@
 import { AdjustmentRow, DiscountTotalHelpers } from "@/components/Sales/AdjustmentRow";
 import { Button } from "@/components/ui/button";
+import { getCashbackRedemptionMaximum, getCashbackRedemptionMinimumBlockReason } from "@/lib/cashback/client-position";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { formatToMoney } from "@/lib/formatting";
@@ -31,16 +32,21 @@ function CashbackRedemptionBlock({ saleState, clientId, organizationCashbackProg
 	});
 
 	const cashbackSaldoDisponivel = clientCashbackBalance?.saldoValorDisponivel ?? 0;
-	const cashbackMaxByRule = (() => {
-		if (!organizationCashbackProgram?.resgateLimiteTipo || organizationCashbackProgram.resgateLimiteValor === null) {
-			return Number.POSITIVE_INFINITY;
-		}
-		if (organizationCashbackProgram.resgateLimiteTipo === "FIXO") {
-			return Math.max(0, organizationCashbackProgram.resgateLimiteValor);
-		}
-		return Math.max(0, (saleState.valorAntesCashback * organizationCashbackProgram.resgateLimiteValor) / 100);
-	})();
-	const cashbackResgateMaximo = Math.max(0, Math.min(cashbackSaldoDisponivel, cashbackMaxByRule, saleState.valorAntesCashback));
+	// Mesma regra que a confirmação da venda confere: mínimo da compra, limite e saldo. O mínimo é
+	// comparado como a confirmação o faz, sobre o total da venda antes do cashback, acréscimos
+	// incluídos (`valorTotal + resgate`); o teto continua sobre os itens.
+	const cashbackMinimumBase = saleState.valorAntesCashback + saleState.acrescimosTotal;
+	const cashbackMinimumReason = organizationCashbackProgram
+		? getCashbackRedemptionMinimumBlockReason({ program: organizationCashbackProgram, valueBeforeCashback: cashbackMinimumBase })
+		: null;
+	const cashbackResgateMaximo = organizationCashbackProgram
+		? getCashbackRedemptionMaximum({
+				program: organizationCashbackProgram,
+				availableBalance: cashbackSaldoDisponivel,
+				valueBeforeCashback: saleState.valorAntesCashback,
+				minimumBaseValue: cashbackMinimumBase,
+			})
+		: 0;
 	// Programa ausente/inativo e modalidade de desconto desabilitada não chegam aqui: o bloco
 	// inteiro não é montado nesses casos (ver SummarySection).
 	const cashbackDisabledReason =
@@ -48,7 +54,9 @@ function CashbackRedemptionBlock({ saleState, clientId, organizationCashbackProg
 			? "Remova as recompensas para aplicar desconto em cashback."
 			: cashbackSaldoDisponivel <= 0
 				? "Cliente sem saldo de cashback disponível."
-				: cashbackResgateMaximo <= 0
+				: cashbackMinimumReason
+					? cashbackMinimumReason
+					: cashbackResgateMaximo <= 0
 					? "Não há valor disponível para resgate nesta venda."
 					: null;
 	const isCashbackDisabled = isCashbackBalanceLoading || !!cashbackDisabledReason;

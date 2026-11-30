@@ -10,6 +10,7 @@ import { publishPendingCampaignEventsSafely } from "@/lib/campaigns/events/queue
 import { waitUntil } from "@vercel/functions";
 import { applyCashbackRedemptionFIFO } from "@/lib/cashback/redemption";
 import { getCashbackRedemptionBlockReason } from "@/lib/cashback/redemption-policy";
+import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
 import { type TCouponCartItem, type TCouponRedemptionSurface, evaluateCouponAgainstCart } from "@/lib/coupons/engine";
 import type { TCouponGiftSelection, TCouponBenefitSnapshot } from "@/schemas/coupons";
 import { readCouponItemIdentity, readCouponItemBasePrice } from "@/lib/coupons/gifts";
@@ -552,12 +553,13 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 			if (!program.modalidadeDescontosPermitida) throw new createHttpError.BadRequest("Resgate de cashback nao permitido para esta venda.");
 			const surfaceBlockReason = getCashbackRedemptionBlockReason({ program, surface: input.saleCashbackRedemptionSurface ?? "POS" });
 			if (surfaceBlockReason) throw new createHttpError.Forbidden(surfaceBlockReason);
-			if (program.resgateLimiteTipo && program.resgateLimiteValor !== null && program.resgateLimiteValor !== undefined) {
-				const saleValueBeforeCashback = sale.valorTotal + redemptionValue;
-				const maxAllowed =
-					program.resgateLimiteTipo === "FIXO" ? program.resgateLimiteValor : (saleValueBeforeCashback * program.resgateLimiteValor) / 100;
-				if (redemptionValue > maxAllowed) throw new createHttpError.BadRequest("Valor de resgate excede o limite permitido.");
-			}
+			const ruleViolation = getCashbackRedemptionRuleViolation({
+				program,
+				redemptionValue,
+				valueBeforeCashback: sale.valorTotal + redemptionValue,
+				terminology: program.terminologia,
+			});
+			if (ruleViolation) throw new createHttpError.BadRequest(ruleViolation);
 
 			const redemptionResult = await applyCashbackRedemptionFIFO({
 				tx,

@@ -56,6 +56,7 @@ export function useCashbackProgramState({ initialState }: TUseCashbackProgramSta
 				expiracaoRegraValidadeValor: initialState?.cashbackProgram?.expiracaoRegraValidadeValor ?? 0,
 				resgateLimiteTipo: initialState?.cashbackProgram?.resgateLimiteTipo ?? null,
 				resgateLimiteValor: initialState?.cashbackProgram?.resgateLimiteValor ?? null,
+				resgateRegraValorMinimo: initialState?.cashbackProgram?.resgateRegraValorMinimo ?? 0,
 			},
 			cashbackProgramPrizes: initialState?.cashbackProgramPrizes ?? [],
 		};
