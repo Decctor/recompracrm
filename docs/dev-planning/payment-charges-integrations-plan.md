@@ -1090,8 +1090,8 @@ POST após resposta perdida. A migração `0168_asaas_integration.sql` adiciona 
 `registro_enviado_em`/`estorno_enviado_em` no registro. Reservas condicionais antes do HTTP impedem
 dois envios concorrentes e sobrevivem a crashes e retries do admin. Reconsulta paginada recupera
 o pagamento quando encontrado; ausência após envio e referências duplicadas exigem conciliação,
-sem encerrar o registro para emitir outro. Essa migração está **não aplicada** e deve preceder o
-deploy via `scripts/apply-sql-migration.ts`.
+sem encerrar o registro para emitir outro. Essa migração foi **aplicada no banco compartilhado em
+30/11/2026**, após autorização, via `scripts/apply-sql-migration.ts`; enum e colunas foram conferidos.
 
 Webhook por integração: `/api/integrations/asaas/webhook/<integracaoId>`, autenticado pelo header
 `asaas-access-token` com segredo dedicado exibido uma única vez ao conectar (somente hash no banco).

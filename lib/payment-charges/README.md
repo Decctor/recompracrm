@@ -481,6 +481,10 @@ integrações, contas, cobranças, registros e eventos relacionados; nenhuma tab
 - `POST /payments` cria uma cobrança avulsa com `externalReference = registroId`, em reais.
   O pagador precisa de CPF/CNPJ; o adaptador localiza ou cria o cliente antes da cobrança.
   A página hospedada pelo Asaas coleta o pagamento; dados de cartão não passam pelo RecompraCRM.
+- Sem `callback.successUrl`: o Asaas recusa (`invalid_object`) URL fora do domínio cadastrado nos
+  dados comerciais da conta da loja, que é o site da loja e não o nosso. O pagador fica na fatura do
+  Asaas; o link `/pagamento/<token>` continua mostrando o status. Erros do Asaas registram só
+  operação, status e `errors[].code`, nunca a descrição (pode ecoar dados do pagador).
 - Um método por cobrança: Pix, cartão à vista ou boleto. Não usamos `UNDEFINED`, que permite
   escolher os métodos habilitados na conta, sem limitar a seleção ao snapshot local. PDV oferece
   os três; a loja online mantém seu contrato de Pix/cartão e escolhe um deles para o Asaas.
@@ -515,10 +519,12 @@ de contabilizar. Não existe repetição automática de uma mutação ambígua.
 ### Implantação e webhook
 
 1. Aplicar `drizzle/0168_asaas_integration.sql` com `scripts/apply-sql-migration.ts` **antes do deploy**:
-   adiciona `ASAAS` ao enum e duas colunas de reserva em `payment_charge_orders`. **Não aplicada
-   durante esta implementação.** Não há criação de tabelas nem migração de credenciais existentes.
+   adiciona `ASAAS` ao enum e duas colunas de reserva em `payment_charge_orders`. **Aplicada no
+   banco compartilhado em 30/11/2026**, com enum e colunas conferidos após a execução autorizada.
+   Não há criação de tabelas nem migração de credenciais existentes.
 2. Preservar `INTEGRATION_SECRETS_KEY`, `NEXT_PUBLIC_APP_URL`, cron e allowlist existentes.
    Habilitar somente a organização de homologação; conectar uma chave do ambiente escolhido.
+
 3. No Asaas, cadastrar webhook POST para
    `https://<dominio>/api/integrations/asaas/webhook/<integracaoId>`. Copiar o token exibido na conexão
    para **Auth Token**; o Asaas envia `asaas-access-token`. Nunca usar a API Key nesse campo.
@@ -526,6 +532,12 @@ de contabilizar. Não existe repetição automática de uma mutação ambígua.
    `PAYMENT_OVERDUE`, `PAYMENT_DELETED`, `PAYMENT_REFUNDED`, `PAYMENT_REFUND_IN_PROGRESS`,
    `PAYMENT_PARTIALLY_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`, `PAYMENT_CHARGEBACK_DISPUTE`,
    `PAYMENT_AWAITING_CHARGEBACK_REVERSAL`. A tela de conexão mostra a lista para copiar.
+
+Em 30/11/2026, a chave de cifragem foi substituída com autorização após consultas confirmarem
+zero configurações cifradas e zero cobranças remotas no banco. A nova chave foi salva nos
+`.env.local` ignorados do worktree e do checkout principal e atualizada como segredo de Production
+na Vercel. Não versionar seu valor. Rotação futura com dados existentes exige recifragem e
+tratamento dos links assinados antes da troca.
 
 O endpoint autentica antes de arquivar em `external_events` (origem `ASAAS`, varchar existente).
 Processa em `waitUntil`, resolve somente registros da integração e reconsulta a API com a chave
@@ -536,7 +548,7 @@ Homologar: permissões da API Key e formato de `/wallets/`; métodos realmente h
 e o `billingType` resultante; valores e datas de líquido;
 corrida pagar/excluir; devolução integral/parcial/pendente e devolução assistida de boleto;
 reentrega do webhook, reinício após envio e consulta por referência imediatamente após criação.
-Só testes com fakes foram executados; nenhuma API, chave real ou banco foi acessado.
+Os testes automatizados usam fakes; a homologação externa em Sandbox está registrada abaixo.
 
 Referências: [criar cobrança](https://docs.asaas.com/reference/criar-nova-cobranca),
 [WalletId](https://docs.asaas.com/reference/recuperar-walletid),
@@ -563,6 +575,14 @@ Após autorização no painel, a consulta de 30/11/2026 confirmou `status = REFU
 `refunds.status = DONE`, valor R$ 10,00. O adaptador retornou `ESTORNADO`; a verificação fez somente
 consultas, sem enviar outro pedido de estorno. Conclusão integral da devolução Pix validada.
 
+Fluxo pela tela, 30/11/2026 (app local, organização RecompraCRM, conexão Asaas Sandbox): venda de
+R$ 12,00 no PDV com "Enviar link Pix", link `/pagamento/<token>`, cadastro do pagador e
+redirecionamento para a fatura Sandbox. O primeiro registro falhou em `POST /payments` com
+`invalid_object` por causa do `callback.successUrl` (domínio não cadastrado na conta); corrigido
+removendo o callback. Após `/sandbox/payment/<id>/confirm`, o worker (`/api/cron/payment-charges`)
+conciliou: registro `PAGO`, cobrança `CONSUMIDA`, Pix R$ 12,00; a venda mostra o pagamento recebido
+e a página pública "Pagamento confirmado". `dataPagamento` fica nulo (o Asaas só informa a data);
+as taxas aguardam o crédito do valor líquido.
+
 Ainda não validados externamente: pagamento efetivo pela fatura de cartão; entrega de webhook
-ao app local; consumo/contabilidade no PDV ou loja com banco
-de desenvolvimento. Pagamentos de teste e saldo fictício foram preservados para auditoria.
+ao app local; fluxo da loja online. Pagamentos de teste e saldo fictício foram preservados para auditoria.
