@@ -8,6 +8,8 @@ import AsaasConnections from "@/components/PaymentCharges/AsaasConnections";
 import StripeConnections from "@/components/PaymentCharges/StripeConnections";
 import PagarmeConnections from "@/components/PaymentCharges/PagarmeConnections";
 import BradescoConnections from "@/components/PaymentCharges/BradescoConnections";
+import { usePaymentChargesAvailability } from "@/lib/queries/payment-charges";
+import { IntegrationCategorySection } from "./_components/IntegrationCategorySection";
 
 const PROVIDERS: TIntegrationProviderCardModel[] = DATA_SOURCE_INTEGRATION_PROVIDERS.map((provider) => ({
 	id: provider.id,
@@ -30,34 +32,38 @@ type IntegrationsPageProps = {
 
 export default function IntegrationsPage({ sessionUser: _sessionUser, membership }: IntegrationsPageProps) {
 	const { connect, canManage, connectDialogs } = useDataSourceIntegrationConnect({ membership });
+	const paymentCharges = usePaymentChargesAvailability();
 
 	return (
 		<div className="flex h-full w-full flex-col gap-3 p-2 lg:p-4">
-			<div className="flex w-full flex-col border-b pb-4">
-				<h1 className="text-xl font-semibold tracking-tight">Integrações</h1>
-				<p className="text-sm text-muted-foreground">Conecte e gerencie as integrações da sua organização com plataformas externas.</p>
+			{/* Título e descrição vêm do cabeçalho do layout (config/index.ts); a página começa nas categorias. */}
+			<div className="flex w-full flex-col gap-10">
+				<IntegrationCategorySection id="VENDAS_DADOS">
+					{PROVIDERS.map((provider) => {
+						const isConnected = membership.organizacao.integracoes.some((integration) => integration.ativo && integration.tipo === provider.id);
+
+						return (
+							<IntegrationProviderCard
+								key={provider.id}
+								provider={provider}
+								isConnected={isConnected}
+								canManage={canManage}
+								onConnect={() => connect(provider.id)}
+							/>
+						);
+					})}
+				</IntegrationCategorySection>
+
+				{/* Cobranças remotas só existem para organizações liberadas (lib/payment-charges/release.ts). */}
+				{paymentCharges.enabled ? (
+					<IntegrationCategorySection id="PAGAMENTOS">
+						<PagarmeConnections canManage={canManage} />
+						<StripeConnections canManage={canManage} />
+						<AsaasConnections canManage={canManage} />
+						<BradescoConnections canManage={canManage} />
+					</IntegrationCategorySection>
+				) : null}
 			</div>
-
-			<div className="flex w-full flex-wrap items-stretch gap-x-6 gap-y-4">
-				{PROVIDERS.map((provider) => {
-					const isConnected = membership.organizacao.integracoes.some((integration) => integration.ativo && integration.tipo === provider.id);
-
-					return (
-						<IntegrationProviderCard
-							key={provider.id}
-							provider={provider}
-							isConnected={isConnected}
-							canManage={canManage}
-							onConnect={() => connect(provider.id)}
-						/>
-					);
-				})}
-			</div>
-
-			<PagarmeConnections canManage={canManage} />
-			<StripeConnections canManage={canManage} />
-			<AsaasConnections canManage={canManage} />
-			<BradescoConnections canManage={canManage} />
 			{connectDialogs}
 		</div>
 	);

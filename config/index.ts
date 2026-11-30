@@ -1008,7 +1008,7 @@ export const AppRoutes = [
 	{
 		path: "/dashboard/integrations",
 		title: "Integrações",
-		description: "Conexões com ERPs e canais de venda do seu negócio.",
+		description: "Conexões com sistemas de gestão, canais de venda e contas de pagamento do seu negócio.",
 	},
 	{
 		path: "/dashboard/customers/portfolios",
