@@ -59,6 +59,7 @@ async function getPublicPaymentCharge({ token }: { token: string }) {
 	return {
 		data: {
 			id: charge.id,
+			provedor: charge.integracao.tipo,
 			boleto:
 				config?.tipo === "BRADESCO_COBRANCA" && open
 					? {

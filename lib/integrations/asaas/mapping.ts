@@ -88,6 +88,7 @@ export function buildAsaasPayment(input: TRegisterChargeOrderInput, customerId: 
 		interest: { value: 0 },
 		fine: { value: 0 },
 		discount: { value: 0 },
-		...(input.urlRetorno ? { callback: { successUrl: input.urlRetorno, autoRedirect: true } } : {}),
+		// No `callback`: Asaas refuses (invalid_object) a successUrl outside the domain registered in the
+		// store's own commercial data, which is the store's site, not ours. The payer stays on the Asaas invoice.
 	};
 }

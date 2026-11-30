@@ -20,6 +20,11 @@ const labels = {
 	CANCELADA: "Cobrança cancelada",
 	INCERTA: "Pagamento em análise",
 };
+const checkoutProviderNames: Partial<Record<TGetPublicPaymentChargeOutput["data"]["provedor"], string>> = {
+	PAGARME: "da Pagar.me",
+	STRIPE_CONNECT: "da Stripe",
+	ASAAS: "do Asaas",
+};
 export default function PaymentPage({ token }: { token: string }) {
 	const [payer, setPayer] = useState({ nome: "", documento: "", email: "", telefone: "" });
 	const charge = useQuery({
@@ -121,7 +126,7 @@ export default function PaymentPage({ token }: { token: string }) {
 									{pay.isPending ? "Preparando pagamento..." : "Pagar"}
 								</Button>
 								<p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-									<LockKeyhole className="size-3" /> Você continuará no checkout seguro da Pagar.me.
+									<LockKeyhole className="size-3" /> Você continuará no checkout seguro {checkoutProviderNames[data.provedor] ?? "do provedor de pagamento"}.
 								</p>
 							</form>
 						) : data.status === "CONSUMIDA" ? (

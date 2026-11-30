@@ -86,7 +86,9 @@ test("gross payment and actual method reach shared divergence checks; no made-up
 	assert.equal(mapAsaasPayment({ ...payment, status: "RECEIVED", refunds: [{ status: "DONE", value: 20 }] }).provedorStatus, "PARTIALLY_REFUNDED");
 });
 test("registration is one-off, disables inherited interest and uses stable local reference", () => {
-	const body = buildAsaasPayment(input, "cus_test");
+	const body = buildAsaasPayment({ ...input, urlRetorno: "https://www.recompracrm.com.br/pagamento/token" }, "cus_test");
+	// Asaas rejects a successUrl outside the store account's registered domain.
+	assert.equal("callback" in body, false);
 	assert.equal(body.externalReference, "registro");
 	assert.equal(body.value, 100);
 	assert.equal(body.dueDate, "2026-12-02");
@@ -244,6 +246,19 @@ test("HTTP wrapper uses correct host, encrypted token and safe error classificat
 			createAsaasClient({ ambiente: "SANDBOX", chaveSecreta: secret }, async () => new Response("sensitive body", { status })).request("/payments"),
 			(error) => error instanceof AsaasRequestError && error.definitive === (status === 400) && !error.message.includes("sensitive"),
 		);
+	await assert.rejects(
+		createAsaasClient({ ambiente: "SANDBOX", chaveSecreta: secret }, async () =>
+			Response.json(
+				{ errors: [{ code: "invalid_billingType", description: "CPF 52998224725 sensitive" }, { code: "bad code <script>" }] },
+				{ status: 400 },
+			),
+		).request("/customers?cpfCnpj=52998224725", "POST", {}),
+		(error) =>
+			error instanceof AsaasRequestError &&
+			error.message === "Solicitação Asaas não concluída (POST /customers · 400: invalid_billingType)." &&
+			!error.message.includes("sensitive") &&
+			!error.message.includes("52998224725"),
+	);
 });
 test("sanitization drops provider secrets", () => {
 	assert.equal("secret" in AsaasPaymentSchema.parse({ ...payment, secret: "never persist" }), false);
