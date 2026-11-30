@@ -867,6 +867,7 @@ function importedSale(overrides: Partial<TPersistedSaleForEffects> = {}): TPersi
 		previouslyValid: false,
 		becameValid: true,
 		nowCanceled: false,
+		lostValidity: false,
 		skipped: false,
 		managedFiscalEmissionCandidate: false,
 		previousTotalPurchaseCount: 1,

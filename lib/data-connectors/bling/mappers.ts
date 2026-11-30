@@ -60,20 +60,22 @@ function normalizeSituacaoNumber(value: string | number | null | undefined) {
  * `situacao.valor` é o tipo padrão do Bling, herdado também pelas situações personalizadas;
  * `situacao.id` identifica a situação (as padrão têm id fixo). O detalhe do pedido não traz `nome`.
  */
-const BLING_SITUACAO_VALOR = { EM_ABERTO: 0, ATENDIDO: 1, CANCELADO: 2 } as const;
-const BLING_SITUACAO_ID = { EM_ABERTO: 6, ATENDIDO: 9, CANCELADO: 12 } as const;
+const BLING_SITUACAO_VALOR = { ATENDIDO: 1, CANCELADO: 2 } as const;
+const BLING_SITUACAO_ID = { ATENDIDO: 9, CANCELADO: 12 } as const;
 
 /**
  * Classifica pelos números da situação. Até 2026-11-21 a regra comparava o texto montado
  * "valor - id" (ex.: "1 - 9") com "1"/"9" isolados e nunca casava: pedido Atendido ficava sem
  * status (deixava de contar como compra) e Cancelado não era reconhecido como cancelamento.
  *
- * - Atendido (valor 1, qualquer id): venda válida.
- * - Em aberto: válida só na situação padrão (id 6), não nas personalizadas derivadas dela
- *   (ex.: "aguardando pagamento") — regra de 451c317b.
+ * - Atendido (valor 1, qualquer id): venda válida. É a venda efetivada para o próprio Bling — vai
+ *   para Atendido ao gerar a nota, e o Frente de Caixa não fecha com venda em outra situação.
  * - Cancelado (valor 2, qualquer id): cancelada.
- * - Sem números: o nome decide, quando vier. Demais situações (Em digitação, Em andamento…): nem
- *   válida nem cancelada.
+ * - Demais situações (Em aberto, Em digitação, Em andamento, Verificado…): nem válida nem
+ *   cancelada. Até 2026-11-30 "Em aberto" padrão (id 6) contava como venda — regra de 451c317b —,
+ *   mas é só o estado inicial de todo pedido: um pedido aberto e depois devolvido para "Em
+ *   digitação" ficava com o cashback creditado.
+ * - Sem números: o nome decide, quando vier.
  */
 export function classifyBlingSaleSituacao(situacao: TBlingSale["situacao"]): { isValidSale: boolean; isCanceled: boolean } {
 	const valor = normalizeSituacaoNumber(situacao?.valor);
@@ -82,8 +84,6 @@ export function classifyBlingSaleSituacao(situacao: TBlingSale["situacao"]): { i
 	if (valor === BLING_SITUACAO_VALOR.CANCELADO || (valor === null && id === BLING_SITUACAO_ID.CANCELADO))
 		return { isValidSale: false, isCanceled: true };
 	if (valor === BLING_SITUACAO_VALOR.ATENDIDO || (valor === null && id === BLING_SITUACAO_ID.ATENDIDO))
-		return { isValidSale: true, isCanceled: false };
-	if (id === BLING_SITUACAO_ID.EM_ABERTO && (valor === BLING_SITUACAO_VALOR.EM_ABERTO || valor === null))
 		return { isValidSale: true, isCanceled: false };
 	if (valor !== null || id !== null) return { isValidSale: false, isCanceled: false };
 

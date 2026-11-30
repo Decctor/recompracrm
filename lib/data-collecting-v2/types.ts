@@ -94,6 +94,13 @@ export type TPersistedSaleForEffects = {
 	becameValid: boolean;
 	nowCanceled: boolean;
 	/**
+	 * Era venda confirmada e deixou de ser NESTE sync sem ser cancelada — ex.: pedido Bling
+	 * atendido devolvido para "Em digitação". O cashback da venda é estornado; se ela voltar a
+	 * valer, `becameValid` acumula de novo. Canal gerenciado nunca chega aqui: lá o status
+	 * comercial não regride.
+	 */
+	lostValidity: boolean;
+	/**
 	 * Assinatura da projeção de persistência bateu com a carimbada — nenhuma escrita foi
 	 * feita NESTE sync. Assinatura igual prova que a transação de import deste exato estado
 	 * já commitou antes, então os efeitos (que são por-transição, mas `nowCanceled` é estado)

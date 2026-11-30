@@ -14,6 +14,16 @@ export const SALE_CLIENT_REASSIGNMENT_CASHBACK_REASON = "VENDA_REATRIBUIDA";
 export const notReversedByClientReassignment = () =>
 	sql`coalesce(${cashbackProgramTransactions.metadados}->>'motivoExpiracao', '') <> ${SALE_CLIENT_REASSIGNMENT_CASHBACK_REASON}`;
 
+/**
+ * Motivo dos ACÚMULOs estornados porque a venda deixou de ser confirmada sem ser cancelada (pedido
+ * Bling atendido devolvido para "Em digitação"). Também não bloqueia a guarda: se a venda voltar a
+ * valer, ela acumula de novo — descontado o que o cliente já consumiu das rodadas estornadas.
+ */
+export const SALE_UNCONFIRMED_CASHBACK_REASON = "VENDA_DESCONFIRMADA";
+
+const blocksReaccumulation = () =>
+	sql`coalesce(${cashbackProgramTransactions.metadados}->>'motivoExpiracao', '') not in (${SALE_CLIENT_REASSIGNMENT_CASHBACK_REASON}, ${SALE_UNCONFIRMED_CASHBACK_REASON})`;
+
 type TProgramSnapshot = {
 	id: string;
 	acumuloTipo: string;
@@ -80,6 +90,44 @@ export async function ensureCashbackBalanceForClient({
 	return insertedBalance[0]!;
 }
 
+function normalizeCashbackValue(value: number) {
+	return Math.round((value + Number.EPSILON) * 1_000_000) / 1_000_000;
+}
+
+/**
+ * O que o cliente ficou das rodadas desta venda estornadas por desconfirmação: o acúmulo original
+ * menos o estorno. Sobra quando ele já tinha gasto parte antes do estorno — o estorno só leva o
+ * saldo restante —, e é descontado do novo acúmulo para a venda não pagar duas vezes.
+ * O CANCELAMENTO de acúmulo é negativo; o de resgate restaurado (positivo) não entra.
+ */
+async function getCashbackKeptFromUnconfirmedRounds({
+	tx,
+	orgId,
+	clientId,
+	saleId,
+}: {
+	tx: DBTransaction;
+	orgId: string;
+	clientId: string;
+	saleId: string;
+}) {
+	const [row] = await tx
+		.select({ kept: sql<number>`coalesce(sum(${cashbackProgramTransactions.valor}), 0)::double precision` })
+		.from(cashbackProgramTransactions)
+		.where(
+			and(
+				eq(cashbackProgramTransactions.organizacaoId, orgId),
+				eq(cashbackProgramTransactions.vendaId, saleId),
+				eq(cashbackProgramTransactions.clienteId, clientId),
+				sql`(
+					(${cashbackProgramTransactions.tipo} = 'ACÚMULO' and ${cashbackProgramTransactions.metadados}->>'motivoExpiracao' = ${SALE_UNCONFIRMED_CASHBACK_REASON})
+					or (${cashbackProgramTransactions.tipo} = 'CANCELAMENTO' and ${cashbackProgramTransactions.valor} < 0 and ${cashbackProgramTransactions.metadados}->>'motivo' = ${SALE_UNCONFIRMED_CASHBACK_REASON})
+				)`,
+			),
+		);
+	return Math.max(0, row?.kept ?? 0);
+}
+
 export async function accumulateCashbackForClient({
 	tx,
 	orgId,
@@ -125,7 +173,7 @@ export async function accumulateCashbackForClient({
 				eq(cashbackProgramTransactions.vendaId, saleId),
 				eq(cashbackProgramTransactions.clienteId, clientId),
 				eq(cashbackProgramTransactions.tipo, "ACÚMULO"),
-				notReversedByClientReassignment(),
+				blocksReaccumulation(),
 			),
 			columns: { id: true },
 		});
@@ -142,13 +190,15 @@ export async function accumulateCashbackForClient({
 	}
 
 	const accumulationValueToUse = accumulationValueOverride ?? program.acumuloValor;
-	const accumulatedValue = calculateAccumulatedCashbackValue({
+	const calculatedValue = calculateAccumulatedCashbackValue({
 		accumulationType: program.acumuloTipo,
 		accumulationValue: accumulationValueToUse,
 		minimumSaleValue: program.acumuloRegraValorMinimo,
 		saleValue,
 		accrualBase,
 	});
+	const keptFromUnconfirmedRounds = saleId ? await getCashbackKeptFromUnconfirmedRounds({ tx, orgId, clientId, saleId }) : 0;
+	const accumulatedValue = Math.max(0, normalizeCashbackValue(calculatedValue - keptFromUnconfirmedRounds));
 
 	if (accumulatedValue <= 0) {
 		return {

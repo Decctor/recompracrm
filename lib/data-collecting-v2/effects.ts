@@ -1,4 +1,4 @@
-import { accumulateCashbackForClient } from "@/lib/cashback/accumulation";
+import { accumulateCashbackForClient, SALE_UNCONFIRMED_CASHBACK_REASON } from "@/lib/cashback/accumulation";
 import { resolveIntegratedSaleAccrual } from "@/lib/cashback/payment-accrual";
 import { reverseSaleCashback } from "@/lib/cashback/reverse-sale-cashback";
 import { recordPurchaseCampaignEvent } from "@/lib/campaigns/events/purchases";
@@ -140,6 +140,19 @@ export async function processDataCollectingV2Effects({
 				clientId: persistedSale.clientId,
 				organizationId,
 				reason: "VENDA_CANCELADA",
+			});
+		}
+
+		// Cashback é só de venda confirmada: a que deixou de valer sem cancelar (pedido Bling atendido
+		// devolvido para "Em digitação") perde o acúmulo. Se voltar a valer, `becameValid` acumula de novo.
+		if (options.processCashback && persistedSale.lostValidity && persistedSale.clientId) {
+			await reverseSaleCashback({
+				tx,
+				saleId: persistedSale.id,
+				clientId: persistedSale.clientId,
+				organizationId,
+				reason: SALE_UNCONFIRMED_CASHBACK_REASON,
+				scope: "accumulations",
 			});
 		}
 
