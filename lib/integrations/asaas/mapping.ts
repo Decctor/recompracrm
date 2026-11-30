@@ -37,12 +37,22 @@ export function mapAsaasPayment(payload: unknown) {
 	if (payment.status === "RECEIVED_IN_CASH" || payment.billingType === "RECEIVED_IN_CASH")
 		throw new Error("Recebimento manual no Asaas exige conciliação; não comprova recebimento pelo provedor.");
 	const paid = ASAAS_PAID_STATUSES.includes(payment.status);
+	const pendingRefund = payment.refunds?.find((refund) => ["PENDING", "AWAITING_CRITICAL_ACTION_AUTHORIZATION"].includes(refund.status));
 	if (!paid && !["REFUNDED", "PENDING", "OVERDUE", "AWAITING_RISK_ANALYSIS", "AUTHORIZED"].includes(payment.status))
 		throw new Error("Estado Asaas não reconhecido. Concilie antes de alterar a cobrança.");
 	return PaymentChargeObservationSchema.parse({
 		versao: 1,
 		status: payment.status === "REFUNDED" ? "ESTORNADO" : paid ? "PAGO" : payment.deleted ? "CANCELADO" : "REGISTRADO",
-		provedorStatus: payment.refunds?.some((row) => row.status === "DONE") && payment.status !== "REFUNDED" ? "PARTIALLY_REFUNDED" : payment.status,
+		provedorStatus:
+			payment.status === "REFUNDED" || payment.status.includes("CHARGEBACK")
+				? payment.status
+				: pendingRefund
+					? pendingRefund.status === "PENDING"
+						? "REFUND_IN_PROGRESS"
+						: pendingRefund.status
+					: payment.refunds?.some((row) => row.status === "DONE")
+						? "PARTIALLY_REFUNDED"
+						: payment.status,
 		provedorPedidoId: payment.id,
 		valorPago: paid ? payment.value : null,
 		metodo:

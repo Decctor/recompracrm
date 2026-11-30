@@ -99,6 +99,7 @@ async function getAdminPaymentCharges() {
 								"AWAITING_CHARGEBACK_REVERSAL",
 								"REFUND_REQUESTED",
 								"REFUND_IN_PROGRESS",
+								"AWAITING_CRITICAL_ACTION_AUTHORIZATION",
 								"PARTIALLY_REFUNDED",
 								PAGARME_REFUNDED_ON_CANCEL,
 							]),

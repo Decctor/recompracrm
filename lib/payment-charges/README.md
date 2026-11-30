@@ -544,3 +544,21 @@ Referências: [criar cobrança](https://docs.asaas.com/reference/criar-nova-cobr
 [eventos](https://docs.asaas.com/docs/webhook-para-cobrancas),
 [estornos](https://docs.asaas.com/docs/estornos),
 [devolução assistida de boleto](https://docs.asaas.com/changelog/endpoint-para-estorno-de-boleto).
+
+### Homologação parcial em Sandbox — 30/11/2026
+
+O adaptador foi exercitado localmente contra a API Sandbox, sem carregar `.env` nem acessar banco.
+Validados: identidade da carteira; criação de Pix, boleto e cartão; busca por referência e
+recuperação do mesmo registro; cancelamento dos três métodos; pagamento simulado de Pix/boleto;
+cancelamento após pagamento preservando `PAGO`; taxas com bruto R$ 10,00 e líquido R$ 9,01.
+Um erro HTTP 500 no cancelamento de boleto foi recuperado em nova consulta/tentativa, sem reemissão.
+
+O estorno Pix foi aceito com saldo de teste disponível, mas o item em `refunds` ficou em
+`AWAITING_CRITICAL_ACTION_AUTHORIZATION`. Esse estado permanece `PAGO`, aparece como aviso no admin
+e não autoriza novo POST de estorno. Autorizar a ação crítica no painel Sandbox do Asaas antes de
+considerar a devolução concluída. O endpoint de simulação de confirmação de estorno recusou esse
+estado com “Não existe estorno pendente para esta cobrança”; ele não substitui essa autorização.
+
+Ainda não validados externamente: conclusão do estorno após autorização; pagamento efetivo pela
+fatura de cartão; entrega de webhook ao app local; consumo/contabilidade no PDV ou loja com banco
+de desenvolvimento. Pagamentos de teste e saldo fictício foram preservados para auditoria.

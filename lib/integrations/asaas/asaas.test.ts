@@ -95,6 +95,20 @@ test("registration is one-off, disables inherited interest and uses stable local
 	assert.deepEqual(body.interest, { value: 0 });
 	assert.throws(() => buildAsaasPayment({ ...input, metodosAceitos: ["PIX", "CARTAO_CREDITO"] }, "cus_test"), PaymentChargeProviderError);
 });
+
+test("pending refund authorization remains paid, surfaces its status and never submits twice", async () => {
+	for (const status of ["PENDING", "AWAITING_CRITICAL_ACTION_AUTHORIZATION"]) {
+		const payload = { ...payment, status: "RECEIVED", refunds: [{ status, value: 100 }] };
+		const observation = mapAsaasPayment(payload);
+		assert.equal(observation.status, "PAGO");
+		assert.equal(observation.provedorStatus, status === "PENDING" ? "REFUND_IN_PROGRESS" : status);
+		const api = provider(async (_path, method) => {
+			assert.equal(method, undefined);
+			return payload;
+		});
+		assert.equal((await api.refund!({ ...ref, estornoEnviadoEm: new Date() }, 100)).status, "PAGO");
+	}
+});
 test("lookup paginates and rejects ignored filters and duplicate references without writes", async () => {
 	let reads = 0;
 	const api = provider(async (path, method) => {
