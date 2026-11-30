@@ -22,6 +22,7 @@ import type { TUseSaleState } from "@/state-hooks/use-sale-state";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
 import { CalendarClock, Check, CheckCheck, Clock, Landmark, Plus, Wallet, X } from "lucide-react";
 import TerminalPicker from "./TerminalPicker";
+import RemoteChargePicker, { LOCAL_CHARGE_OPTION } from "./RemoteChargePicker";
 import { useOnlinePaymentIntegrations } from "@/lib/queries/payment-charges";
 import type { TGetPagarmeIntegrationsOutput } from "@/app/api/integrations/pagarme/route";
 import { useBradescoIntegrations } from "@/lib/queries/bradesco";
@@ -107,6 +108,49 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 	// dinheiro, onde o excesso é a nota entregue e o troco é legítimo).
 	const canUseRemaining =
 		!isRemaining && (saleState.valorRestante > 0.01 || (saleState.troco > 0 && !saleState.trocoCobertoPorDinheiro && payment.metodo !== "DINHEIRO"));
+	const remoteChargeValue = payment.cobrancaRemota
+		? `${payment.cobrancaRemota.integracaoId}:${payment.cobrancaRemota.metodosAceitos.length > 1 ? "ESCOLHE" : payment.cobrancaRemota.metodosAceitos[0]}`
+		: LOCAL_CHARGE_OPTION;
+	const isBradescoBoleto =
+		!!payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") &&
+		integrations.find((row) => row.id === payment.cobrancaRemota?.integracaoId)?.configuracao?.tipo === "BRADESCO_COBRANCA";
+	const selectedDueDate = payment.cobrancaRemota?.dataVencimento ? new Date(payment.cobrancaRemota.dataVencimento) : undefined;
+	function selectRemoteCharge(value: string) {
+		if (value === LOCAL_CHARGE_OPTION) {
+			saleState.updatePagamento(payment.id, { cobrancaRemota: null, metodo: "PIX", efetivacaoTipo: "IMEDIATA" });
+			return;
+		}
+		const [id, option] = value.split(":");
+		const config = integrations.find((integration) => integration.id === id)?.configuracao;
+		if (config?.tipo === "BRADESCO_COBRANCA") {
+			if (boletoBlockedReason) return;
+			const due = new Date();
+			due.setDate(due.getDate() + config.cobranca.prazoVencimentoDias);
+			const date = due.toISOString().slice(0, 10);
+			saleState.updatePagamento(payment.id, {
+				cobrancaRemota: { integracaoId: id, metodosAceitos: ["BOLETO", "PIX"], dataVencimento: `${date}T12:00:00.000Z` },
+				metodo: "BOLETO",
+				dispositivoId: null,
+				efetivacaoTipo: "PENDENTE",
+				totalParcelas: null,
+				contaFinanceiraId: config.contaFinanceiraId,
+				dataPrevisao: date,
+			});
+			return;
+		}
+		if (config?.tipo !== "PAGARME" && config?.tipo !== "STRIPE_CONNECT" && config?.tipo !== "ASAAS") return;
+		const methods =
+			option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO" | "BOLETO"];
+		saleState.updatePagamento(payment.id, {
+			cobrancaRemota: { integracaoId: id, metodosAceitos: methods },
+			metodo: methods.length === 1 ? methods[0] : "A_DEFINIR",
+			dispositivoId: null,
+			efetivacaoTipo: "PENDENTE",
+			totalParcelas: null,
+			contaFinanceiraId: null,
+			dataPrevisao: getTodayDateInputValue(),
+		});
+	}
 	return (
 		<div className="w-full flex flex-col gap-2 rounded-lg border px-2 py-2">
 			<div className="flex flex-wrap items-center gap-1.5 justify-between">
@@ -230,114 +274,9 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 				<p className="text-micro text-right text-muted-foreground">Nada a cobrar: os outros pagamentos já cobrem o total.</p>
 			) : null}
 			{storeCredit && payment.metodo === STORE_CREDIT_METHOD ? <StoreCreditHint storeCredit={storeCredit} /> : null}
-			{integrations.length > 0 ? (
-				<label className="flex flex-wrap items-center justify-end gap-2 text-xs">
-					Como cobrar
-					<select
-						aria-label="Como cobrar este pagamento"
-						className="max-w-full rounded-md border bg-background p-2"
-						value={
-							payment.cobrancaRemota
-								? `${payment.cobrancaRemota.integracaoId}:${payment.cobrancaRemota.metodosAceitos.length > 1 ? "ESCOLHE" : payment.cobrancaRemota.metodosAceitos[0]}`
-								: "LOCAL"
-						}
-						onChange={(event) => {
-							if (event.target.value === "LOCAL") {
-								saleState.updatePagamento(payment.id, { cobrancaRemota: null, metodo: "PIX", efetivacaoTipo: "IMEDIATA" });
-								return;
-							}
-							const [id, option] = event.target.value.split(":");
-							const config = integrations.find((integration) => integration.id === id)?.configuracao;
-							if (config?.tipo === "BRADESCO_COBRANCA") {
-								if (boletoBlockedReason) return;
-								const due = new Date();
-								due.setDate(due.getDate() + config.cobranca.prazoVencimentoDias);
-								const date = due.toISOString().slice(0, 10);
-								saleState.updatePagamento(payment.id, {
-									cobrancaRemota: { integracaoId: id, metodosAceitos: ["BOLETO", "PIX"], dataVencimento: `${date}T12:00:00.000Z` },
-									metodo: "BOLETO",
-									dispositivoId: null,
-									efetivacaoTipo: "PENDENTE",
-									totalParcelas: null,
-									contaFinanceiraId: config.contaFinanceiraId,
-									dataPrevisao: date,
-								});
-								return;
-							}
-							if (config?.tipo !== "PAGARME" && config?.tipo !== "STRIPE_CONNECT" && config?.tipo !== "ASAAS") return;
-							const methods =
-								option === "ESCOLHE" ? config.cobranca.metodos.filter((method) => method !== "BOLETO") : [option as "PIX" | "CARTAO_CREDITO" | "BOLETO"];
-							saleState.updatePagamento(payment.id, {
-								cobrancaRemota: { integracaoId: id, metodosAceitos: methods },
-								metodo: methods.length === 1 ? methods[0] : "A_DEFINIR",
-								dispositivoId: null,
-								efetivacaoTipo: "PENDENTE",
-								totalParcelas: null,
-								contaFinanceiraId: null,
-								dataPrevisao: getTodayDateInputValue(),
-							});
-						}}
-					>
-						<option value="LOCAL">Receber na loja</option>
-						{integrations.flatMap((integration) =>
-							integration.configuracao?.tipo === "PAGARME" ||
-							integration.configuracao?.tipo === "STRIPE_CONNECT" ||
-							integration.configuracao?.tipo === "ASAAS"
-								? [
-										(integration.configuracao.tipo === "STRIPE_CONNECT" || integration.configuracao.tipo === "ASAAS") &&
-										integration.configuracao.cobranca.metodos.includes("BOLETO") ? (
-											<option key={`${integration.id}:BOLETO`} value={`${integration.id}:BOLETO`}>
-												Enviar link boleto · {integration.apelido}
-											</option>
-										) : null,
-										integration.configuracao.cobranca.metodos.includes("PIX") ? (
-											<option key={`${integration.id}:PIX`} value={`${integration.id}:PIX`}>
-												Enviar link Pix · {integration.apelido}
-											</option>
-										) : null,
-										integration.configuracao.cobranca.metodos.includes("CARTAO_CREDITO") ? (
-											<option key={`${integration.id}:CARTAO_CREDITO`} value={`${integration.id}:CARTAO_CREDITO`}>
-												Enviar link cartão · {integration.apelido}
-											</option>
-										) : null,
-										integration.configuracao.tipo !== "ASAAS" &&
-										integration.configuracao.cobranca.metodos.filter((method) => method !== "BOLETO").length > 1 ? (
-											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`}>
-												Enviar link · cliente escolhe · {integration.apelido}
-											</option>
-										) : null,
-									]
-								: integration.configuracao?.tipo === "BRADESCO_COBRANCA"
-									? [
-											<option key={`${integration.id}:ESCOLHE`} value={`${integration.id}:ESCOLHE`} disabled={!!boletoBlockedReason}>
-												Emitir boleto · {integration.apelido}
-												{boletoBlockedReason ? ` · ${boletoBlockedReason}` : ""}
-											</option>,
-										]
-									: [],
-						)}
-					</select>
-				</label>
-			) : null}
-			{payment.cobrancaRemota?.metodosAceitos.includes("BOLETO") &&
-			integrations.find((row) => row.id === payment.cobrancaRemota?.integracaoId)?.configuracao?.tipo === "BRADESCO_COBRANCA" ? (
-				<label className="flex flex-col gap-1 text-xs">
-					Vencimento do boleto
-					<input
-						type="date"
-						value={payment.cobrancaRemota.dataVencimento?.slice(0, 10) ?? ""}
-						onChange={(event) =>
-							saleState.updatePagamento(payment.id, {
-								cobrancaRemota: { ...payment.cobrancaRemota!, dataVencimento: `${event.target.value}T12:00:00.000Z` },
-								dataPrevisao: event.target.value,
-							})
-						}
-					/>
-				</label>
-			) : null}
 			{boletoBlockedReason && integrations.some((row) => row.configuracao?.tipo === "BRADESCO_COBRANCA") ? (
-				<p className="text-xs text-muted-foreground">
-					{boletoBlockedReason}.{" "}
+				<p className="text-micro text-right text-muted-foreground">
+					Boleto Bradesco: {boletoBlockedReason.charAt(0).toLowerCase() + boletoBlockedReason.slice(1)}.{" "}
 					<a
 						className="underline"
 						href={saleState.state.cliente ? `/dashboard/customers/${encodeURIComponent(saleState.state.cliente.id)}` : "/dashboard/customers?view=database"}
@@ -349,9 +288,17 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 				</p>
 			) : null}
 
-			{shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
+			{integrations.length > 0 || shouldShowAccount || shouldShowInstallments || shouldShowTerminal || payment.efetivacaoTipo === "PENDENTE" ? (
 				<div className="w-full flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
-					{/* Ordem do modificador mais estrutural para o mais temporal: onde cai → como divide → quando entra. */}
+					{/* Ordem do modificador mais estrutural para o mais temporal: como cobra → onde cai → como divide → quando entra. */}
+					{integrations.length > 0 ? (
+						<RemoteChargePicker
+							integrations={integrations}
+							value={remoteChargeValue}
+							onChange={selectRemoteCharge}
+							boletoBlockedReason={boletoBlockedReason}
+						/>
+					) : null}
 					{shouldShowTerminal ? (
 						<TerminalPicker
 							terminals={terminals}
@@ -416,7 +363,32 @@ function PaymentCard({ saleState, payment, terminals, integrations, storeCredit,
 							</DropdownMenuContent>
 						</DropdownMenu>
 					) : null}
-					{payment.efetivacaoTipo === "PENDENTE" && !isTerminalCharge ? (
+					{isBradescoBoleto ? (
+						// O vencimento do boleto também é a previsão do recebimento: um seletor só.
+						<InteractiveInput.Root>
+							<InteractiveInput.Trigger>
+								<Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5 text-[0.7rem]">
+									<CalendarClock className="w-3.5 h-3.5 text-amber-600" />
+									{payment.cobrancaRemota?.dataVencimento
+										? `VENCIMENTO: ${formatDateAsLocale(payment.cobrancaRemota.dataVencimento.slice(0, 10))}`
+										: "DEFINIR VENCIMENTO"}
+								</Button>
+							</InteractiveInput.Trigger>
+							<InteractiveInput.Content align="end">
+								<InteractiveInput.DateContent
+									value={selectedDueDate}
+									onChange={(nextDate) => {
+										const date = formatDateOnInputChange(nextDate?.toISOString());
+										if (!date || !payment.cobrancaRemota) return;
+										saleState.updatePagamento(payment.id, {
+											cobrancaRemota: { ...payment.cobrancaRemota, dataVencimento: `${date}T12:00:00.000Z` },
+											dataPrevisao: date,
+										});
+									}}
+								/>
+							</InteractiveInput.Content>
+						</InteractiveInput.Root>
+					) : payment.efetivacaoTipo === "PENDENTE" && !isTerminalCharge ? (
 						<InteractiveInput.Root>
 							<InteractiveInput.Trigger>
 								<Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5 text-[0.7rem]">
