@@ -559,6 +559,10 @@ e não autoriza novo POST de estorno. Autorizar a ação crítica no painel Sand
 considerar a devolução concluída. O endpoint de simulação de confirmação de estorno recusou esse
 estado com “Não existe estorno pendente para esta cobrança”; ele não substitui essa autorização.
 
-Ainda não validados externamente: conclusão do estorno após autorização; pagamento efetivo pela
-fatura de cartão; entrega de webhook ao app local; consumo/contabilidade no PDV ou loja com banco
+Após autorização no painel, a consulta de 30/11/2026 confirmou `status = REFUNDED` e item
+`refunds.status = DONE`, valor R$ 10,00. O adaptador retornou `ESTORNADO`; a verificação fez somente
+consultas, sem enviar outro pedido de estorno. Conclusão integral da devolução Pix validada.
+
+Ainda não validados externamente: pagamento efetivo pela fatura de cartão; entrega de webhook
+ao app local; consumo/contabilidade no PDV ou loja com banco
 de desenvolvimento. Pagamentos de teste e saldo fictício foram preservados para auditoria.
