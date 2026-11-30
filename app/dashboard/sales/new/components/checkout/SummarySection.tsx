@@ -32,15 +32,19 @@ function CashbackRedemptionBlock({ saleState, clientId, organizationCashbackProg
 	});
 
 	const cashbackSaldoDisponivel = clientCashbackBalance?.saldoValorDisponivel ?? 0;
-	// Mesma regra que a confirmação da venda confere: mínimo da compra, limite e saldo.
+	// Mesma regra que a confirmação da venda confere: mínimo da compra, limite e saldo. O mínimo é
+	// comparado como a confirmação o faz, sobre o total da venda antes do cashback, acréscimos
+	// incluídos (`valorTotal + resgate`); o teto continua sobre os itens.
+	const cashbackMinimumBase = saleState.valorAntesCashback + saleState.acrescimosTotal;
 	const cashbackMinimumReason = organizationCashbackProgram
-		? getCashbackRedemptionMinimumBlockReason({ program: organizationCashbackProgram, valueBeforeCashback: saleState.valorAntesCashback })
+		? getCashbackRedemptionMinimumBlockReason({ program: organizationCashbackProgram, valueBeforeCashback: cashbackMinimumBase })
 		: null;
 	const cashbackResgateMaximo = organizationCashbackProgram
 		? getCashbackRedemptionMaximum({
 				program: organizationCashbackProgram,
 				availableBalance: cashbackSaldoDisponivel,
 				valueBeforeCashback: saleState.valorAntesCashback,
+				minimumBaseValue: cashbackMinimumBase,
 			})
 		: 0;
 	// Programa ausente/inativo e modalidade de desconto desabilitada não chegam aqui: o bloco

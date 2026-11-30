@@ -222,11 +222,13 @@ export function getCashbackRedemptionMinimumBlockReason({
 function getCashbackRedemptionRuleMaximum({
 	program,
 	valueBeforeCashback,
+	minimumBaseValue = valueBeforeCashback,
 }: {
 	program: Pick<TCashbackPositionProgram, "resgateLimiteTipo" | "resgateLimiteValor" | "resgateRegraValorMinimo">;
 	valueBeforeCashback: number;
+	minimumBaseValue?: number;
 }): number {
-	if (getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback })) return 0;
+	if (getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback: minimumBaseValue })) return 0;
 	const limitValue = program.resgateLimiteValor;
 	if (!program.resgateLimiteTipo || limitValue === null || limitValue === undefined) return Number.POSITIVE_INFINITY;
 	return program.resgateLimiteTipo === "FIXO" ? Math.max(0, limitValue) : Math.max(0, (valueBeforeCashback * limitValue) / 100);
@@ -243,13 +245,19 @@ export function getCashbackRedemptionMaximum({
 	program,
 	availableBalance,
 	valueBeforeCashback,
+	minimumBaseValue,
 }: {
 	program: TCashbackRedemptionMaximumProgram;
 	availableBalance: number;
 	valueBeforeCashback: number;
+	/**
+	 * Valor que o servidor desta superfície compara com o mínimo, quando difere da base do teto — o
+	 * PDV confere sobre o total com acréscimos. Ausente = `valueBeforeCashback`.
+	 */
+	minimumBaseValue?: number;
 }): number {
 	if (!program.modalidadeDescontosPermitida) return 0;
-	const ruleMaximum = getCashbackRedemptionRuleMaximum({ program, valueBeforeCashback });
+	const ruleMaximum = getCashbackRedemptionRuleMaximum({ program, valueBeforeCashback, minimumBaseValue });
 	const maximum = Math.max(0, Math.min(availableBalance, ruleMaximum, valueBeforeCashback));
 	return Math.floor(maximum * 100 + 1e-9) / 100;
 }
@@ -274,7 +282,8 @@ export function getCashbackRedemptionRuleViolation({
 	const minimumReason = getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback });
 	if (minimumReason) return minimumReason;
 	const maximum = getCashbackRedemptionRuleMaximum({ program, valueBeforeCashback });
-	if (redemptionValue > maximum + 0.001) {
+	// Comparação estrita, como as conferências que esta função substituiu: só absorve ruído de float.
+	if (redemptionValue > maximum + 1e-9) {
 		return `Valor de resgate excede o limite permitido. Máximo: ${formatCashbackValue(maximum, terminology)}`;
 	}
 	return null;

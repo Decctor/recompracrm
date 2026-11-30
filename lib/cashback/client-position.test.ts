@@ -174,3 +174,22 @@ test("discount description names the minimum purchase for the agent", () => {
 	assert.equal(discount.valorMinimoCompra, 200);
 	assert.match(discount.regra, /a partir de R\$\s?200,00/);
 });
+
+test("redemption rule violation keeps the strict comparison of the checks it replaced", () => {
+	// 1% de R$ 9,99 = R$ 0,0999: as conferências antigas recusavam R$ 0,10.
+	const onePercent = { modalidadeDescontosPermitida: true, resgateLimiteTipo: "PERCENTUAL" as const, resgateLimiteValor: 1, resgateRegraValorMinimo: 0 };
+	assert.match(
+		getCashbackRedemptionRuleViolation({ program: onePercent, redemptionValue: 0.1, valueBeforeCashback: 9.99, terminology: "DINHEIRO" }) ?? "",
+		/excede o limite/,
+	);
+	// Ruído de float não recusa: 10% de 33,33 = 3,3329999…
+	const tenPercent = { ...onePercent, resgateLimiteValor: 10 };
+	assert.equal(getCashbackRedemptionRuleViolation({ program: tenPercent, redemptionValue: 3.333, valueBeforeCashback: 33.33, terminology: "DINHEIRO" }), null);
+});
+
+test("redemption maximum: the minimum can be checked on a different base than the cap (PDV surcharges)", () => {
+	const belle = { modalidadeDescontosPermitida: true, resgateLimiteTipo: "PERCENTUAL" as const, resgateLimiteValor: 20, resgateRegraValorMinimo: 200 };
+	// Itens R$ 190 + acréscimo R$ 10: a confirmação compara R$ 200 com o mínimo; o teto segue sobre os itens.
+	assert.equal(getCashbackRedemptionMaximum({ program: belle, availableBalance: 500, valueBeforeCashback: 190, minimumBaseValue: 200 }), 38);
+	assert.equal(getCashbackRedemptionMaximum({ program: belle, availableBalance: 500, valueBeforeCashback: 190 }), 0);
+});
