@@ -1,4 +1,5 @@
 import { getCashbackRedemptionBlockReason } from "@/lib/cashback/redemption-policy";
+import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
 import { appApiHandler } from "@/lib/app-api";
 import { resolveValidatedAuthorSeller } from "@/lib/clients/authorship";
 import { recomputeClientDuplicatesSafely } from "@/lib/clients/duplicates";
@@ -664,22 +665,13 @@ export async function preparePointOfInteractionTransaction({ input, operatorCont
 		if (transactionRequiresRedemptionProcessing) {
 			// Skip redemption limit checks for prize redemptions, catalog or free-form (limits only apply to cash discounts)
 			if (!isPrizeRedemption && !isFreeFormRedemption) {
-				if (program.resgateLimiteTipo && program.resgateLimiteValor !== null) {
-					let maxAllowedRedemption: number;
-
-					if (program.resgateLimiteTipo === "FIXO") {
-						maxAllowedRedemption = program.resgateLimiteValor;
-					} else if (program.resgateLimiteTipo === "PERCENTUAL") {
-						maxAllowedRedemption = (effectiveSaleValue * program.resgateLimiteValor) / 100;
-					} else {
-						maxAllowedRedemption = Number.MAX_SAFE_INTEGER;
-					}
-					if (effectiveRedemptionValue > maxAllowedRedemption) {
-						throw new createHttpError.BadRequest(
-							`Valor de resgate excede o limite permitido. Máximo: ${formatCashbackValue(maxAllowedRedemption, program.terminologia)}`,
-						);
-					}
-				}
+				const ruleViolation = getCashbackRedemptionRuleViolation({
+					program,
+					redemptionValue: effectiveRedemptionValue,
+					valueBeforeCashback: effectiveSaleValue,
+					terminology: program.terminologia,
+				});
+				if (ruleViolation) throw new createHttpError.BadRequest(ruleViolation);
 			}
 			if (clientCashbackAvailableBalance < effectiveRedemptionValue) {
 				throw new createHttpError.BadRequest("Saldo insuficiente.");

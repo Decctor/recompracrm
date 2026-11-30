@@ -59,6 +59,9 @@ export const cashbackPrograms = newTable("cashback_programs", {
 	expiracaoRegraValidadeValor: doublePrecision("expiracao_regra_validade_valor").notNull().default(0),
 	resgateLimiteTipo: cashbackProgramRedemptionLimitTypeEnum(),
 	resgateLimiteValor: doublePrecision("resgate_limite_valor"),
+	// Valor mínimo da compra (antes do desconto de cashback) para usar o saldo como desconto. 0 = sem
+	// mínimo. Vale só para o desconto em cashback; o resgate de recompensas tem regra própria.
+	resgateRegraValorMinimo: doublePrecision("resgate_regra_valor_minimo").notNull().default(0),
 	dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
 	dataAtualizacao: timestamp("data_atualizacao"),
 });

@@ -55,6 +55,7 @@ export default function NewCashbackProgram({ user, userOrg, closeModal, callback
 				descricao: "",
 				resgateLimiteTipo: null,
 				resgateLimiteValor: null,
+				resgateRegraValorMinimo: 0,
 			},
 		},
 	});

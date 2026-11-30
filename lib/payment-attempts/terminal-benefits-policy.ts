@@ -1,4 +1,4 @@
-import { getCashbackRedemptionMaximum } from "@/lib/cashback/client-position";
+import { getCashbackRedemptionMaximum, getCashbackRedemptionMinimumBlockReason } from "@/lib/cashback/client-position";
 import type { TCouponEvaluationResult } from "@/lib/coupons/engine";
 import type { TCouponBenefitTypeEnum } from "@/schemas/enums";
 import { formatToMoney } from "@/lib/formatting";
@@ -25,6 +25,8 @@ export type TTerminalCashbackView = {
 	saldoDisponivel: number;
 	limiteTipo: "FIXO" | "PERCENTUAL" | null;
 	limiteValor: number | null;
+	/** Valor mínimo da compra (antes do cashback) para resgatar; 0 = sem mínimo. */
+	valorMinimoCompra: number;
 	/** Pode virar desconto nesta superfície; quando falso, `motivo` diz por quê. */
 	permitido: boolean;
 	motivo: string | null;
@@ -37,6 +39,7 @@ export type TTerminalCashbackProgram = {
 	modalidadeDescontosPermitida: boolean;
 	resgateLimiteTipo: "FIXO" | "PERCENTUAL" | null;
 	resgateLimiteValor: number | null;
+	resgateRegraValorMinimo: number;
 };
 
 export function buildTerminalCashbackView({
@@ -64,6 +67,7 @@ export function buildTerminalCashbackView({
 		saldoDisponivel,
 		limiteTipo: program.resgateLimiteTipo,
 		limiteValor: program.resgateLimiteValor,
+		valorMinimoCompra: program.resgateRegraValorMinimo,
 		permitido: motivo === null,
 		motivo,
 	};
@@ -73,7 +77,12 @@ export function buildTerminalCashbackView({
 export function getTerminalCashbackMaximum(cashback: TTerminalCashbackView | null, valueBeforeCashback: number) {
 	if (!cashback || !cashback.permitido) return 0;
 	return getCashbackRedemptionMaximum({
-		program: { modalidadeDescontosPermitida: true, resgateLimiteTipo: cashback.limiteTipo, resgateLimiteValor: cashback.limiteValor },
+		program: {
+			modalidadeDescontosPermitida: true,
+			resgateLimiteTipo: cashback.limiteTipo,
+			resgateLimiteValor: cashback.limiteValor,
+			resgateRegraValorMinimo: cashback.valorMinimoCompra,
+		},
 		availableBalance: cashback.saldoDisponivel,
 		valueBeforeCashback,
 	});
@@ -172,6 +181,11 @@ export function decideTerminalBenefits({
 	if (requestedCashback > 0) {
 		if (!cashback) invalid("O cliente não participa de um programa de cashback.");
 		if (!cashback!.permitido) invalid(cashback!.motivo ?? "Resgate de cashback indisponível.");
+		const minimumReason = getCashbackRedemptionMinimumBlockReason({
+			program: { resgateRegraValorMinimo: cashback!.valorMinimoCompra },
+			valueBeforeCashback,
+		});
+		if (minimumReason) invalid(minimumReason);
 		const maximum = getTerminalCashbackMaximum(cashback, valueBeforeCashback);
 		if (requestedCashback > maximum + 0.001) invalid(`O resgate de cashback excede o máximo desta venda (${formatToMoney(maximum)}).`);
 	}

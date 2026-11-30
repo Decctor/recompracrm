@@ -26,6 +26,7 @@ const SECTION_FIELDS: Record<TCashbackProgramSection, (keyof TCashbackProgramDra
 		"modalidadeDescontosPermitida",
 		"resgateLimiteTipo",
 		"resgateLimiteValor",
+		"resgateRegraValorMinimo",
 		"modalidadeRecompensasPermitida",
 		"modalidadeRecompensaAvulsaPermitida",
 	],
@@ -54,6 +55,7 @@ export function mapCashbackProgramToDraft(program: TCashbackProgram): TCashbackP
 		expiracaoRegraValidadeValor: program.expiracaoRegraValidadeValor,
 		resgateLimiteTipo: program.resgateLimiteTipo,
 		resgateLimiteValor: program.resgateLimiteValor,
+		resgateRegraValorMinimo: program.resgateRegraValorMinimo,
 	};
 }
 
@@ -73,6 +75,7 @@ export function buildCashbackProgramSectionUpdateInput({
 	if (!cashbackProgram.modalidadeDescontosPermitida) {
 		cashbackProgram.resgateLimiteTipo = null;
 		cashbackProgram.resgateLimiteValor = null;
+		cashbackProgram.resgateRegraValorMinimo = 0;
 	}
 	// A recompensa avulsa é sub-modalidade da troca por recompensas: sem ela, não fica ligada à toa.
 	if (!cashbackProgram.modalidadeRecompensasPermitida) cashbackProgram.modalidadeRecompensaAvulsaPermitida = false;
@@ -88,6 +91,7 @@ export function getCashbackProgramSectionBlockReason({ draft, section }: { draft
 			return "Um acúmulo percentual não passa de 100%.";
 		if (draft.expiracaoRegraValidadeValor < 0) return "A validade não pode ser negativa.";
 	}
+	if (section === "redemption" && (draft.resgateRegraValorMinimo ?? 0) < 0) return "O valor mínimo da compra para resgate não pode ser negativo.";
 	if (section === "redemption" && draft.modalidadeDescontosPermitida && draft.resgateLimiteTipo) {
 		const limit = draft.resgateLimiteValor ?? 0;
 		if (!(limit > 0)) return "Defina o valor do limite por compra, ou escolha SEM LIMITE.";

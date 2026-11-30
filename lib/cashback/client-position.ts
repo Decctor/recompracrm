@@ -21,6 +21,7 @@ export type TCashbackPositionProgram = Pick<
 	| "modalidadeRecompensasPermitida"
 	| "resgateLimiteTipo"
 	| "resgateLimiteValor"
+	| "resgateRegraValorMinimo"
 	| "resgatePermitirViaPos"
 	| "resgatePermitirViaPontoIntegracao"
 	| "resgatePermitirViaLojaDigital"
@@ -114,6 +115,8 @@ export type TCashbackDiscountPosition = {
 	maximoPorCompra: number | null;
 	/** Limite percentual sobre o valor de cada compra, quando houver. */
 	limitePercentualDaCompra: number | null;
+	/** Valor mínimo da compra (antes do cashback) para usar o saldo. `null` quando não há mínimo. */
+	valorMinimoCompra: number | null;
 	regra: string;
 };
 
@@ -126,12 +129,23 @@ export function describeCashbackDiscount({
 	program,
 	availableBalance,
 }: {
-	program: Pick<TCashbackPositionProgram, "terminologia" | "modalidadeDescontosPermitida" | "resgateLimiteTipo" | "resgateLimiteValor">;
+	program: Pick<
+		TCashbackPositionProgram,
+		"terminologia" | "modalidadeDescontosPermitida" | "resgateLimiteTipo" | "resgateLimiteValor" | "resgateRegraValorMinimo"
+	>;
 	availableBalance: number;
 }): TCashbackDiscountPosition {
 	if (!program.modalidadeDescontosPermitida) {
-		return { permitido: false, maximoPorCompra: null, limitePercentualDaCompra: null, regra: "O programa não usa o saldo como desconto." };
+		return {
+			permitido: false,
+			maximoPorCompra: null,
+			limitePercentualDaCompra: null,
+			valorMinimoCompra: null,
+			regra: "O programa não usa o saldo como desconto.",
+		};
 	}
+	const minimumPurchase = getCashbackRedemptionMinimumPurchase(program);
+	const minimumClause = minimumPurchase !== null ? ` Só vale em compras a partir de ${formatToMoney(minimumPurchase)}.` : "";
 	const balance = roundCurrency(Math.max(0, availableBalance));
 	const terminology = program.terminologia;
 	const limitValue = program.resgateLimiteValor ?? 0;
@@ -143,6 +157,7 @@ export function describeCashbackDiscount({
 			permitido: true,
 			maximoPorCompra: 0,
 			limitePercentualDaCompra: limitPercent,
+			valorMinimoCompra: minimumPurchase,
 			regra: "O cliente ainda não tem saldo para usar como desconto.",
 		};
 	}
@@ -152,7 +167,8 @@ export function describeCashbackDiscount({
 			permitido: true,
 			maximoPorCompra: null,
 			limitePercentualDaCompra: limitPercent,
-			regra: `Pode usar até ${formatCashbackValue(balance, terminology)} do saldo como desconto, limitado a ${formatDecimalPlaces(limitPercent)}% do valor de cada compra.`,
+			valorMinimoCompra: minimumPurchase,
+			regra: `Pode usar até ${formatCashbackValue(balance, terminology)} do saldo como desconto, limitado a ${formatDecimalPlaces(limitPercent)}% do valor de cada compra.${minimumClause}`,
 		};
 	}
 
@@ -162,19 +178,66 @@ export function describeCashbackDiscount({
 		permitido: true,
 		maximoPorCompra: roundCurrency(maxPerPurchase),
 		limitePercentualDaCompra: null,
-		regra: cappedByLimit
-			? `Pode usar até ${formatCashbackValue(maxPerPurchase, terminology)} do saldo como desconto por compra (limite do programa; o restante fica para as próximas compras).`
-			: `Pode usar até ${formatCashbackValue(maxPerPurchase, terminology)} do saldo como desconto, até o valor da compra.`,
+		valorMinimoCompra: minimumPurchase,
+		regra:
+			(cappedByLimit
+				? `Pode usar até ${formatCashbackValue(maxPerPurchase, terminology)} do saldo como desconto por compra (limite do programa; o restante fica para as próximas compras).`
+				: `Pode usar até ${formatCashbackValue(maxPerPurchase, terminology)} do saldo como desconto, até o valor da compra.`) + minimumClause,
 	};
 }
 
-export type TCashbackRedemptionMaximumProgram = Pick<TCashbackPositionProgram, "modalidadeDescontosPermitida" | "resgateLimiteTipo" | "resgateLimiteValor">;
+export type TCashbackRedemptionMaximumProgram = Pick<
+	TCashbackPositionProgram,
+	"modalidadeDescontosPermitida" | "resgateLimiteTipo" | "resgateLimiteValor" | "resgateRegraValorMinimo"
+>;
+
+/** Mínimo da compra para usar o cashback como desconto, ou `null` quando o programa não tem mínimo. */
+export function getCashbackRedemptionMinimumPurchase(program: Pick<TCashbackPositionProgram, "resgateRegraValorMinimo">): number | null {
+	const minimum = program.resgateRegraValorMinimo ?? 0;
+	return minimum > 0 ? minimum : null;
+}
 
 /**
- * Quanto do saldo vira desconto NESTA compra: o menor entre saldo, limite do programa (fixo, ou
- * percentual sobre o valor antes do cashback) e o próprio valor. Mesma conta do PDV web e da
- * confirmação da venda; arredonda para baixo nos centavos para nunca passar do teto que o
- * servidor confere.
+ * Mensagem quando a compra não alcança o mínimo para usar o cashback como desconto; `null` quando
+ * alcança. "A partir de": a compra igual ao mínimo pode resgatar. A base é o valor antes do
+ * desconto de cashback, a mesma do limite percentual.
+ */
+export function getCashbackRedemptionMinimumBlockReason({
+	program,
+	valueBeforeCashback,
+}: {
+	program: Pick<TCashbackPositionProgram, "resgateRegraValorMinimo">;
+	valueBeforeCashback: number;
+}): string | null {
+	const minimum = getCashbackRedemptionMinimumPurchase(program);
+	if (minimum === null || valueBeforeCashback + 1e-9 >= minimum) return null;
+	return `Resgate de cashback disponível em compras a partir de ${formatToMoney(minimum)}.`;
+}
+
+/**
+ * Teto que a regra do programa dá a esta compra, sem olhar saldo nem o valor como teto: zero abaixo
+ * do mínimo da compra; senão o limite fixo, o percentual sobre o valor antes do cashback, ou
+ * infinito quando o programa não limita.
+ */
+function getCashbackRedemptionRuleMaximum({
+	program,
+	valueBeforeCashback,
+}: {
+	program: Pick<TCashbackPositionProgram, "resgateLimiteTipo" | "resgateLimiteValor" | "resgateRegraValorMinimo">;
+	valueBeforeCashback: number;
+}): number {
+	if (getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback })) return 0;
+	const limitValue = program.resgateLimiteValor;
+	if (!program.resgateLimiteTipo || limitValue === null || limitValue === undefined) return Number.POSITIVE_INFINITY;
+	return program.resgateLimiteTipo === "FIXO" ? Math.max(0, limitValue) : Math.max(0, (valueBeforeCashback * limitValue) / 100);
+}
+
+/**
+ * Quanto do saldo vira desconto NESTA compra: zero abaixo do valor mínimo da compra; acima dele, o
+ * menor entre saldo, limite do programa (fixo, ou percentual sobre o valor antes do cashback) e o
+ * próprio valor. Única conta do resgate como desconto — PDV, resgate avulso, ponto de interação,
+ * loja digital e maquininha conferem por aqui; arredonda para baixo nos centavos para nunca passar
+ * do teto que o servidor confere.
  */
 export function getCashbackRedemptionMaximum({
 	program,
@@ -186,15 +249,35 @@ export function getCashbackRedemptionMaximum({
 	valueBeforeCashback: number;
 }): number {
 	if (!program.modalidadeDescontosPermitida) return 0;
-	const limitValue = program.resgateLimiteValor;
-	const ruleMaximum =
-		!program.resgateLimiteTipo || limitValue === null || limitValue === undefined
-			? Number.POSITIVE_INFINITY
-			: program.resgateLimiteTipo === "FIXO"
-				? Math.max(0, limitValue)
-				: Math.max(0, (valueBeforeCashback * limitValue) / 100);
+	const ruleMaximum = getCashbackRedemptionRuleMaximum({ program, valueBeforeCashback });
 	const maximum = Math.max(0, Math.min(availableBalance, ruleMaximum, valueBeforeCashback));
 	return Math.floor(maximum * 100 + 1e-9) / 100;
+}
+
+/**
+ * Por que este resgate como desconto fere a regra do programa (mínimo da compra, limite fixo ou
+ * percentual), ou `null` quando está dentro. Para os servidores que recebem o valor pronto do
+ * cliente: saldo (consumo FIFO), modalidade e superfície são conferidos à parte por cada um.
+ */
+export function getCashbackRedemptionRuleViolation({
+	program,
+	redemptionValue,
+	valueBeforeCashback,
+	terminology,
+}: {
+	program: TCashbackRedemptionMaximumProgram;
+	redemptionValue: number;
+	valueBeforeCashback: number;
+	terminology: TCashbackPositionProgram["terminologia"];
+}): string | null {
+	if (redemptionValue <= 0) return null;
+	const minimumReason = getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback });
+	if (minimumReason) return minimumReason;
+	const maximum = getCashbackRedemptionRuleMaximum({ program, valueBeforeCashback });
+	if (redemptionValue > maximum + 0.001) {
+		return `Valor de resgate excede o limite permitido. Máximo: ${formatCashbackValue(maximum, terminology)}`;
+	}
+	return null;
 }
 
 const SURFACE_LABELS: {

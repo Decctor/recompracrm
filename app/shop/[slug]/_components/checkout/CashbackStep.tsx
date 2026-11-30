@@ -1,5 +1,6 @@
 "use client";
 
+import { getCashbackRedemptionMinimumBlockReason } from "@/lib/cashback/client-position";
 import { getShopCashbackCapabilities } from "@/lib/shop/checkout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,8 +85,10 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 	const waivedDeliveryFee = readAppliedCouponWaivedDeliveryFee(appliedCoupon);
 	const valueBeforeCashback = Math.max(0, subtotal - couponDiscount);
 
+	// "A partir de": abaixo do mínimo da compra o cashback não vira desconto. O servidor confere o mesmo.
+	const minimumReason = program && supportsCashbackDiscount ? getCashbackRedemptionMinimumBlockReason({ program, valueBeforeCashback }) : null;
 	const maxRedemption = useMemo(() => {
-		if (!program || !supportsCashbackDiscount) return 0;
+		if (!program || !supportsCashbackDiscount || minimumReason) return 0;
 
 		let limit = balance;
 
@@ -96,7 +99,7 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 		}
 
 		return Math.min(limit, valueBeforeCashback);
-	}, [program, supportsCashbackDiscount, balance, valueBeforeCashback]);
+	}, [program, supportsCashbackDiscount, minimumReason, balance, valueBeforeCashback]);
 
 	// Débito total das recompensas selecionadas e saldo restante: "cabe mais uma?" é sempre
 	// contra o restante — o `elegivel` do servidor só sabe do saldo cheio.
@@ -413,7 +416,9 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 							</div>
 						</div>
 					) : (
-						<div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Você não possui cashback disponível para este pedido.</div>
+						<div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
+							{balance > 0 && minimumReason ? minimumReason : "Você não possui cashback disponível para este pedido."}
+						</div>
 					)}
 				</section>
 			) : null}

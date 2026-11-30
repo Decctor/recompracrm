@@ -68,6 +68,7 @@ async function getClientByLookup(input: Omit<TClientByLookupInput, "orgId"> & { 
 							titulo: true,
 							resgateLimiteTipo: true,
 							resgateLimiteValor: true,
+							resgateRegraValorMinimo: true,
 							terminologia: true,
 							modalidadeDescontosPermitida: true,
 							modalidadeRecompensasPermitida: true,
