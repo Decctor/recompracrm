@@ -3,13 +3,29 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
+import TextInput from "@/components/Inputs/TextInput";
+import SelectInput from "@/components/Inputs/SelectInput";
+import NumberInput from "@/components/Inputs/NumberInput";
+import DateInput from "@/components/Inputs/DateInput";
+import { BradescoCertificateInput } from "@/components/Modals/Integrations/BradescoCertificateInput";
+import { WebhookSetupInstructions } from "@/components/Modals/Integrations/WebhookSetupInstructions";
 import { useBradescoIntegrationState } from "@/state-hooks/use-bradesco-integration-state";
 import { createBradescoIntegration } from "@/lib/mutations/bradesco";
 import type { TGetFinancialAccountsOutput } from "@/app/api/finances/financial-accounts/route";
 import { getErrorMessage } from "@/lib/errors";
+import { Banknote, Info, KeyRound, Landmark } from "lucide-react";
 import { toast } from "sonner";
+
+const BRADESCO_ENVIRONMENT_OPTIONS = [
+	{ id: "SANDBOX", value: "SANDBOX", label: "SANDBOX (TESTES)" },
+	{ id: "PRODUCAO", value: "PRODUCAO", label: "PRODUÇÃO (AGUARDA HOMOLOGAÇÃO)" },
+];
+const INTEREST_OPTIONS = [
+	{ id: "NENHUM", value: "NENHUM", label: "SEM JUROS" },
+	{ id: "MENSAL", value: "MENSAL", label: "PERCENTUAL MENSAL" },
+	{ id: "DIARIO", value: "DIARIO", label: "PERCENTUAL DIÁRIO" },
+];
 
 export default function NewBradescoIntegration({ closeModal, onSuccess }: { closeModal: () => void; onSuccess: () => void }) {
 	const { state, updateIntegration } = useBradescoIntegrationState();
@@ -30,9 +46,10 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 		},
 		onError: (error) => toast.error(getErrorMessage(error)),
 	});
+	const updateCharge = (changes: Partial<typeof state.cobranca>) => updateIntegration({ cobranca: { ...state.cobranca, ...changes } });
 	return (
 		<ResponsiveMenu
-			menuTitle="Conectar Bradesco"
+			menuTitle="CONECTAR BRADESCO"
 			menuDescription="Emita boletos com QR Pix na conta da sua empresa."
 			menuActionButtonText={webhook ? "CONCLUIR" : "VALIDAR E CONECTAR"}
 			menuCancelButtonText="FECHAR"
@@ -42,148 +59,163 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 			closeMenu={closeModal}
 		>
 			{webhook ? (
-				<div className="flex flex-col gap-3">
-					<p>Cadastre esta URL no portal Bradesco. Ela só aparece agora.</p>
-					<p className="break-all text-sm">{webhook}</p>
-					<Button variant="outline" onClick={() => void navigator.clipboard.writeText(webhook).then(() => toast.success("URL copiada."))}>
-						Copiar URL
-					</Button>
-				</div>
+				<WebhookSetupInstructions provider="Bradesco" url={webhook} />
 			) : (
-				<div className="flex flex-col gap-4 text-sm">
-					<p>
-						Tenha uma conta PJ, contrato de cobrança com indicadores 175 e 182, novo convênio para a API, chave Pix, certificado A1 com mais de 60 dias de
-						validade e aplicativo próprio da empresa no portal (client ID e secret).
-					</p>
-					<p role="status">Produção aguarda confirmação do host e homologação do contrato pelo banco.</p>
-					{(
-						[
-							["apelido", "Apelido"],
-							["clientId", "Client ID"],
-							["clientSecret", "Client secret"],
-							["agencia", "Agência"],
-							["conta", "Conta"],
-							["carteira", "Carteira"],
-							["negociacao", "Negociação (18 dígitos)"],
-							["chavePix", "Chave Pix"],
-							["certificadoSenha", "Senha do certificado"],
-						] as const
-					).map(([key, label]) => (
-						<label className="flex flex-col gap-1" key={key}>
-							{label}
-							<Input
+				<>
+					<ResponsiveMenuSection title="ANTES DE COMEÇAR" icon={<Info className="w-4 h-4" />}>
+						<p className="text-sm text-muted-foreground">
+							Tenha uma conta PJ, contrato de cobrança com indicadores 175 e 182, novo convênio para a API, chave Pix, certificado A1 com mais de 60 dias de
+							validade e aplicativo próprio da empresa no portal (client ID e secret). Produção aguarda confirmação do host e homologação do contrato pelo
+							banco.
+						</p>
+					</ResponsiveMenuSection>
+					<ResponsiveMenuSection title="ACESSO À API" icon={<KeyRound className="w-4 h-4" />}>
+						<TextInput
+							label="APELIDO"
+							value={state.apelido}
+							placeholder="Ex.: Bradesco conta principal"
+							handleChange={(apelido) => updateIntegration({ apelido })}
+						/>
+						<SelectInput
+							label="AMBIENTE"
+							value={state.ambiente}
+							options={BRADESCO_ENVIRONMENT_OPTIONS}
+							resetOptionLabel="SANDBOX (TESTES)"
+							handleChange={(value) => updateIntegration({ ambiente: value as "SANDBOX" | "PRODUCAO" })}
+							onReset={() => updateIntegration({ ambiente: "SANDBOX" })}
+						/>
+						<TextInput
+							label="CLIENT ID"
+							autoComplete="off"
+							value={state.clientId}
+							placeholder="Client ID"
+							handleChange={(clientId) => updateIntegration({ clientId })}
+						/>
+						<TextInput
+							label="CLIENT SECRET"
+							inputType="password"
+							autoComplete="off"
+							value={state.clientSecret}
+							placeholder="Client secret"
+							handleChange={(clientSecret) => updateIntegration({ clientSecret })}
+						/>
+						<BradescoCertificateInput onChange={(certificado) => updateIntegration({ certificado })} />
+						<TextInput
+							label="SENHA DO CERTIFICADO"
+							inputType="password"
+							autoComplete="off"
+							value={state.certificadoSenha}
+							placeholder="Senha do A1"
+							handleChange={(certificadoSenha) => updateIntegration({ certificadoSenha })}
+						/>
+						<DateInput
+							label="VALIDADE DO CERTIFICADO"
+							value={state.certificadoValidade.slice(0, 10) || undefined}
+							handleChange={(value) => updateIntegration({ certificadoValidade: value ? `${value}T23:59:59.000Z` : "" })}
+						/>
+					</ResponsiveMenuSection>
+					<ResponsiveMenuSection title="CONTA DE COBRANÇA" icon={<Landmark className="w-4 h-4" />}>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+							<TextInput
+								label="AGÊNCIA"
 								autoComplete="off"
-								type={key === "clientSecret" || key === "certificadoSenha" ? "password" : "text"}
-								value={state[key]}
-								onChange={(event) => updateIntegration({ [key]: event.target.value })}
+								value={state.agencia}
+								placeholder="0000"
+								handleChange={(agencia) => updateIntegration({ agencia })}
 							/>
-						</label>
-					))}
-					<label className="flex flex-col gap-1">
-						Ambiente
-						<select value={state.ambiente} onChange={(event) => updateIntegration({ ambiente: event.target.value as "SANDBOX" | "PRODUCAO" })}>
-							<option value="SANDBOX">Sandbox</option>
-							<option value="PRODUCAO">Produção (aguarda homologação)</option>
-						</select>
-					</label>
-					<label className="flex flex-col gap-1">
-						Certificado A1 (.pfx)
-						<Input
-							type="file"
-							accept=".pfx,.p12"
-							onChange={(event) => {
-								const file = event.target.files?.[0];
-								if (!file) return;
-								if (file.size > 2_000_000) {
-									toast.error("Certificado deve ter até 2 MB.");
-									return;
-								}
-								const reader = new FileReader();
-								reader.onload = () => updateIntegration({ certificado: String(reader.result).split(",")[1] ?? "" });
-								reader.readAsDataURL(file);
-							}}
-						/>
-					</label>
-					<label className="flex flex-col gap-1">
-						Validade do certificado (confira no A1)
-						<Input
-							type="date"
-							value={state.certificadoValidade.slice(0, 10)}
-							onChange={(event) => updateIntegration({ certificadoValidade: event.target.value ? `${event.target.value}T23:59:59.000Z` : "" })}
-						/>
-					</label>
-					<label className="flex flex-col gap-1">
-						Conta bancária que recebe
-						<select value={state.contaFinanceiraId} onChange={(event) => updateIntegration({ contaFinanceiraId: event.target.value })}>
-							<option value="">Selecione</option>
-							{accounts.data?.map((account) => (
-								<option key={account.id} value={account.id}>
-									{account.nome}
-								</option>
-							))}
-						</select>
-					</label>
-					{accounts.isError ? <p role="alert">{getErrorMessage(accounts.error)}</p> : null}
-					{(
-						[
-							["prazoVencimentoDias", "Vencimento em dias"],
-							["diasLimitePagamentoAposVencimento", "Limite de dias após vencimento"],
-							["multaPercentual", "Multa (%)"],
-							["diasAposVencimentoParaEncargos", "Iniciar encargos após quantos dias"],
-							["tarifaPorBoleto", "Tarifa fixa por boleto (opcional)"],
-						] as const
-					).map(([key, label]) => (
-						<label className="flex flex-col gap-1" key={key}>
-							{label}
-							<Input
-								type="number"
-								min={0}
-								step={key === "tarifaPorBoleto" || key === "multaPercentual" ? "0.01" : "1"}
-								value={state.cobranca[key] ?? ""}
-								onChange={(event) =>
-									updateIntegration({
-										cobranca: { ...state.cobranca, [key]: event.target.value === "" && key === "tarifaPorBoleto" ? null : Number(event.target.value) },
-									})
-								}
+							<TextInput label="CONTA" autoComplete="off" value={state.conta} placeholder="0000000" handleChange={(conta) => updateIntegration({ conta })} />
+							<TextInput
+								label="CARTEIRA"
+								autoComplete="off"
+								value={state.carteira}
+								placeholder="09"
+								handleChange={(carteira) => updateIntegration({ carteira })}
 							/>
-						</label>
-					))}
-					<label className="flex flex-col gap-1">
-						Juros
-						<select
-							value={state.cobranca.juros.tipo}
-							onChange={(event) =>
-								updateIntegration({
-									cobranca: { ...state.cobranca, juros: { ...state.cobranca.juros, tipo: event.target.value as "NENHUM" | "MENSAL" | "DIARIO" } },
-								})
-							}
-						>
-							<option value="NENHUM">Sem juros</option>
-							<option value="MENSAL">Percentual mensal</option>
-							<option value="DIARIO">Percentual diário</option>
-						</select>
-					</label>
-					<label className="flex flex-col gap-1">
-						Percentual de juros
-						<Input
-							type="number"
-							min={0}
-							max={100}
-							step="0.00001"
-							value={state.cobranca.juros.percentual}
-							onChange={(event) =>
-								updateIntegration({ cobranca: { ...state.cobranca, juros: { ...state.cobranca.juros, percentual: Number(event.target.value) } } })
-							}
+						</div>
+						<TextInput
+							label="NEGOCIAÇÃO (18 DÍGITOS)"
+							autoComplete="off"
+							value={state.negociacao}
+							placeholder="000000000000000000"
+							handleChange={(negociacao) => updateIntegration({ negociacao })}
 						/>
-					</label>
-					<label className="flex flex-col gap-1">
-						Instruções
-						<Input
+						<TextInput
+							label="CHAVE PIX"
+							autoComplete="off"
+							value={state.chavePix}
+							placeholder="Chave Pix da conta"
+							handleChange={(chavePix) => updateIntegration({ chavePix })}
+						/>
+						<SelectInput
+							label="CONTA BANCÁRIA QUE RECEBE"
+							value={state.contaFinanceiraId || null}
+							options={accounts.data?.map((account) => ({ id: account.id, value: account.id, label: account.nome })) ?? null}
+							resetOptionLabel="SELECIONE A CONTA"
+							handleChange={(contaFinanceiraId) => updateIntegration({ contaFinanceiraId })}
+							onReset={() => updateIntegration({ contaFinanceiraId: "" })}
+						/>
+						{accounts.isError ? (
+							<p role="alert" className="text-sm text-destructive">
+								{getErrorMessage(accounts.error)}
+							</p>
+						) : null}
+					</ResponsiveMenuSection>
+					<ResponsiveMenuSection title="REGRAS DO BOLETO" icon={<Banknote className="w-4 h-4" />}>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<NumberInput
+								label="VENCIMENTO EM DIAS"
+								value={state.cobranca.prazoVencimentoDias}
+								placeholder="3"
+								handleChange={(prazoVencimentoDias) => updateCharge({ prazoVencimentoDias })}
+							/>
+							<NumberInput
+								label="LIMITE APÓS VENCIMENTO (DIAS)"
+								value={state.cobranca.diasLimitePagamentoAposVencimento}
+								placeholder="0"
+								handleChange={(diasLimitePagamentoAposVencimento) => updateCharge({ diasLimitePagamentoAposVencimento })}
+							/>
+							<NumberInput
+								label="MULTA (%)"
+								value={state.cobranca.multaPercentual}
+								placeholder="0"
+								handleChange={(multaPercentual) => updateCharge({ multaPercentual })}
+							/>
+							<NumberInput
+								label="ENCARGOS APÓS (DIAS)"
+								value={state.cobranca.diasAposVencimentoParaEncargos}
+								placeholder="1"
+								handleChange={(diasAposVencimentoParaEncargos) => updateCharge({ diasAposVencimentoParaEncargos })}
+							/>
+							<SelectInput
+								label="JUROS"
+								value={state.cobranca.juros.tipo}
+								options={INTEREST_OPTIONS}
+								resetOptionLabel="SEM JUROS"
+								handleChange={(tipo) => updateCharge({ juros: { ...state.cobranca.juros, tipo: tipo as "NENHUM" | "MENSAL" | "DIARIO" } })}
+								onReset={() => updateCharge({ juros: { ...state.cobranca.juros, tipo: "NENHUM" } })}
+							/>
+							<NumberInput
+								label="PERCENTUAL DE JUROS"
+								value={state.cobranca.juros.percentual}
+								placeholder="0"
+								handleChange={(percentual) => updateCharge({ juros: { ...state.cobranca.juros, percentual } })}
+							/>
+						</div>
+						<NumberInput
+							label="TARIFA FIXA POR BOLETO (OPCIONAL)"
+							value={state.cobranca.tarifaPorBoleto}
+							placeholder="Sem tarifa"
+							// Zero e vazio são a mesma coisa aqui: sem tarifa a descontar.
+							handleChange={(tarifa) => updateCharge({ tarifaPorBoleto: tarifa > 0 ? tarifa : null })}
+						/>
+						<TextInput
+							label="INSTRUÇÕES"
 							value={state.cobranca.instrucoes ?? ""}
-							onChange={(event) => updateIntegration({ cobranca: { ...state.cobranca, instrucoes: event.target.value || null } })}
+							placeholder="Texto impresso no boleto (opcional)"
+							handleChange={(instrucoes) => updateCharge({ instrucoes: instrucoes || null })}
 						/>
-					</label>
-				</div>
+					</ResponsiveMenuSection>
+				</>
 			)}
 		</ResponsiveMenu>
 	);

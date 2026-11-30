@@ -1,11 +1,20 @@
 "use client";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
+import TextInput from "@/components/Inputs/TextInput";
+import SelectInput from "@/components/Inputs/SelectInput";
+import NumberInput from "@/components/Inputs/NumberInput";
+import CheckboxInput from "@/components/Inputs/CheckboxInput";
+import {
+	PAYMENT_ENVIRONMENT_OPTIONS,
+	PAYMENT_METHOD_LABELS,
+	WebhookSetupInstructions,
+} from "@/components/Modals/Integrations/WebhookSetupInstructions";
 import { usePagarmeIntegrationState } from "@/state-hooks/use-pagarme-integration-state";
 import { createPagarmeIntegration } from "@/lib/mutations/payment-charges";
 import { getErrorMessage } from "@/lib/errors";
 import { useMutation } from "@tanstack/react-query";
+import { KeyRound, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -23,7 +32,7 @@ export default function NewPagarmeIntegration({ closeModal, onSuccess }: { close
 	});
 	return (
 		<ResponsiveMenu
-			menuTitle="Conectar Pagar.me"
+			menuTitle="CONECTAR PAGAR.ME"
 			menuDescription="Receba por link na conta Pagar.me da sua empresa."
 			menuActionButtonText={webhook ? "CONCLUIR" : "CONECTAR"}
 			menuCancelButtonText="FECHAR"
@@ -33,104 +42,81 @@ export default function NewPagarmeIntegration({ closeModal, onSuccess }: { close
 			closeMenu={closeModal}
 		>
 			{webhook ? (
-				<div className="flex flex-col gap-4">
-					<p className="text-sm">Cadastre esta URL no painel da Pagar.me. Ela só será exibida agora.</p>
-					<p className="break-all rounded-lg bg-muted p-3 text-sm">{webhook.url}</p>
-					<Button variant="outline" onClick={() => void navigator.clipboard.writeText(webhook.url).then(() => toast.success("URL copiada."))}>
-						Copiar URL
-					</Button>
-					<p className="text-sm font-semibold">Eventos para habilitar</p>
-					<ul className="space-y-1 text-sm">
-						{webhook.eventos.map((event) => (
-							<li key={event}>{event}</li>
-						))}
-					</ul>
-				</div>
+				<WebhookSetupInstructions provider="Pagar.me" url={webhook.url} eventos={webhook.eventos} />
 			) : (
-				<div className="flex flex-col gap-4">
-					<label className="space-y-1 text-sm">
-						Apelido
-						<Input value={state.apelido} onChange={(event) => updateIntegration({ apelido: event.target.value })} />
-					</label>
-					<label className="space-y-1 text-sm">
-						Ambiente
-						<select
-							className="h-10 w-full rounded-md border bg-background px-3"
+				<>
+					<ResponsiveMenuSection title="CONTA" icon={<KeyRound className="w-4 h-4" />}>
+						<TextInput
+							label="APELIDO"
+							value={state.apelido}
+							placeholder="Ex.: Pagar.me loja centro"
+							handleChange={(apelido) => updateIntegration({ apelido })}
+						/>
+						<SelectInput
+							label="AMBIENTE"
 							value={state.ambiente}
-							onChange={(event) => updateIntegration({ ambiente: event.target.value as "SANDBOX" | "PRODUCAO" })}
-						>
-							<option value="SANDBOX">Sandbox (testes)</option>
-							<option value="PRODUCAO">Produção</option>
-						</select>
-					</label>
-					<label className="space-y-1 text-sm">
-						Chave secreta
-						<Input
-							type="password"
+							options={PAYMENT_ENVIRONMENT_OPTIONS}
+							resetOptionLabel="SANDBOX (TESTES)"
+							handleChange={(value) => updateIntegration({ ambiente: value as "SANDBOX" | "PRODUCAO" })}
+							onReset={() => updateIntegration({ ambiente: "SANDBOX" })}
+						/>
+						<TextInput
+							label="CHAVE SECRETA"
+							inputType="password"
 							autoComplete="off"
 							value={state.chaveSecreta}
-							onChange={(event) => updateIntegration({ chaveSecreta: event.target.value })}
+							placeholder="sk_..."
+							handleChange={(chaveSecreta) => updateIntegration({ chaveSecreta })}
 						/>
-					</label>
-					<label className="space-y-1 text-sm">
-						ID da conta no painel Pagar.me
-						<Input value={state.contaPagarmeId} onChange={(event) => updateIntegration({ contaPagarmeId: event.target.value })} />
-					</label>
-					<fieldset className="space-y-2">
-						<legend className="mb-2 text-sm font-medium">Métodos aceitos</legend>
-						{(["PIX", "CARTAO_CREDITO"] as const).map((method) => (
-							<label key={method} className="flex items-center gap-2 text-sm">
-								<input
-									type="checkbox"
+						<TextInput
+							label="ID DA CONTA NO PAINEL PAGAR.ME"
+							value={state.contaPagarmeId}
+							placeholder="acc_..."
+							handleChange={(contaPagarmeId) => updateIntegration({ contaPagarmeId })}
+						/>
+					</ResponsiveMenuSection>
+					<ResponsiveMenuSection title="COBRANÇA" icon={<Wallet className="w-4 h-4" />}>
+						<div className="flex flex-col">
+							{(["PIX", "CARTAO_CREDITO"] as const).map((method) => (
+								<CheckboxInput
+									key={method}
+									justify="justify-start"
+									padding="0.5rem 0"
+									labelTrue={PAYMENT_METHOD_LABELS[method]}
+									labelFalse={PAYMENT_METHOD_LABELS[method]}
 									checked={state.cobranca.metodos.includes(method)}
-									onChange={(event) =>
+									handleChange={(checked) =>
 										updateIntegration({
 											cobranca: {
 												...state.cobranca,
-												metodos: event.target.checked ? [...state.cobranca.metodos, method] : state.cobranca.metodos.filter((value) => value !== method),
+												metodos: checked ? [...state.cobranca.metodos, method] : state.cobranca.metodos.filter((value) => value !== method),
 											},
 										})
 									}
 								/>
-								{method === "PIX" ? "Pix" : "Cartão de crédito"}
-							</label>
-						))}
-					</fieldset>
-					<label className="space-y-1 text-sm">
-						Parcelas máximas (sem juros)
-						<Input
-							type="number"
-							min={1}
-							max={12}
+							))}
+						</div>
+						<NumberInput
+							label="PARCELAS MÁXIMAS (SEM JUROS)"
 							value={state.cobranca.parcelasMaximas}
-							onChange={(event) =>
-								updateIntegration({
-									cobranca: { ...state.cobranca, parcelasMaximas: Number(event.target.value), parcelasSemJuros: Number(event.target.value) },
-								})
-							}
+							placeholder="1"
+							handleChange={(parcelas) => updateIntegration({ cobranca: { ...state.cobranca, parcelasMaximas: parcelas, parcelasSemJuros: parcelas } })}
 						/>
-					</label>
-					<label className="space-y-1 text-sm">
-						Validade de cada checkout (minutos)
-						<Input
-							type="number"
-							min={1}
+						<NumberInput
+							label="VALIDADE DE CADA CHECKOUT (MINUTOS)"
 							value={state.cobranca.validadeRegistroMinutos}
-							onChange={(event) => updateIntegration({ cobranca: { ...state.cobranca, validadeRegistroMinutos: Number(event.target.value) } })}
+							placeholder="60"
+							handleChange={(validadeRegistroMinutos) => updateIntegration({ cobranca: { ...state.cobranca, validadeRegistroMinutos } })}
 						/>
-					</label>
-					<label className="space-y-1 text-sm">
-						Validade do link em horas (vazio = até pagar ou cancelar)
-						<Input
-							type="number"
-							min={1}
-							value={state.cobranca.validadeLinkHoras ?? ""}
-							onChange={(event) =>
-								updateIntegration({ cobranca: { ...state.cobranca, validadeLinkHoras: event.target.value ? Number(event.target.value) : null } })
-							}
+						<NumberInput
+							label="VALIDADE DO LINK (HORAS)"
+							value={state.cobranca.validadeLinkHoras}
+							placeholder="Vazio: até pagar ou cancelar"
+							// Zero ou vazio = sem prazo: o link vale até ser pago ou cancelado.
+							handleChange={(horas) => updateIntegration({ cobranca: { ...state.cobranca, validadeLinkHoras: horas > 0 ? horas : null } })}
 						/>
-					</label>
-				</div>
+					</ResponsiveMenuSection>
+				</>
 			)}
 		</ResponsiveMenu>
 	);

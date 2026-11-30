@@ -1,10 +1,14 @@
 "use client";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
-import { Input } from "@/components/ui/input";
+import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
+import TextInput from "@/components/Inputs/TextInput";
+import DateInput from "@/components/Inputs/DateInput";
+import { BradescoCertificateInput } from "@/components/Modals/Integrations/BradescoCertificateInput";
 import { useBradescoCredentialsState } from "@/state-hooks/use-bradesco-credentials-state";
 import { updateBradescoCredentials } from "@/lib/mutations/bradesco";
 import { useMutation } from "@tanstack/react-query";
 import { getErrorMessage } from "@/lib/errors";
+import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 export default function ControlBradescoCredentials({
 	integrationId,
@@ -29,7 +33,7 @@ export default function ControlBradescoCredentials({
 	});
 	return (
 		<ResponsiveMenu
-			menuTitle="Renovar certificado Bradesco"
+			menuTitle="RENOVAR CERTIFICADO BRADESCO"
 			menuDescription="Valide as credenciais da mesma empresa. As cobranças continuam vinculadas a esta integração."
 			menuActionButtonText="VALIDAR E SALVAR"
 			menuCancelButtonText="VOLTAR"
@@ -38,51 +42,37 @@ export default function ControlBradescoCredentials({
 			stateIsLoading={false}
 			closeMenu={closeModal}
 		>
-			<div className="flex flex-col gap-4 text-sm">
-				{(
-					[
-						["clientId", "Client ID"],
-						["clientSecret", "Client secret"],
-						["certificadoSenha", "Senha do A1"],
-					] as const
-				).map(([key, label]) => (
-					<label className="flex flex-col gap-1" key={key}>
-						{label}
-						<Input
-							autoComplete="off"
-							type={key === "clientId" ? "text" : "password"}
-							value={state[key]}
-							onChange={(event) => updateCredentials({ [key]: event.target.value })}
-						/>
-					</label>
-				))}
-				<label className="flex flex-col gap-1">
-					Certificado A1 (.pfx)
-					<Input
-						type="file"
-						accept=".pfx,.p12"
-						onChange={(event) => {
-							const file = event.target.files?.[0];
-							if (!file) return;
-							if (file.size > 2_000_000) {
-								toast.error("Certificado deve ter até 2 MB.");
-								return;
-							}
-							const reader = new FileReader();
-							reader.onload = () => updateCredentials({ certificado: String(reader.result).split(",")[1] ?? "" });
-							reader.readAsDataURL(file);
-						}}
-					/>
-				</label>
-				<label className="flex flex-col gap-1">
-					Validade do A1
-					<Input
-						type="date"
-						value={state.certificadoValidade.slice(0, 10)}
-						onChange={(event) => updateCredentials({ certificadoValidade: event.target.value ? `${event.target.value}T23:59:59.000Z` : "" })}
-					/>
-				</label>
-			</div>
+			<ResponsiveMenuSection title="CREDENCIAIS" icon={<KeyRound className="w-4 h-4" />}>
+				<TextInput
+					label="CLIENT ID"
+					autoComplete="off"
+					value={state.clientId}
+					placeholder="Client ID"
+					handleChange={(value) => updateCredentials({ clientId: value })}
+				/>
+				<TextInput
+					label="CLIENT SECRET"
+					inputType="password"
+					autoComplete="off"
+					value={state.clientSecret}
+					placeholder="Client secret"
+					handleChange={(value) => updateCredentials({ clientSecret: value })}
+				/>
+				<BradescoCertificateInput onChange={(certificado) => updateCredentials({ certificado })} />
+				<TextInput
+					label="SENHA DO A1"
+					inputType="password"
+					autoComplete="off"
+					value={state.certificadoSenha}
+					placeholder="Senha do certificado"
+					handleChange={(value) => updateCredentials({ certificadoSenha: value })}
+				/>
+				<DateInput
+					label="VALIDADE DO A1"
+					value={state.certificadoValidade.slice(0, 10) || undefined}
+					handleChange={(value) => updateCredentials({ certificadoValidade: value ? `${value}T23:59:59.000Z` : "" })}
+				/>
+			</ResponsiveMenuSection>
 		</ResponsiveMenu>
 	);
 }

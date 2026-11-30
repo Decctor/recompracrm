@@ -49,12 +49,8 @@ export default function PaymentPage({ token }: { token: string }) {
 	const open = data?.status === "ABERTA" && !expired;
 	return (
 		<main className="min-h-dvh bg-muted/30 px-4 py-8 sm:py-14">
-			<div
-				className="mx-auto flex w-full max-w-md flex-col gap-6 rounded-2xl border border-t-4 bg-background p-5 shadow-sm sm:p-8"
-				style={{
-					borderTopColor: data?.organizacao.corPrimaria && /^#[0-9a-f]{6}$/i.test(data.organizacao.corPrimaria) ? data.organizacao.corPrimaria : undefined,
-				}}
-			>
+			{/* Sem faixa colorida no topo (DESIGN.md, Cards): a identidade da loja vem do logo e do nome. */}
+			<div className="text-numeric mx-auto flex w-full max-w-md flex-col gap-6 rounded-3xl border bg-background p-5 shadow-sm sm:p-8">
 				{!data ? (
 					<p role="status">{charge.isError ? getErrorMessage(charge.error) : "Carregando pagamento..."}</p>
 				) : (
@@ -69,7 +65,7 @@ export default function PaymentPage({ token }: { token: string }) {
 							</div>
 						</header>
 						<div className="border-y py-5">
-							<p className="text-3xl font-semibold tabular-nums">{formatToMoney(data.valor)}</p>
+							<p className="text-3xl font-extrabold">{formatToMoney(data.valor)}</p>
 							<p className="mt-2 flex items-center gap-2 text-sm" role="status">
 								{data.status === "CONSUMIDA" ? <CheckCircle2 className="size-4 text-green-600" /> : null}
 								{expired ? "Link expirado" : labels[data.status]}
@@ -81,7 +77,7 @@ export default function PaymentPage({ token }: { token: string }) {
 									<span className="min-w-0 flex-1 break-words">
 										{item.quantidade} × {item.nome}
 									</span>
-									<span className="shrink-0 tabular-nums">{formatToMoney(item.valor)}</span>
+									<span className="shrink-0">{formatToMoney(item.valor)}</span>
 								</li>
 							))}
 						</ul>

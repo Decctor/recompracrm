@@ -1,11 +1,20 @@
 "use client";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
+import TextInput from "@/components/Inputs/TextInput";
+import SelectInput from "@/components/Inputs/SelectInput";
+import NumberInput from "@/components/Inputs/NumberInput";
+import CheckboxInput from "@/components/Inputs/CheckboxInput";
+import {
+	PAYMENT_ENVIRONMENT_OPTIONS,
+	PAYMENT_METHOD_LABELS,
+	WebhookSetupInstructions,
+} from "@/components/Modals/Integrations/WebhookSetupInstructions";
 import { useAsaasIntegrationState } from "@/state-hooks/use-asaas-integration-state";
 import { createAsaasIntegration } from "@/lib/mutations/payment-charges";
 import { getErrorMessage } from "@/lib/errors";
 import { useMutation } from "@tanstack/react-query";
+import { KeyRound, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -23,7 +32,7 @@ export default function NewAsaasIntegration({ closeModal, onSuccess }: { closeMo
 	});
 	return (
 		<ResponsiveMenu
-			menuTitle="Conectar Asaas"
+			menuTitle="CONECTAR ASAAS"
 			menuDescription="Receba por link na conta Asaas da sua empresa."
 			menuActionButtonText={webhook ? "CONCLUIR" : "CONECTAR"}
 			menuCancelButtonText="FECHAR"
@@ -33,82 +42,70 @@ export default function NewAsaasIntegration({ closeModal, onSuccess }: { closeMo
 			closeMenu={closeModal}
 		>
 			{webhook ? (
-				<div className="flex flex-col gap-4">
-					<p className="text-sm">Cadastre esta URL no painel da Asaas. Ela só será exibida agora.</p>
-					<p className="break-all rounded-lg bg-muted p-3 text-sm">{webhook.url}</p>
-					<Button variant="outline" onClick={() => void navigator.clipboard.writeText(webhook.url).then(() => toast.success("URL copiada."))}>
-						Copiar URL
-					</Button>
-					<p className="text-sm">Token de autenticação (Auth Token), exibido apenas agora:</p>
-					<p className="break-all rounded-lg bg-muted p-3 text-sm">{webhook.token}</p>
-					<p className="text-sm font-semibold">Eventos para habilitar</p>
-					<ul className="space-y-1 text-sm">
-						{webhook.eventos.map((event) => (
-							<li key={event}>{event}</li>
-						))}
-					</ul>
-				</div>
+				<WebhookSetupInstructions
+					provider="Asaas"
+					url={webhook.url}
+					eventos={webhook.eventos}
+					token={{ label: "Token de autenticação (Auth Token)", value: webhook.token }}
+				/>
 			) : (
-				<div className="flex flex-col gap-4">
-					<label className="space-y-1 text-sm">
-						Apelido
-						<Input value={state.apelido} onChange={(event) => updateIntegration({ apelido: event.target.value })} />
-					</label>
-					<label className="space-y-1 text-sm">
-						Ambiente
-						<select
-							className="h-10 w-full rounded-md border bg-background px-3"
+				<>
+					<ResponsiveMenuSection title="CONTA" icon={<KeyRound className="w-4 h-4" />}>
+						<TextInput
+							label="APELIDO"
+							value={state.apelido}
+							placeholder="Ex.: Asaas loja centro"
+							handleChange={(apelido) => updateIntegration({ apelido })}
+						/>
+						<SelectInput
+							label="AMBIENTE"
 							value={state.ambiente}
-							onChange={(event) => updateIntegration({ ambiente: event.target.value as "SANDBOX" | "PRODUCAO" })}
-						>
-							<option value="SANDBOX">Sandbox (testes)</option>
-							<option value="PRODUCAO">Produção</option>
-						</select>
-					</label>
-					<label className="space-y-1 text-sm">
-						Chave secreta
-						<Input
-							type="password"
+							options={PAYMENT_ENVIRONMENT_OPTIONS}
+							resetOptionLabel="SANDBOX (TESTES)"
+							handleChange={(value) => updateIntegration({ ambiente: value as "SANDBOX" | "PRODUCAO" })}
+							onReset={() => updateIntegration({ ambiente: "SANDBOX" })}
+						/>
+						<TextInput
+							label="CHAVE DE API"
+							inputType="password"
 							autoComplete="off"
 							value={state.chaveSecreta}
-							onChange={(event) => updateIntegration({ chaveSecreta: event.target.value })}
+							placeholder="$aact_..."
+							handleChange={(chaveSecreta) => updateIntegration({ chaveSecreta })}
 						/>
-					</label>
-
-					<p className="text-sm text-muted-foreground">
-						Um método por cobrança. Cartão à vista. Boleto exige devolução assistida. Configure abaixo os métodos que sua conta aceita.
-					</p>
-					<label className="flex flex-col gap-1 text-sm">
-						Prazo de vencimento (dias)
-						<Input
-							type="number"
-							min={1}
-							max={365}
-							value={state.cobranca.prazoVencimentoDias}
-							onChange={(event) => updateIntegration({ cobranca: { ...state.cobranca, prazoVencimentoDias: Number(event.target.value) } })}
-						/>
-					</label>
-					<fieldset className="space-y-2">
-						<legend className="mb-2 text-sm font-medium">Métodos aceitos</legend>
-						{(["PIX", "CARTAO_CREDITO", "BOLETO"] as const).map((method) => (
-							<label key={method} className="flex items-center gap-2 text-sm">
-								<input
-									type="checkbox"
+					</ResponsiveMenuSection>
+					<ResponsiveMenuSection title="COBRANÇA" icon={<Wallet className="w-4 h-4" />}>
+						<p className="text-sm text-muted-foreground">
+							Um método por cobrança e cartão à vista. Boleto exige devolução assistida no Asaas. Marque só os métodos que sua conta aceita.
+						</p>
+						<div className="flex flex-col">
+							{(["PIX", "CARTAO_CREDITO", "BOLETO"] as const).map((method) => (
+								<CheckboxInput
+									key={method}
+									justify="justify-start"
+									padding="0.5rem 0"
+									labelTrue={PAYMENT_METHOD_LABELS[method]}
+									labelFalse={PAYMENT_METHOD_LABELS[method]}
 									checked={state.cobranca.metodos.includes(method)}
-									onChange={(event) =>
+									handleChange={(checked) =>
 										updateIntegration({
 											cobranca: {
 												...state.cobranca,
-												metodos: event.target.checked ? [...state.cobranca.metodos, method] : state.cobranca.metodos.filter((value) => value !== method),
+												metodos: checked ? [...state.cobranca.metodos, method] : state.cobranca.metodos.filter((value) => value !== method),
 											},
 										})
 									}
 								/>
-								{method === "PIX" ? "Pix" : method === "BOLETO" ? "Boleto" : "Cartão de crédito"}
-							</label>
-						))}
-					</fieldset>
-				</div>
+							))}
+						</div>
+						<NumberInput
+							label="PRAZO DE VENCIMENTO (DIAS)"
+							value={state.cobranca.prazoVencimentoDias}
+							placeholder="3"
+							handleChange={(prazoVencimentoDias) => updateIntegration({ cobranca: { ...state.cobranca, prazoVencimentoDias } })}
+						/>
+					</ResponsiveMenuSection>
+				</>
 			)}
 		</ResponsiveMenu>
 	);
