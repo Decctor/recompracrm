@@ -13,7 +13,10 @@ type ReverseSaleCashbackParams = {
 	// Reatribuição de cliente: reverte SOMENTE os ACÚMULOs de `clientId` (o comprador). O acúmulo do
 	// parceiro pertence à venda (`parceiroId`), não ao comprador, e fica intacto; resgates nunca
 	// chegam aqui porque a política de reatribuição os recusa antes.
-	scope?: "sale" | "buyer-accumulations";
+	// "accumulations": todos os ACÚMULOs da venda (comprador e parceiro), nenhum resgate. Para a
+	// venda que deixou de valer sem ser cancelada: o resgate usado nela foi gasto de verdade, e a
+	// venda volta a valer sem re-debitar um resgate restaurado.
+	scope?: "sale" | "buyer-accumulations" | "accumulations";
 };
 
 const EPSILON = 1e-6;
@@ -90,6 +93,7 @@ export async function reverseSaleCashback({
 	const now = new Date();
 
 	const buyerOnly = scope === "buyer-accumulations";
+	const accumulationsOnly = buyerOnly || scope === "accumulations";
 	const relatedAccumulations = await tx.query.cashbackProgramTransactions.findMany({
 		where: (fields, { and, eq, or }) =>
 			and(
@@ -99,7 +103,7 @@ export async function reverseSaleCashback({
 				or(eq(fields.status, "ATIVO"), eq(fields.status, "CONSUMIDO")),
 			),
 	});
-	const relatedRedemptions = buyerOnly
+	const relatedRedemptions = accumulationsOnly
 		? []
 		: await tx.query.cashbackProgramTransactions.findMany({
 				where: (fields, { and, eq }) => and(eq(fields.vendaId, saleId), eq(fields.tipo, "RESGATE"), eq(fields.status, "ATIVO")),
