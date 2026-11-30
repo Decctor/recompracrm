@@ -586,3 +586,23 @@ as taxas aguardam o crédito do valor líquido.
 
 Ainda não validados externamente: pagamento efetivo pela fatura de cartão; entrega de webhook
 ao app local; fluxo da loja online. Pagamentos de teste e saldo fictício foram preservados para auditoria.
+
+## Marcas dos provedores na interface
+
+`lib/payment-charges/provider-brands.ts` é a fonte única de nome, descrição, logotipo e símbolo de
+cada provedor. O card da página de integrações, o avatar do checkout (`PaymentProviderAvatar`) e o
+seletor "como cobrar" leem dali; provedor novo entra com uma linha nesse registro e seus arquivos em
+`public/integrations/`.
+
+Origem dos arquivos (baixados em 30/11/2026, sem redesenho):
+
+- Pagar.me: `pagar.me/favicon.svg` (símbolo) e os logotipos do site (`decoims.com/pagarme`), com a
+  versão branca para o tema escuro.
+- Stripe: símbolo do Simple Icons (`simple-icons@13.21.0`, cor oficial `#635BFF`); logotipo já existente.
+- Asaas: `apple-touch-icon.png` do site (símbolo) e o logotipo do cabeçalho; a versão original é branca
+  (tema escuro) e a do tema claro só troca o preenchimento pelo azul da marca (`#0038E5`).
+- Bradesco: `Banco_Bradesco_logo.svg` da Wikimedia Commons (domínio público); o símbolo é o mesmo
+  arquivo com o `viewBox` recortado.
+
+A página de integrações é dividida em categorias (`app/dashboard/integrations/_components/integration-categories.ts`):
+"Vendas e dados" e "Pagamentos e cobranças". A segunda só aparece com o módulo liberado para a organização.
