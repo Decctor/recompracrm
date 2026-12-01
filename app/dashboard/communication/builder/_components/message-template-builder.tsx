@@ -3,7 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectGroup, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import TemplateMediaUpload from "@/components/MessageTemplates/TemplateMediaUpload";
-import { getDefaultAppOrigin, getMessageTemplateButtonPreset, MESSAGE_TEMPLATE_BUTTON_PRESET_OPTIONS } from "@/lib/message-templates/buttons/presets";
+import {
+	getDefaultAppOrigin,
+	getMessageTemplateButtonPreset,
+	MESSAGE_TEMPLATE_BUTTON_PRESET_SELECTABLE_OPTIONS,
+} from "@/lib/message-templates/buttons/presets";
 import { ArrowLeft, BadgeCheck, Braces, Eye, FileText, ImageIcon, LinkIcon, Mail, Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
@@ -312,7 +316,7 @@ export default function MessageTemplateBuilder({
 								</Button>
 							</div>
 							<div className="flex flex-wrap gap-2">
-								{MESSAGE_TEMPLATE_BUTTON_PRESET_OPTIONS.map((preset) => (
+								{MESSAGE_TEMPLATE_BUTTON_PRESET_SELECTABLE_OPTIONS.map((preset) => (
 									<Button key={preset.id} type="button" variant="outline" size="xs" className="gap-1" onClick={() => addContentPresetButton(preset.id)}>
 										<Plus className="h-3.5 w-3.5" /> {preset.label}
 									</Button>
@@ -645,7 +649,7 @@ function EmailPreviewButton({ button, organizationId }: { button: TTemplateButto
 				? (getMessageTemplateButtonPreset(button.preset)?.buildRuntimeUrl({
 						origin: getDefaultAppOrigin(),
 						orgId: organizationId,
-						clientId: button.exemplo || "CLIENT_ID",
+						parameter: button.exemplo || getMessageTemplateButtonPreset(button.preset)?.resolveWhatsappParameterExample() || "",
 					}) ?? "#")
 				: "#";
 	return (

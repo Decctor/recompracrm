@@ -30,6 +30,7 @@ export type TMessageTemplateVariables = {
 	clientFavoriteProduct: string | null;
 	clientFavoriteProductGroup: string | null;
 	clientSuggestedProduct: string | null;
+	clientClubLink: string;
 	purchaseValue: string;
 	purchaseCode: string;
 	purchaseDate: string;
@@ -71,6 +72,13 @@ export const MessageTemplateVariables: TMessageTemplateVariable[] = [
 		label: "Número de Telefone do Cliente",
 		value: "clientPhoneNumber",
 		description: "Número de telefone do cliente registrado no banco de dados.",
+		contexto: "CLIENTE",
+	},
+	{
+		id: "client_club_link",
+		label: "Link do Clube do Cliente",
+		value: "clientClubLink",
+		description: "Link pessoal do cliente para o extrato do clube: saldo, recompensas e histórico. É sempre o mesmo para o mesmo cliente.",
 		contexto: "CLIENTE",
 	},
 	{
@@ -299,6 +307,7 @@ export const MessageTemplateVariableExampleValues: Record<string, string> = {
 	clientFavoriteProduct: "Cappuccino",
 	clientFavoriteProductGroup: "Cafés especiais",
 	clientSuggestedProduct: "Croissant artesanal",
+	clientClubLink: "https://www.recompracrm.com.br/redirects?link=ab3xk9mq2p",
 	purchaseValue: "R$ 120,00",
 	purchaseCode: "A3B64A9E",
 	purchaseDate: "24/11/2026",

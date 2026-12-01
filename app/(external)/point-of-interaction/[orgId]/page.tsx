@@ -3,6 +3,7 @@ import { OrgColorsProvider } from "@/components/Providers/OrgColorsProvider";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/authentication/session";
 import { buildPoiRegistrationConfig, resolvePoiRegistrationConfig } from "@/lib/point-of-interaction/registration";
+import { omitPoiIdentifierRegistrationFields, resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
 import { derivePoiTheme, getPoiThemeStyle } from "@/lib/point-of-interaction/theme";
 import { db } from "@/services/drizzle";
 import { Plus } from "lucide-react";
@@ -59,11 +60,16 @@ export default async function PointOfInteraction({
 					columns: { id: true, chaveNativa: true, titulo: true, descricao: true, tipo: true, opcoes: true },
 				})
 			: [];
-	const registrationConfig = buildPoiRegistrationConfig({
+	const identificationKey = resolvePoiIdentificationKey(org.poiConfiguracao);
+	const builtRegistrationConfig = buildPoiRegistrationConfig({
 		poiConfiguracao: org.poiConfiguracao,
 		interfaceMode,
 		customFields: configuredCustomFields,
 	});
+	const registrationConfig = {
+		...builtRegistrationConfig,
+		campos: omitPoiIdentifierRegistrationFields(identificationKey, builtRegistrationConfig.campos),
+	};
 
 	// Link pessoal do vendedor (salão): pré-atribui o "quem te atendeu" no cadastro.
 	// Validado aqui contra a org; id inválido/inativo é simplesmente ignorado.
@@ -117,6 +123,7 @@ export default async function PointOfInteraction({
 					flow={interfaceFlow}
 					presetSellerId={presetSeller?.id ?? null}
 					registrationConfig={registrationConfig}
+					identificationKey={identificationKey}
 				/>
 			</div>
 		</OrgColorsProvider>

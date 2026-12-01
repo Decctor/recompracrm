@@ -28,6 +28,7 @@ import {
 	sumPoiPrizeValue,
 	type TPoiPrizeLine,
 } from "@/lib/point-of-interaction/prize-lines";
+import { POI_IDENTIFICATION_COPY, isPoiIdentifierComplete } from "@/lib/point-of-interaction/identification";
 import {
 	getPoiSaleValueForConfirmation,
 	poiSaleRequiresValueConfirmation,
@@ -36,7 +37,7 @@ import {
 import { useCashbackProgram } from "@/lib/queries/cashback-programs";
 import { useClientByLookup } from "@/lib/queries/clients";
 import { MAX_REWARD_REDEMPTION_QUANTITY_PER_LINE } from "@/lib/sales/sale-reward-snapshot";
-import type { TCashbackProgramTerminologyEnum } from "@/schemas/enums";
+import type { TCashbackProgramTerminologyEnum, TPoiIdentificationKeyEnum } from "@/schemas/enums";
 import { usePointOfInteractionNewInternalTransactionRequestState } from "@/state-hooks/use-point-of-interaction-new-internal-transaction-request";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
@@ -65,6 +66,8 @@ type NewTransactionProps = {
 	poiConfirmacaoValorObrigatoria: boolean;
 	/** Pergunta quem fez a venda, à parte do operador (`poiConfiguracao.vendas.coletaVendedor`). */
 	poiColetaVendedor: boolean;
+	/** Chave com que o cliente é achado (`poiConfiguracao.identificacao`): telefone ou CPF/CNPJ. */
+	poiIdentificationKey: TPoiIdentificationKeyEnum;
 	closeMenu: () => void;
 	callbacks?: {
 		onMutate?: () => void;
@@ -84,6 +87,7 @@ export function NewTransaction({
 	sessionUser,
 	poiConfirmacaoValorObrigatoria,
 	poiColetaVendedor,
+	poiIdentificationKey,
 	closeMenu,
 	callbacks,
 }: NewTransactionProps) {
@@ -129,27 +133,38 @@ export function NewTransaction({
 	);
 
 	// --- Cliente ---
+	// O cliente é achado pela chave da organização: o telefone digitado ou o CPF/CNPJ.
+	const identifiesByDocument = poiIdentificationKey === "CPF_CNPJ";
+	const identificationCopy = POI_IDENTIFICATION_COPY[poiIdentificationKey];
+	const documentDigits = (state.client.cpfCnpj ?? "").replace(/\D/g, "");
+	const isIdentifierComplete = identifiesByDocument
+		? isPoiIdentifierComplete("CPF_CNPJ", documentDigits)
+		: state.client.telefone.length === CLIENT_PHONE_COMPLETE_LENGTH;
+	const lookupPhone = identifiesByDocument ? "" : state.client.telefone;
+	const lookupDocument = identifiesByDocument && isIdentifierComplete ? documentDigits : "";
 	const {
 		data: lookupData,
 		isFetching: isFetchingClient,
 		queryKey: clientLookupQueryKey,
 		updateParams: updateClientLookupParams,
-	} = useClientByLookup({ initialParams: { orgId: sessionOrgId, phone: state.client.telefone } });
+	} = useClientByLookup({ initialParams: { orgId: sessionOrgId, phone: lookupPhone, document: lookupDocument } });
 	useEffect(() => {
-		updateClientLookupParams({ orgId: sessionOrgId, phone: state.client.telefone });
-	}, [sessionOrgId, state.client.telefone, updateClientLookupParams]);
-	const isPhoneComplete = state.client.telefone.length === CLIENT_PHONE_COMPLETE_LENGTH;
-	// A busca usa o telefone com debounce: enquanto ele não alcança o digitado, o resultado é do número anterior.
-	const lookupIsCurrent = (clientLookupQueryKey[1] as { phone: string }).phone === state.client.telefone;
-	const isLookingUpClient = isPhoneComplete && (!lookupIsCurrent || isFetchingClient);
-	const clientData = isPhoneComplete && lookupIsCurrent ? lookupData : null;
-	const isNewClient = isPhoneComplete && !isLookingUpClient && !clientData;
+		updateClientLookupParams({ orgId: sessionOrgId, phone: lookupPhone, document: lookupDocument });
+	}, [sessionOrgId, lookupPhone, lookupDocument, updateClientLookupParams]);
+	// A busca usa o identificador com debounce: enquanto ele não alcança o digitado, o resultado é do anterior.
+	const debouncedLookup = clientLookupQueryKey[1] as { phone: string; document: string };
+	const lookupIsCurrent = debouncedLookup.phone === lookupPhone && debouncedLookup.document === lookupDocument;
+	const isLookingUpClient = isIdentifierComplete && (!lookupIsCurrent || isFetchingClient);
+	const clientData = isIdentifierComplete && lookupIsCurrent ? lookupData : null;
+	const isNewClient = isIdentifierComplete && !isLookingUpClient && !clientData;
 
 	useEffect(() => {
 		if (!clientData) return;
-		// O telefone fica como foi digitado: é ele que mantém a busca apontando para este cliente.
-		updateClient({ id: clientData.id, nome: clientData.nome });
-	}, [clientData, updateClient]);
+		// O identificador fica como foi digitado: é ele que mantém a busca apontando para este cliente.
+		// Por documento, o telefone vem do cadastro para aparecer na conferência.
+		if (identifiesByDocument) updateClient({ id: clientData.id, nome: clientData.nome, telefone: clientData.telefone });
+		else updateClient({ id: clientData.id, nome: clientData.nome });
+	}, [clientData, identifiesByDocument, updateClient]);
 
 	const availableCashback = useMemo(() => getAvailableCashback(clientData?.saldos), [clientData?.saldos]);
 	const redemptionLimit = useMemo(() => getRedemptionLimitConfig(clientData?.saldos), [clientData?.saldos]);
@@ -264,9 +279,12 @@ export function NewTransaction({
 	/** Motivo que impede sair da etapa, ou `null`. */
 	function getStepBlockReason(target: TNewTransactionStep): string | null {
 		if (target === 1) {
-			if (!isPhoneComplete) return "Informe o telefone completo do cliente.";
+			if (!isIdentifierComplete) return identificationCopy.incompleteBlockReason;
 			if (isLookingUpClient) return "Aguarde a busca do cliente.";
 			if (!clientData && !state.client.nome.trim()) return "Informe o nome do cliente.";
+			// Por documento, o telefone do cliente novo é pedido à parte — e continua obrigatório.
+			if (!clientData && identifiesByDocument && state.client.telefone.length !== CLIENT_PHONE_COMPLETE_LENGTH)
+				return "Informe o telefone completo do cliente.";
 			return null;
 		}
 		if (target === 2) {
@@ -416,6 +434,7 @@ export function NewTransaction({
 							) : null}
 							{step === 1 ? (
 								<NewTransactionClient
+									identificationKey={poiIdentificationKey}
 									client={state.client}
 									updateClient={updateClient}
 									resetClient={resetClient}

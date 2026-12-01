@@ -4,12 +4,14 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { VirtualKeyboard } from "@/components/ui/virtual-keyboard";
 import { getErrorMessage } from "@/lib/errors";
-import { formatToCPForCNPJ } from "@/lib/formatting";
+import { formatToCPForCNPJ, formatToPhone } from "@/lib/formatting";
 import { createClientViaPointOfInteraction } from "@/lib/mutations/clients";
 import { DEFAULT_LOGO_CHIP_COLOR, useLogoEdgeColor } from "@/lib/organizations/logo-color";
+import { POI_IDENTIFICATION_COPY } from "@/lib/point-of-interaction/identification";
 import type { TPoiRegistrationConfig } from "@/lib/point-of-interaction/registration";
 import { cn } from "@/lib/utils";
 import { isValidCpfCnpj } from "@/lib/validation";
+import type { TPoiIdentificationKeyEnum } from "@/schemas/enums";
 import type { TCashbackProgramEntity, TOrganizationEntity } from "@/services/drizzle/schema";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -34,6 +36,7 @@ import Image from "next/image";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ClubIdentityCard } from "../components/club-identity-card";
+import { ClubLinkAccess } from "../components/club-link-access";
 import { SellerPicker } from "../components/seller-picker";
 import { getCashbackAccumulationCopy } from "../helpers/cashback-copy";
 import { useAutoAdvanceTimer } from "../hooks/use-auto-advance-timer";
@@ -74,9 +77,11 @@ type RegistrationWizardProps = {
 	mode: "kiosk" | "mobile";
 	flow: "transaction" | "profile";
 	presetSellerId: string | null;
-	/** Telefone já identificado no hub, formatado. O assistente só o exibe — não deixa editar. */
-	phone: string;
-	/** Volta à tela do telefone: "tentar outro número" e o reset por inatividade no quiosque. */
+	/** Chave com que o cliente se identificou no hub: telefone ou CPF/CNPJ. */
+	identificationKey: TPoiIdentificationKeyEnum;
+	/** Identificador já digitado no hub, formatado. O assistente só o exibe — não deixa editar. */
+	identifier: string;
+	/** Volta à tela de identificação: "tentar outro número" e o reset por inatividade no quiosque. */
 	onRestart: () => void;
 	/** Continuação pós-cadastro — exatamente a mesma que o cadastro rápido executa hoje. */
 	onContinue: (insertedClientId: string) => void;
@@ -93,10 +98,25 @@ type RegistrationWizardProps = {
  * perguntas visíveis de uma vez, mas desiste de uma sequência de telas em que cada uma pede uma
  * resposta e esconde quantas ainda faltam.
  */
-export function RegistrationWizard({ org, cashbackProgram, registrationConfig, mode, flow, presetSellerId, phone, onRestart, onContinue }: RegistrationWizardProps) {
+export function RegistrationWizard({
+	org,
+	cashbackProgram,
+	registrationConfig,
+	mode,
+	flow,
+	presetSellerId,
+	identificationKey,
+	identifier,
+	onRestart,
+	onContinue,
+}: RegistrationWizardProps) {
 	const isKiosk = mode === "kiosk";
 	const isProfileFlow = flow === "profile";
 	const { playAction, playSuccess } = usePoiSounds();
+	// Identificando por documento, o CPF/CNPJ já veio do hub e o telefone passa a ser pedido no
+	// primeiro passo — obrigatório, porque é por ele que o clube fala com o cliente.
+	const identifiesByDocument = identificationKey === "CPF_CNPJ";
+	const identificationCopy = POI_IDENTIFICATION_COPY[identificationKey];
 
 	const steps = useMemo(() => buildRegistrationSteps(registrationConfig.campos), [registrationConfig.campos]);
 
@@ -120,7 +140,10 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 
 	const [nome, setNome] = useState("");
 	const [cpfCnpj, setCpfCnpj] = useState("");
+	const [phoneDigits, setPhoneDigits] = useState("");
 	const [showOptionalIdentity, setShowOptionalIdentity] = useState(false);
+	// O telefone que vai para o cadastro e para a carteirinha.
+	const phone = identifiesByDocument ? formatToPhone(phoneDigits) : identifier;
 	const [authorSellerId, setAuthorSellerId] = useState<string | null>(presetSellerId);
 	const [authorSellerSkipped, setAuthorSellerSkipped] = useState(false);
 	const [answers, setAnswers] = useState<TRegistrationAnswers>({});
@@ -183,7 +206,8 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 
 		if (currentStep.tipo === "identity") {
 			if (!nome.trim()) return "Preencha o nome para continuar.";
-			if (cpfCnpj && !isValidCpfCnpj(cpfCnpj)) return "CPF/CNPJ inválido. Confira os números digitados.";
+			if (identifiesByDocument && phoneDigits.length !== 11) return "Informe o telefone completo, com DDD.";
+			if (!identifiesByDocument && cpfCnpj && !isValidCpfCnpj(cpfCnpj)) return "CPF/CNPJ inválido. Confira os números digitados.";
 			return "";
 		}
 
@@ -205,7 +229,7 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 		// Consentimento é opt-in: a recusa não trava o cadastro. Exigir a autorização de marketing
 		// para entrar no clube tornaria o consentimento não-livre — e o clube funciona sem ela.
 		return "";
-	}, [answers, cpfCnpj, currentStep, nome]);
+	}, [answers, cpfCnpj, currentStep, identifiesByDocument, nome, phoneDigits]);
 
 	const handleSubmit = useCallback(() => {
 		const built = buildRespostasCampos({ campos: registrationConfig.campos, answers });
@@ -218,9 +242,11 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 			client: {
 				nome: nome.trim(),
 				telefone: phone,
-				// Com o campo pronto ativo, o documento chega em `customFieldAnswers` e o servidor o
-				// grava na coluna — mandá-lo aqui também abriria duas escritas para o mesmo dado.
-				cpfCnpj: documentIsConfiguredField ? null : cpfCnpj || null,
+				// Por documento, o CPF/CNPJ é o identificador do hub (o campo pronto sai do assistente no
+				// servidor). Por telefone, com o campo pronto ativo, o documento chega em
+				// `customFieldAnswers` e o servidor o grava na coluna — mandá-lo aqui também abriria duas
+				// escritas para o mesmo dado.
+				cpfCnpj: identifiesByDocument ? identifier : documentIsConfiguredField ? null : cpfCnpj || null,
 				// O assistente coleta a data de nascimento como campo configurável (`birth-date`),
 				// que o servidor grava na coluna real via write-through — nunca por aqui.
 				dataNascimento: null,
@@ -229,7 +255,20 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 			customFieldAnswers: built.respostas,
 			marketingConsent: consentimentoMarketing,
 		});
-	}, [answers, authorSellerId, consentimentoMarketing, cpfCnpj, nome, org.id, phone, registrationConfig.campos, submitRegistration]);
+	}, [
+		answers,
+		authorSellerId,
+		consentimentoMarketing,
+		cpfCnpj,
+		documentIsConfiguredField,
+		identifier,
+		identifiesByDocument,
+		nome,
+		org.id,
+		phone,
+		registrationConfig.campos,
+		submitRegistration,
+	]);
 
 	const handleAdvance = useCallback(() => {
 		const message = validateCurrentStep();
@@ -337,6 +376,8 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 					size={isKiosk ? "kiosk" : "mobile"}
 				/>
 
+				{insertedClientId ? <ClubLinkAccess orgId={org.id} clientId={insertedClientId} mode={isKiosk ? "kiosk" : "mobile"} /> : null}
+
 				<Button
 					type="button"
 					size="lg"
@@ -400,7 +441,7 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 					<div>
 						<h1 className="text-2xl font-black leading-tight tracking-tight text-foreground">Toda compra vale mais quando você faz parte.</h1>
 						<p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-							Leva menos de um minuto. Depois é só informar seu telefone para aproveitar seus benefícios.
+							Leva menos de um minuto. Depois é só informar {identificationCopy.ownNoun} para aproveitar seus benefícios.
 						</p>
 					</div>
 
@@ -435,13 +476,13 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 					</Button>
 
 					<div className="w-full flex items-center flex-col gap-1">
-						<p className="text-sm text-muted-foreground font-medium">Outro número de telefone?</p>
+						<p className="text-sm text-muted-foreground font-medium">{identificationCopy.retryQuestion}</p>
 						<button
 							type="button"
 							className="px-5 py-2.5 border border-border bg-background text-foreground hover:bg-accent rounded-xl text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
 							onClick={onRestart}
 						>
-							TENTAR OUTRO NÚMERO
+							{identificationCopy.retryAction}
 						</button>
 					</div>
 				</div>
@@ -494,7 +535,7 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 								<p className="text-[0.65rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Vamos começar</p>
 								<h1 className="mt-1.5 text-xl short:text-lg font-black tracking-tight text-foreground">Como podemos te chamar?</h1>
 								<p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-									Cadastrando o telefone <span className="font-bold text-foreground whitespace-nowrap">{phone}</span>.
+									{identificationCopy.registering} <span className="font-bold text-foreground whitespace-nowrap">{identifier}</span>.
 								</p>
 
 								<div className="mt-5 flex flex-col gap-4">
@@ -535,6 +576,42 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 										) : null}
 									</div>
 
+									{identifiesByDocument ? (
+										<div className="flex flex-col gap-1.5">
+											<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">TELEFONE (WHATSAPP)</span>
+											{isKiosk ? (
+												<VirtualKeyboard
+													type="numeric"
+													label="Telefone"
+													description="Digite o DDD e o número. É por ele que você recebe os avisos do clube."
+													placeholder="(00) 00000-0000"
+													value={phoneDigits}
+													onChange={(value) => {
+														setPhoneDigits(value.replace(/\D/g, "").slice(0, 11));
+														setError("");
+													}}
+													maxLength={11}
+													formatValue={formatToPhone}
+													confirmLabel="Confirmar telefone"
+													triggerClassName="h-16 short:h-14 justify-start text-left px-4 rounded-2xl border-2 border-border bg-card text-base font-medium"
+												/>
+											) : (
+												<input
+													type="tel"
+													inputMode="numeric"
+													autoComplete="tel-national"
+													placeholder="(00) 00000-0000"
+													value={formatToPhone(phoneDigits)}
+													onChange={(event) => {
+														setPhoneDigits(event.target.value.replace(/\D/g, "").slice(0, 11));
+														setError("");
+													}}
+													className="h-14 w-full rounded-2xl border-2 border-border bg-card px-4 text-base font-medium text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-brand"
+												/>
+											)}
+										</div>
+									) : null}
+
 									{showSellerSelection ? (
 										<SellerPicker
 											orgId={org.id}
@@ -556,7 +633,7 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 									{/* A gaveta é a captura de CPF de quem NÃO configurou o campo pronto "CPF/CNPJ": aqui
 									    ele é sempre opcional. Quem ativou o campo pergunta pelo assistente, onde a
 									    organização decide a ordem e a obrigatoriedade. */}
-									{documentIsConfiguredField ? null : (
+									{documentIsConfiguredField || identifiesByDocument ? null : (
 										<div className="w-full flex items-center justify-center">
 											<Button
 												type="button"
@@ -571,7 +648,7 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 										</div>
 									)}
 
-									{showOptionalIdentity && !documentIsConfiguredField ? (
+									{showOptionalIdentity && !documentIsConfiguredField && !identifiesByDocument ? (
 										<div className="flex flex-col gap-1.5">
 											<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">CPF/CNPJ (OPCIONAL)</span>
 											{isKiosk ? (
@@ -761,13 +838,13 @@ export function RegistrationWizard({ org, cashbackProgram, registrationConfig, m
 			</div>
 
 			<div className="mt-4 w-full flex items-center flex-col gap-1">
-				<p className="text-sm text-muted-foreground font-medium">Outro número de telefone?</p>
+				<p className="text-sm text-muted-foreground font-medium">{identificationCopy.retryQuestion}</p>
 				<button
 					type="button"
 					className="px-5 py-2.5 border border-border bg-background text-foreground hover:bg-accent rounded-xl text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
 					onClick={onRestart}
 				>
-					TENTAR OUTRO NÚMERO
+					{identificationCopy.retryAction}
 				</button>
 			</div>
 		</div>

@@ -57,6 +57,7 @@ export * from "./custom-fields";
 export * from "./sales-channels";
 export * from "./catalog-links";
 export * from "./files";
+export * from "./links";
 export * from "./integration-import-jobs";
 export * from "./visual-kits";
 export * from "./campaign-events";

@@ -1229,6 +1229,18 @@ export const POI_REGISTRATION_FLOW_LABELS: Record<TPoiRegistrationFlowEnum, stri
 	COMPLETO: "Completo",
 };
 
+// Chave com que o cliente se identifica no ponto de interação (e no lançamento pelo painel).
+export const PoiIdentificationKeyEnum = z.enum(["TELEFONE", "CPF_CNPJ"], {
+	required_error: "Chave de identificação do ponto de interação não informada.",
+	invalid_type_error: "Tipo não válido para a chave de identificação do ponto de interação.",
+});
+export type TPoiIdentificationKeyEnum = z.infer<typeof PoiIdentificationKeyEnum>;
+
+export const POI_IDENTIFICATION_KEY_LABELS: Record<TPoiIdentificationKeyEnum, string> = {
+	TELEFONE: "Telefone",
+	CPF_CNPJ: "CPF/CNPJ",
+};
+
 // -- Arquivos e uploads (primitivo de intake; ver lib/files/README.md) --
 
 export const StorageProviderEnum = z.enum(["SUPABASE"], {
@@ -1252,6 +1264,15 @@ export const UploadPurposeEnum = z.enum(["MIDIA_TEMPLATE_MENSAGEM", "ARQUIVO_KIT
 	invalid_type_error: "Tipo não válido para o propósito do upload.",
 });
 export type TUploadPurposeEnum = z.infer<typeof UploadPurposeEnum>;
+
+// -- Links (primitivo de redirecionamento; ver lib/links/README.md) --
+
+// A coluna `tipo` é varchar: um tipo novo entra aqui e no registro de lib/links, sem migração.
+export const LinkTypeEnum = z.enum(["PERFIL_CLIENTE", "WHATSAPP_CLIENTE"], {
+	required_error: "Tipo do link não informado.",
+	invalid_type_error: "Tipo não válido para o tipo do link.",
+});
+export type TLinkTypeEnum = z.infer<typeof LinkTypeEnum>;
 
 // ============================================================================
 // PDV — CATÁLOGO DE VENDA

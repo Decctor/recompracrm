@@ -3,7 +3,7 @@ import { MessageTemplatePhoneQualityEnum, MessageTemplatePhoneStatusEnum } from 
 
 export const MessageTemplateStatusEnum = z.enum(["RASCUNHO", "ATIVO", "ARQUIVADO"]);
 export const MessageTemplateCategoryEnum = z.enum(["AUTENTICAÇÃO", "MARKETING", "UTILIDADE"]);
-export const MessageTemplateButtonPresetEnum = z.enum(["CLIENT_POI_PROFILE"]);
+export const MessageTemplateButtonPresetEnum = z.enum(["CLIENT_POI_PROFILE", "CLIENT_CLUB_LINK"]);
 export const MessageTemplateDynamicHeaderPresetEnum = z.enum(["CASHBACK_AVAILABLE_BALANCE"]);
 
 export const MessageTemplateContentSchema = z.object({

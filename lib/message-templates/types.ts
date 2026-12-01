@@ -27,6 +27,8 @@ export type TMessageTemplateRuntimeContext = {
 	origin: string;
 	organizacaoId: string;
 	clienteId?: string | null;
+	/** Código do link do clube do cliente (lib/links), resolvido só quando o template o usa. */
+	clubeLinkCodigo?: string | null;
 	interactionId?: string | null;
 	variaveis: TMessageTemplateRuntimeValues;
 	cabecalhoMidiaUrl?: string | null;

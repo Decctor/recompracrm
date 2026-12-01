@@ -2,6 +2,7 @@
 
 import { formatCashbackValue, formatToPhone } from "@/lib/formatting";
 import { DEFAULT_LOGO_CHIP_COLOR, useLogoEdgeColor } from "@/lib/organizations/logo-color";
+import { maskPhoneForDisplay } from "@/lib/point-of-interaction/club-profile";
 import { POI_PRIMARY_GRADIENT } from "@/lib/point-of-interaction/theme";
 import { cn } from "@/lib/utils";
 import type { TCashbackProgramTerminologyEnum } from "@/schemas/enums";
@@ -35,6 +36,8 @@ type ClubIdentityCardProps = {
 	terminologia: TCashbackProgramTerminologyEnum;
 	dataAdesao?: Date | string | null;
 	size?: "kiosk" | "mobile";
+	/** "masked" mostra só DDD e finais: o extrato aberto por link pessoal pode ter sido repassado. */
+	phoneDisplay?: "full" | "masked";
 	className?: string;
 };
 
@@ -50,6 +53,7 @@ export function ClubIdentityCard({
 	terminologia,
 	dataAdesao,
 	size = "kiosk",
+	phoneDisplay = "full",
 	className,
 }: ClubIdentityCardProps) {
 	const isKiosk = size === "kiosk";
@@ -104,11 +108,11 @@ export function ClubIdentityCard({
 							)}
 						</div>
 						<div className="min-w-0">
-							<p className="truncate text-[0.62rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/70">{clubName}</p>
+							<p className="truncate text-[0.7rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/70">{clubName}</p>
 							<p className={cn("truncate font-black", isKiosk ? "text-lg md:text-xl" : "text-base")}>{org.nome}</p>
 						</div>
 					</div>
-					<span className="poi-card-pop inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-foreground px-2.5 py-1 text-[0.6rem] font-black uppercase tracking-wide text-brand">
+					<span className="poi-card-pop inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-foreground px-2.5 py-1 text-[0.7rem] font-black uppercase tracking-wide text-brand">
 						<BadgeCheck className="size-3" strokeWidth={3} />
 						Membro ativo
 					</span>
@@ -116,16 +120,16 @@ export function ClubIdentityCard({
 
 				{/* Titular */}
 				<div className={cn(isKiosk ? "mt-7 short:mt-4" : "mt-6")}>
-					<p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/55">Titular</p>
+					<p className="text-[0.7rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/55">Titular</p>
 					<p className={cn("mt-1 truncate font-black uppercase tracking-tight", isKiosk ? "text-2xl md:text-3xl" : "text-xl")}>{client.nome}</p>
 					<p className={cn("mt-0.5 font-mono tracking-wider text-brand-foreground/75", isKiosk ? "text-base" : "text-sm")}>
-						{formatToPhone(client.telefone)}
+						{phoneDisplay === "masked" ? maskPhoneForDisplay(client.telefone) : formatToPhone(client.telefone)}
 					</p>
 				</div>
 
 				{/* Saldo disponível */}
 				<div className={cn("rounded-2xl bg-brand-foreground/10 px-4", isKiosk ? "mt-6 short:mt-3 py-4 short:py-3" : "mt-5 py-3.5")}>
-					<p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/60">Saldo disponível</p>
+					<p className="text-[0.7rem] font-bold uppercase tracking-[0.16em] text-brand-foreground/60">Saldo disponível</p>
 					<p className={cn("font-black tracking-tighter", isKiosk ? "text-4xl md:text-5xl short:text-3xl" : "text-3xl")}>
 						{formatCashbackValue(saldoDisponivel, terminologia)}
 					</p>
@@ -143,7 +147,7 @@ export function ClubIdentityCard({
 							<div className="flex items-center gap-2">
 								<ShoppingBag className="size-4 shrink-0 text-brand-foreground/70" />
 								<div className="flex flex-col leading-tight">
-									<span className="text-[0.58rem] font-bold uppercase tracking-[0.14em] text-brand-foreground/55">Total de compras</span>
+									<span className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-brand-foreground/55">Total de compras</span>
 									<span className="text-sm font-black">
 										{totalPurchases} {totalPurchases === 1 ? "compra" : "compras"}
 									</span>
@@ -154,7 +158,7 @@ export function ClubIdentityCard({
 							<div className="flex items-center gap-2">
 								<CalendarDays className="size-4 shrink-0 text-brand-foreground/70" />
 								<div className="flex flex-col leading-tight">
-									<span className="text-[0.58rem] font-bold uppercase tracking-[0.14em] text-brand-foreground/55">Membro desde</span>
+									<span className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-brand-foreground/55">Membro desde</span>
 									<span className="text-sm font-black capitalize">{memberSince}</span>
 								</div>
 							</div>

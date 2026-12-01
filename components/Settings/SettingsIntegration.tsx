@@ -18,9 +18,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import type { TPoiRegistrationFlowEnum } from "@/schemas/enums";
-import { CUSTOM_FIELD_TYPE_LABELS, POI_REGISTRATION_FLOW_LABELS, PoiRegistrationFlowEnum } from "@/schemas/enums";
-import type { TStoredPoiRegistrationConfig } from "@/schemas/organizations";
+import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
+import type { TPoiIdentificationKeyEnum, TPoiRegistrationFlowEnum } from "@/schemas/enums";
+import {
+	CUSTOM_FIELD_TYPE_LABELS,
+	POI_IDENTIFICATION_KEY_LABELS,
+	POI_REGISTRATION_FLOW_LABELS,
+	PoiIdentificationKeyEnum,
+	PoiRegistrationFlowEnum,
+} from "@/schemas/enums";
+import type { TOrganizationPoiConfig, TStoredPoiRegistrationConfig } from "@/schemas/organizations";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { DATA_SOURCE_INTEGRATION_PROVIDERS, type TDataSourceIntegrationProvider } from "@/lib/integrations/data-source-providers";
 import { isDataSourceIntegrationSummary, useDataSourceIntegrationConnect } from "@/lib/integrations/use-data-source-integration-connect";
@@ -66,16 +73,17 @@ export default function SettingsIntegration({ membership }: SettingsIntegrationP
 		},
 	});
 
-	// `poiConfiguracao` é gravada como jsonb inteiro (a rota não faz merge por chave), então
-	// escrever `vendas` obriga a reenviar o `cadastro` atual — e vice-versa.
-	const poiRegistrationConfig = membership.organizacao.poiConfiguracao?.cadastro;
-	const poiSalesConfig = membership.organizacao.poiConfiguracao?.vendas;
+	// `poiConfiguracao` é gravada como jsonb inteiro (a rota não faz merge por chave), então toda
+	// escrita parte da configuração atual e troca só a chave que mudou.
+	const poiConfig = membership.organizacao.poiConfiguracao;
+	const poiSalesConfig = poiConfig?.vendas;
 	const poiSellerCollectionEnabled = poiSalesConfig?.coletaVendedor === true;
+	const poiIdentificationKey = resolvePoiIdentificationKey(poiConfig);
 
 	const enablePoiSalesRegistrationMutation = useMutation({
 		mutationFn: async (registroAtivo: boolean) =>
 			updateOrganization({
-				organization: { poiConfiguracao: { vendas: { ...poiSalesConfig, registroAtivo }, cadastro: poiRegistrationConfig } },
+				organization: { poiConfiguracao: { ...poiConfig, vendas: { ...poiSalesConfig, registroAtivo } } },
 			}),
 		onSuccess: () => {
 			toast.success("Configuração do Ponto de Interação atualizada com sucesso!");
@@ -92,11 +100,29 @@ export default function SettingsIntegration({ membership }: SettingsIntegrationP
 		mutationFn: async (coletaVendedor: boolean) =>
 			updateOrganization({
 				organization: {
-					poiConfiguracao: { vendas: { registroAtivo: poiSalesRegistrationEnabled, coletaVendedor }, cadastro: poiRegistrationConfig },
+					poiConfiguracao: { ...poiConfig, vendas: { registroAtivo: poiSalesRegistrationEnabled, coletaVendedor } },
 				},
 			}),
 		onSuccess: () => {
 			toast.success("Configuração do Ponto de Interação atualizada com sucesso!");
+			setTimeout(() => {
+				window.location.reload();
+			}, 1500);
+		},
+		onError: (error) => {
+			toast.error(getErrorMessage(error));
+		},
+	});
+
+	const updatePoiIdentificationKeyMutation = useMutation({
+		mutationFn: async (chave: TPoiIdentificationKeyEnum) =>
+			updateOrganization({
+				organization: {
+					poiConfiguracao: { ...poiConfig, vendas: { ...poiSalesConfig, registroAtivo: poiSalesRegistrationEnabled }, identificacao: { chave } },
+				},
+			}),
+		onSuccess: () => {
+			toast.success("Identificação do Ponto de Interação atualizada com sucesso!");
 			setTimeout(() => {
 				window.location.reload();
 			}, 1500);
@@ -274,6 +300,31 @@ export default function SettingsIntegration({ membership }: SettingsIntegrationP
 					</div>
 				) : null}
 
+				<div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+					<div className="flex flex-col gap-1">
+						<span className="text-sm font-semibold">Identificar o cliente por</span>
+						<p className="text-sm text-muted-foreground">
+							Vale para o totem, o celular e a nova transação do painel. Por CPF/CNPJ, o cliente digita o documento para entrar; o telefone continua
+							obrigatório no cadastro, porque é por ele que o clube manda os avisos.
+						</p>
+					</div>
+					<div className="flex items-center gap-1.5">
+						{PoiIdentificationKeyEnum.options.map((chave) => (
+							<Button
+								key={chave}
+								size="sm"
+								variant={poiIdentificationKey === chave ? "default" : "outline"}
+								disabled={!canEdit || updatePoiIdentificationKeyMutation.isPending}
+								onClick={() => {
+									if (chave !== poiIdentificationKey) updatePoiIdentificationKeyMutation.mutate(chave);
+								}}
+							>
+								{POI_IDENTIFICATION_KEY_LABELS[chave].toUpperCase()}
+							</Button>
+						))}
+					</div>
+				</div>
+
 				{poiRedemptionEnabled !== null ? (
 					<div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex flex-col gap-1">
@@ -298,9 +349,10 @@ export default function SettingsIntegration({ membership }: SettingsIntegrationP
 				) : null}
 
 				<PoiRegistrationSettings
-					storedConfig={poiRegistrationConfig}
+					storedPoiConfig={poiConfig}
 					salesRegistrationEnabled={poiSalesRegistrationEnabled}
 					sellerCollectionEnabled={poiSellerCollectionEnabled}
+					identificationKey={poiIdentificationKey}
 					canEdit={canEdit}
 				/>
 			</div>
@@ -325,12 +377,20 @@ const POI_REGISTRATION_SURFACES: { key: TPoiRegistrationSurfaceKey; label: strin
  * atual entra no payload porque `poiConfiguracao` é gravada como jsonb inteiro.
  */
 type PoiRegistrationSettingsProps = {
-	storedConfig: TStoredPoiRegistrationConfig | undefined;
+	storedPoiConfig: TOrganizationPoiConfig | null | undefined;
 	salesRegistrationEnabled: boolean;
 	sellerCollectionEnabled: boolean;
+	identificationKey: TPoiIdentificationKeyEnum;
 	canEdit: boolean;
 };
-function PoiRegistrationSettings({ storedConfig, salesRegistrationEnabled, sellerCollectionEnabled, canEdit }: PoiRegistrationSettingsProps) {
+function PoiRegistrationSettings({
+	storedPoiConfig,
+	salesRegistrationEnabled,
+	sellerCollectionEnabled,
+	identificationKey,
+	canEdit,
+}: PoiRegistrationSettingsProps) {
+	const storedConfig = storedPoiConfig?.cadastro;
 	// Sem `ativoOnly`: os inativos não podem ser adicionados, mas precisam ser conhecidos — um
 	// campo nativo desativado ainda ocupa a chave, e oferecer "ativar" de novo daria erro.
 	const { data: customFieldsResult, isLoading: customFieldsAreLoading, refetch: refetchCustomFields } = useCustomFields({ entidade: "CLIENTE" });
@@ -391,7 +451,11 @@ function PoiRegistrationSettings({ storedConfig, salesRegistrationEnabled, selle
 		mutationFn: async () =>
 			updateOrganization({
 				organization: {
-					poiConfiguracao: { vendas: { registroAtivo: salesRegistrationEnabled, coletaVendedor: sellerCollectionEnabled }, cadastro: config },
+					poiConfiguracao: {
+						...storedPoiConfig,
+						vendas: { registroAtivo: salesRegistrationEnabled, coletaVendedor: sellerCollectionEnabled },
+						cadastro: config,
+					},
 				},
 			}),
 		onSuccess: () => {
@@ -430,6 +494,12 @@ function PoiRegistrationSettings({ storedConfig, salesRegistrationEnabled, selle
 					No cadastro rápido o cliente informa apenas nome e telefone. No completo, o assistente pergunta também os campos escolhidos abaixo — na ordem em
 					que eles aparecem aqui.
 				</p>
+				{identificationKey === "CPF_CNPJ" ? (
+					<p className="text-xs text-muted-foreground">
+						Identificando por CPF/CNPJ, o documento já vem da tela de identificação: o campo pronto &quot;CPF/CNPJ&quot;, se estiver na lista, não é
+						perguntado de novo.
+					</p>
+				) : null}
 			</div>
 
 			{POI_REGISTRATION_SURFACES.map((surface) => {

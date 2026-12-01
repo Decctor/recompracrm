@@ -130,10 +130,16 @@ export function usePointOfInteractionNewInternalTransactionRequestState() {
 		}));
 	}, []);
 
-	/** Troca de telefone: tudo o que foi digitado para o cliente anterior deixa de valer. */
-	const resetClient = useCallback((telefone: string) => {
-		setState((prev) => ({ ...prev, client: { ...EMPTY_CLIENT, telefone }, marketingConsent: false }));
-	}, []);
+	/**
+	 * Troca do identificador (telefone ou CPF/CNPJ, conforme a organização): tudo o que foi digitado
+	 * para o cliente anterior deixa de valer, menos o próprio identificador novo.
+	 */
+	const resetClient = useCallback(
+		(identifier: Partial<Pick<TPointOfInteractionNewInternalTransactionRequestState["client"], "telefone" | "cpfCnpj">>) => {
+			setState((prev) => ({ ...prev, client: { ...EMPTY_CLIENT, ...identifier }, marketingConsent: false }));
+		},
+		[],
+	);
 
 	const updateSale = useCallback((sale: Partial<TPointOfInteractionNewInternalTransactionRequestState["sale"]>) => {
 		setState((prev) => ({

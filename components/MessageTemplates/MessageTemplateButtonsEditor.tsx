@@ -1,6 +1,6 @@
 "use client";
 
-import { getMessageTemplateButtonPreset, MESSAGE_TEMPLATE_BUTTON_PRESET_OPTIONS } from "@/lib/message-templates/button-presets";
+import { getMessageTemplateButtonPreset, MESSAGE_TEMPLATE_BUTTON_PRESET_SELECTABLE_OPTIONS } from "@/lib/message-templates/button-presets";
 import type { TUseMessageTemplateState } from "@/state-hooks/use-message-template-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,7 +47,7 @@ export function MessageTemplateButtonsEditor({
 				</Button>
 			</div>
 			<div className="flex flex-wrap gap-2">
-				{MESSAGE_TEMPLATE_BUTTON_PRESET_OPTIONS.map((preset) => (
+				{MESSAGE_TEMPLATE_BUTTON_PRESET_SELECTABLE_OPTIONS.map((preset) => (
 					<Button key={preset.id} type="button" variant="outline" size="xs" className="gap-1" onClick={() => addContentPresetButton(preset.id)}>
 						<Plus className="h-3.5 w-3.5" />
 						{preset.label}

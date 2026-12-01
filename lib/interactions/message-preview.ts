@@ -12,6 +12,7 @@ type TInteractionContextVariablesMap = Omit<
 	| "clientFavoriteProduct"
 	| "clientFavoriteProductGroup"
 	| "clientSuggestedProduct"
+	| "clientClubLink"
 >;
 
 export type TInteractionMessagePreviewClient = {
@@ -22,6 +23,8 @@ export type TInteractionMessagePreviewClient = {
 	metadataGrupoProdutoMaisComprado?: string | null;
 	metadataProdutoMaisCompradoNome?: string | null;
 	metadataProdutoSugeridoNome?: string | null;
+	/** URL do link do clube (lib/links). Só o envio a resolve; o preview de uma interação antiga não tem. */
+	clubLinkUrl?: string | null;
 };
 
 export function buildContextVariablesMap(
@@ -71,6 +74,7 @@ export function buildInteractionMessageVariables({
 		clientFavoriteProduct: client.metadataProdutoMaisCompradoNome ?? "",
 		clientFavoriteProductGroup: client.metadataGrupoProdutoMaisComprado ?? "",
 		clientSuggestedProduct: client.metadataProdutoSugeridoNome ?? "",
+		clientClubLink: client.clubLinkUrl ?? "",
 		...contextVars,
 	};
 }

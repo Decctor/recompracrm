@@ -69,7 +69,10 @@ function buildButtonSendComponents(content: TMessageTemplateContent, runtimeCont
 		const preset = getMessageTemplateButtonPreset(button.preset);
 		if (!preset) continue;
 
-		const clientId = runtimeContext.clienteId ?? "";
+		// Sem o valor (preview, contexto incompleto) o botão sai sem parâmetro e a Meta recusa o envio:
+		// melhor falhar alto do que mandar um link que leva ao cliente errado.
+		const parameter = preset.resolveSendParameter({ clienteId: runtimeContext.clienteId, clubeLinkCodigo: runtimeContext.clubeLinkCodigo });
+		if (parameter === null) continue;
 		components.push({
 			type: "button",
 			sub_type: "url",
@@ -77,7 +80,7 @@ function buildButtonSendComponents(content: TMessageTemplateContent, runtimeCont
 			parameters: [
 				{
 					type: "text",
-					text: sanitizeMessageTemplateParameter(clientId),
+					text: sanitizeMessageTemplateParameter(parameter),
 				},
 			],
 		});

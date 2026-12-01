@@ -11,14 +11,14 @@ import {
 	isFreeFormRewardAllowed,
 	normalizeFreeFormRewardDescription,
 } from "@/lib/point-of-interaction/free-form-reward";
+import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
+import { resolvePoiNewClientIdentity } from "@/lib/point-of-interaction/new-client-identity";
 import { resolvePoiPrizeLines } from "@/lib/point-of-interaction/prize-lines";
 import { normalizeRewardRedemptionLines } from "@/lib/sales/sale-reward-snapshot";
 import { applyCashbackRedemptionFIFO } from "@/lib/cashback/redemption";
 import { recordPurchaseCampaignEvent } from "@/lib/campaigns/events/purchases";
 import { publishPendingCampaignEventsSafely } from "@/lib/campaigns/events/queue";
 import { processConversionAttribution } from "@/lib/conversions/attribution";
-import { formatCashbackValue, formatPhoneAsBase } from "@/lib/formatting";
-import { isValidCpfCnpj } from "@/lib/validation";
 import { evaluateCouponAgainstSaleValue } from "@/lib/coupons/engine";
 import { processCouponRedemption } from "@/lib/coupons/redemption";
 import { countPreviousConfirmedPurchases, lockClientPurchaseHistory } from "@/lib/coupons/purchase-history";
@@ -425,16 +425,15 @@ export async function preparePointOfInteractionTransaction({ input, operatorCont
 			console.log("[INFO] No client ID provided. Creating new client.");
 			// Client's current all-time purchase value (from metadata)
 
-			// Create new client
-			const clientPhoneAsBase = formatPhoneAsBase(input.client.telefone);
-
-			const existingClientForPhone = await tx.query.clients.findFirst({
-				where: (fields, { and, eq }) => and(eq(fields.telefoneBase, clientPhoneAsBase), eq(fields.organizacaoId, input.orgId)),
+			// Create new client. A chave de identificação da organização decide o que barra um cadastro
+			// repetido (telefone ou CPF/CNPJ); o telefone é obrigatório nos dois modos.
+			const newClientIdentity = await resolvePoiNewClientIdentity({
+				trx: tx,
+				organizacaoId: input.orgId,
+				chave: resolvePoiIdentificationKey(program.organizacao.poiConfiguracao),
+				telefone: input.client.telefone,
+				cpfCnpj: input.client.cpfCnpj,
 			});
-
-			if (existingClientForPhone) throw new createHttpError.BadRequest("Cliente já existe para este telefone.");
-
-			if (input.client.cpfCnpj && !isValidCpfCnpj(input.client.cpfCnpj)) throw new createHttpError.BadRequest("CPF/CNPJ inválido.");
 
 			// "Quem atendeu" escolhido no cadastro; sem ele, o autor é quem fez a venda (o vendedor
 			// escolhido ou, na falta dele, o operador da transação).
@@ -449,9 +448,9 @@ export async function preparePointOfInteractionTransaction({ input, operatorCont
 					autorId: operatorMembershipUser?.id ?? null,
 					autorVendedorId: clientAuthorSellerId,
 					nome: input.client.nome,
-					cpfCnpj: input.client.cpfCnpj ?? null,
-					telefone: input.client.telefone,
-					telefoneBase: clientPhoneAsBase,
+					cpfCnpj: newClientIdentity.cpfCnpj,
+					telefone: newClientIdentity.telefone,
+					telefoneBase: newClientIdentity.telefoneBase,
 					email: input.client.email?.trim() || null,
 					dataNascimento: input.client.dataNascimento ?? null,
 					localizacaoCep: input.client.localizacaoCep || null,

@@ -3,8 +3,8 @@ import { appApiHandler } from "@/lib/app-api";
 import { recomputeClientDuplicatesSafely } from "@/lib/clients/duplicates";
 import { resolveValidatedAuthorSeller } from "@/lib/clients/authorship";
 import { saveClientCustomFieldValues } from "@/lib/custom-fields/values";
-import { formatPhoneAsBase } from "@/lib/formatting";
-import { isValidCpfCnpj } from "@/lib/validation";
+import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
+import { resolvePoiNewClientIdentity } from "@/lib/point-of-interaction/new-client-identity";
 import { ClientSchema } from "@/schemas/clients";
 import { CustomFieldValueInputSchema } from "@/schemas/custom-fields";
 import { db } from "@/services/drizzle";
@@ -55,21 +55,18 @@ async function createClientViaPointOfInteraction({ input }: { input: Omit<TCreat
 			: null;
 		const cashbackProgram = await tx.query.cashbackPrograms.findFirst({
 			where: (fields, { eq }) => eq(fields.organizacaoId, orgId),
+			with: { organizacao: { columns: { poiConfiguracao: true } } },
 		});
 		if (!cashbackProgram) throw new createHttpError.NotFound("Programa de cashback não encontrado.");
 
-		const isValidPhone = client.telefone && client.telefone.length >= 11;
-		if (!isValidPhone) throw new createHttpError.BadRequest("Telefone inválido.");
-
-		const clientPhoneAsBase = formatPhoneAsBase(client.telefone ?? "");
-		if (!clientPhoneAsBase) throw new createHttpError.BadRequest("Telefone inválido.");
-
-		if (client.cpfCnpj && !isValidCpfCnpj(client.cpfCnpj)) throw new createHttpError.BadRequest("CPF/CNPJ inválido.");
-
-		const existingClientForPhone = await tx.query.clients.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.telefoneBase, clientPhoneAsBase), eq(fields.organizacaoId, orgId)),
+		// A chave vem da organização, nunca do payload: é ela que decide o que barra um cadastro repetido.
+		const identity = await resolvePoiNewClientIdentity({
+			trx: tx,
+			organizacaoId: orgId,
+			chave: resolvePoiIdentificationKey(cashbackProgram.organizacao.poiConfiguracao),
+			telefone: client.telefone,
+			cpfCnpj: client.cpfCnpj,
 		});
-		if (existingClientForPhone) throw new createHttpError.BadRequest("Um cadastro já existe para este telefone.");
 
 		console.log("[INFO] [CREATE CLIENT VIA POINT OF INTERACTION] No existing client found, continuing with insertion...");
 		const insertedClientResponse = await tx
@@ -78,9 +75,9 @@ async function createClientViaPointOfInteraction({ input }: { input: Omit<TCreat
 				...client,
 				organizacaoId: orgId,
 				autorVendedorId,
-				cpfCnpj: client.cpfCnpj ?? null,
-				telefone: client.telefone ?? "",
-				telefoneBase: clientPhoneAsBase,
+				cpfCnpj: identity.cpfCnpj,
+				telefone: identity.telefone,
+				telefoneBase: identity.telefoneBase,
 				dataNascimento: client.dataNascimento ? new Date(client.dataNascimento) : null,
 				// Só o aceite explícito grava a data — nunca derivada do simples ato de se cadastrar.
 				consentimentoMarketingData: marketingConsent === true ? new Date() : null,

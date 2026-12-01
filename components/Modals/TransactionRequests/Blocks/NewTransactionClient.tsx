@@ -10,8 +10,15 @@ import { formatCashbackValue, formatNameAsInitials, formatToCPForCNPJ, formatToP
 import { useClientLocationAutofill } from "@/lib/hooks/use-client-location-autofill";
 import { useOrganizationRegion } from "@/lib/queries/organizations";
 import { useSellersSimplified } from "@/lib/queries/sellers";
+import {
+	POI_IDENTIFICATION_COPY,
+	formatPoiIdentifier,
+	getPoiIdentifierError,
+	isPoiIdentifierComplete,
+	sanitizePoiIdentifierDigits,
+} from "@/lib/point-of-interaction/identification";
 import { cn } from "@/lib/utils";
-import type { TCashbackProgramTerminologyEnum } from "@/schemas/enums";
+import type { TCashbackProgramTerminologyEnum, TPoiIdentificationKeyEnum } from "@/schemas/enums";
 import type {
 	TPointOfInteractionNewInternalTransactionRequestState,
 	TUsePointOfInteractionNewInternalTransactionRequestState,
@@ -42,6 +49,8 @@ function describeRedemptionLimit(limit: TRedemptionLimit) {
 }
 
 type NewTransactionClientProps = {
+	/** Chave com que o cliente é achado: telefone ou CPF/CNPJ (`poiConfiguracao.identificacao`). */
+	identificationKey: TPoiIdentificationKeyEnum;
 	client: TClientState;
 	updateClient: TUsePointOfInteractionNewInternalTransactionRequestState["updateClient"];
 	resetClient: TUsePointOfInteractionNewInternalTransactionRequestState["resetClient"];
@@ -54,6 +63,7 @@ type NewTransactionClientProps = {
 	terminology: TCashbackProgramTerminologyEnum;
 };
 export function NewTransactionClient({
+	identificationKey,
 	client,
 	updateClient,
 	resetClient,
@@ -65,31 +75,74 @@ export function NewTransactionClient({
 	redemptionLimit,
 	terminology,
 }: NewTransactionClientProps) {
-	const isPhoneComplete = client.telefone.length === CLIENT_PHONE_COMPLETE_LENGTH;
-	const clientFound = isPhoneComplete && !!clientData;
-	const clientNotFound = isPhoneComplete && !isLookingUp && !clientData;
+	const identifiesByDocument = identificationKey === "CPF_CNPJ";
+	const identificationCopy = POI_IDENTIFICATION_COPY[identificationKey];
+	const documentDigits = (client.cpfCnpj ?? "").replace(/\D/g, "");
+	const isIdentifierComplete = identifiesByDocument
+		? isPoiIdentifierComplete(identificationKey, documentDigits)
+		: client.telefone.length === CLIENT_PHONE_COMPLETE_LENGTH;
+	const identifierError = identifiesByDocument ? getPoiIdentifierError(identificationKey, documentDigits) : null;
+	const clientFound = isIdentifierComplete && !!clientData;
+	const clientNotFound = isIdentifierComplete && !isLookingUp && !clientData;
 
 	return (
 		<ResponsiveMenuSection title="CLIENTE" icon={<UserRound className="h-4 min-h-4 w-4 min-w-4" />}>
 			<div className={cn("grid grid-cols-1 gap-3", clientNotFound && "md:grid-cols-2")}>
 				<div className="flex flex-col gap-1">
-					<TextInput
-						label="TELEFONE"
-						placeholder="(00) 00000-0000"
-						inputMode="tel"
-						autoFocus
-						value={client.telefone}
-						handleChange={(value) => {
-							const telefone = formatToPhone(value);
-							// Outro telefone, outro cliente: nada do que foi digitado para o anterior continua valendo.
-							if (client.id != null || telefone.length < client.telefone.length) resetClient(telefone);
-							else updateClient({ telefone });
-						}}
-					/>
-					<ClientLookupStatus isPhoneComplete={isPhoneComplete} isLookingUp={isLookingUp} clientFound={clientFound} clientNotFound={clientNotFound} />
+					{identifiesByDocument ? (
+						<TextInput
+							label="CPF/CNPJ"
+							placeholder={identificationCopy.placeholder}
+							inputMode="numeric"
+							autoFocus
+							value={client.cpfCnpj ?? ""}
+							handleChange={(value) => {
+								const cpfCnpj = formatPoiIdentifier(identificationKey, sanitizePoiIdentifierDigits(identificationKey, value));
+								// Outro documento, outro cliente: nada do que foi digitado para o anterior continua valendo.
+								if (client.id != null || cpfCnpj.length < (client.cpfCnpj ?? "").length) resetClient({ cpfCnpj: cpfCnpj || null });
+								else updateClient({ cpfCnpj: cpfCnpj || null });
+							}}
+						/>
+					) : (
+						<TextInput
+							label="TELEFONE"
+							placeholder="(00) 00000-0000"
+							inputMode="tel"
+							autoFocus
+							value={client.telefone}
+							handleChange={(value) => {
+								const telefone = formatToPhone(value);
+								// Outro telefone, outro cliente: nada do que foi digitado para o anterior continua valendo.
+								if (client.id != null || telefone.length < client.telefone.length) resetClient({ telefone });
+								else updateClient({ telefone });
+							}}
+						/>
+					)}
+					{identifierError ? (
+						<span className="text-xs font-medium text-destructive">{identifierError}</span>
+					) : (
+						<ClientLookupStatus
+							incompleteHint={identificationCopy.incompleteHint}
+							isIdentifierComplete={isIdentifierComplete}
+							isLookingUp={isLookingUp}
+							clientFound={clientFound}
+							clientNotFound={clientNotFound}
+						/>
+					)}
 				</div>
 				{clientNotFound ? (
 					<TextInput label="NOME" required placeholder="Nome do cliente" value={client.nome} handleChange={(value) => updateClient({ nome: value })} />
+				) : null}
+				{/* Por documento, o telefone do cliente novo continua obrigatório: é por ele que chegam os avisos. */}
+				{clientNotFound && identifiesByDocument ? (
+					<TextInput
+						label="TELEFONE"
+						required
+						placeholder="(00) 00000-0000"
+						inputMode="tel"
+						value={client.telefone}
+						handleChange={(value) => updateClient({ telefone: formatToPhone(value) })}
+					/>
 				) : null}
 			</div>
 
@@ -119,8 +172,11 @@ export function NewTransactionClient({
 
 			{clientNotFound ? (
 				<>
-					<p className="text-xs text-muted-foreground">Nenhum cadastro com este telefone. Com o nome já dá para seguir; o saldo começa em zero.</p>
-					<NewClientMoreData client={client} updateClient={updateClient} />
+					<p className="text-xs text-muted-foreground">
+						{identificationCopy.notFoundHint} {identifiesByDocument ? "Com o nome e o telefone já dá para seguir" : "Com o nome já dá para seguir"}; o saldo
+						começa em zero.
+					</p>
+					<NewClientMoreData client={client} updateClient={updateClient} documentIsIdentifier={identifiesByDocument} />
 					<label className="flex cursor-pointer items-start gap-2.5 text-sm">
 						<Checkbox checked={marketingConsent} onCheckedChange={(checked) => updateMarketingConsent(checked === true)} className="mt-0.5" />
 						<span>Cliente aceita receber ofertas e avisos do programa pelo WhatsApp</span>
@@ -132,17 +188,19 @@ export function NewTransactionClient({
 }
 
 function ClientLookupStatus({
-	isPhoneComplete,
+	incompleteHint,
+	isIdentifierComplete,
 	isLookingUp,
 	clientFound,
 	clientNotFound,
 }: {
-	isPhoneComplete: boolean;
+	incompleteHint: string;
+	isIdentifierComplete: boolean;
 	isLookingUp: boolean;
 	clientFound: boolean;
 	clientNotFound: boolean;
 }) {
-	if (!isPhoneComplete) return <span className="text-xs text-muted-foreground">O saldo aparece assim que o número estiver completo.</span>;
+	if (!isIdentifierComplete) return <span className="text-xs text-muted-foreground">{incompleteHint}</span>;
 	if (isLookingUp)
 		return (
 			<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -171,14 +229,24 @@ function ClientLookupStatus({
  * Cadastro progressivo: só o nome é obrigatório. O resto fica fechado em "Mais dados do cliente"
  * para quem quiser completar no balcão, e o endereço, que raramente se pede, num segundo nível.
  */
-function NewClientMoreData({ client, updateClient }: { client: TClientState; updateClient: NewTransactionClientProps["updateClient"] }) {
+function NewClientMoreData({
+	client,
+	updateClient,
+	documentIsIdentifier,
+}: {
+	client: TClientState;
+	updateClient: NewTransactionClientProps["updateClient"];
+	/** Identificando por CPF/CNPJ, o documento já foi digitado em cima e sai daqui. */
+	documentIsIdentifier: boolean;
+}) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [isAddressOpen, setIsAddressOpen] = useState(false);
 	const { data: sellers } = useSellersSimplified();
 
+	const optionalFields = documentIsIdentifier ? OPTIONAL_CLIENT_FIELDS.filter((field) => field !== "cpfCnpj") : OPTIONAL_CLIENT_FIELDS;
 	const filledAddress = ADDRESS_CLIENT_FIELDS.some((field) => !!client[field]);
-	const filledCount = OPTIONAL_CLIENT_FIELDS.filter((field) => !!client[field]).length + (filledAddress ? 1 : 0);
-	const totalCount = OPTIONAL_CLIENT_FIELDS.length + 1;
+	const filledCount = optionalFields.filter((field) => !!client[field]).length + (filledAddress ? 1 : 0);
+	const totalCount = optionalFields.length + 1;
 
 	return (
 		<div className="overflow-hidden rounded-2xl border border-border">
@@ -193,7 +261,11 @@ function NewClientMoreData({ client, updateClient }: { client: TClientState; upd
 					<span className="text-sm font-semibold">
 						Mais dados do cliente <span className="font-normal text-muted-foreground">(opcional)</span>
 					</span>
-					{!isOpen ? <span className="truncate text-xs text-muted-foreground">CPF, nascimento, e-mail, quem atendeu, endereço</span> : null}
+					{!isOpen ? (
+						<span className="truncate text-xs text-muted-foreground">
+							{documentIsIdentifier ? "Nascimento, e-mail, quem atendeu, endereço" : "CPF, nascimento, e-mail, quem atendeu, endereço"}
+						</span>
+					) : null}
 				</span>
 				{filledCount > 0 ? (
 					<span className="rounded-full border border-border bg-background px-2 py-0.5 text-xs text-muted-foreground">
@@ -204,13 +276,15 @@ function NewClientMoreData({ client, updateClient }: { client: TClientState; upd
 
 			{isOpen ? (
 				<div className="flex flex-col gap-3 p-3.5">
-					<div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-						<TextInput
-							label="CPF/CNPJ"
-							placeholder="Opcional"
-							value={client.cpfCnpj ?? ""}
-							handleChange={(value) => updateClient({ cpfCnpj: formatToCPForCNPJ(value) || null })}
-						/>
+					<div className={cn("grid grid-cols-1 gap-3", documentIsIdentifier ? "md:grid-cols-2" : "md:grid-cols-3")}>
+						{documentIsIdentifier ? null : (
+							<TextInput
+								label="CPF/CNPJ"
+								placeholder="Opcional"
+								value={client.cpfCnpj ?? ""}
+								handleChange={(value) => updateClient({ cpfCnpj: formatToCPForCNPJ(value) || null })}
+							/>
+						)}
 						<DateInput
 							label="NASCIMENTO"
 							value={client.dataNascimento ?? undefined}

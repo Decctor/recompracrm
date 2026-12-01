@@ -1,12 +1,16 @@
+import { recordLinkAccess, resolveLink } from "@/lib/links/service";
+import { formatPhoneForInternalGateway } from "@/lib/whatsapp/utils";
 import { db } from "@/services/drizzle";
 import { clients } from "@/services/drizzle/schema";
+import { waitUntil } from "@vercel/functions";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
-import { formatPhoneForInternalGateway } from "@/lib/whatsapp/utils";
 
-const RedirectInputSchema = z.discriminatedUnion("type", [
+// Formato legado (?type=…): templates já aprovados pela Meta têm essa URL gravada e não mudam sem
+// nova aprovação. Links novos usam ?link=<codigo> (lib/links/README.md).
+const LegacyRedirectInputSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("client-poi-profile"),
 		orgId: z.string({
@@ -33,9 +37,39 @@ const RedirectInputSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
+// 302, nunca 301: o navegador guarda o 301 para sempre e uma revogação deixaria de valer.
+function temporaryRedirect(url: string | URL) {
+	const response = NextResponse.redirect(url, 302);
+	response.headers.set("Cache-Control", "no-store");
+	return response;
+}
+
+async function resolveLinkRedirect(request: NextRequest, codigo: string) {
+	const origin = request.nextUrl.origin;
+	const resolution = await resolveLink({ codigo, origin });
+	if (resolution.status === "OK") {
+		// Redireciona primeiro; a contagem vai depois da resposta e nunca atrasa nem derruba o clique.
+		waitUntil(recordLinkAccess(resolution.link.id).catch((error) => console.error("[REDIRECTS] Failed to record link access.", error)));
+		return temporaryRedirect(resolution.url);
+	}
+	const unavailableUrl = new URL("/redirects/unavailable", origin);
+	if (resolution.status === "INDISPONIVEL" && resolution.organizacaoId) unavailableUrl.searchParams.set("org", resolution.organizacaoId);
+	return temporaryRedirect(unavailableUrl);
+}
+
 export async function GET(request: NextRequest) {
+	const linkCode = request.nextUrl.searchParams.get("link");
+	if (linkCode !== null) {
+		try {
+			return await resolveLinkRedirect(request, linkCode);
+		} catch (error) {
+			console.error("[REDIRECTS] Failed to resolve link.", error);
+			return temporaryRedirect(new URL("/redirects/unavailable", request.nextUrl.origin));
+		}
+	}
+
 	try {
-		const input = RedirectInputSchema.parse({
+		const input = LegacyRedirectInputSchema.parse({
 			type: request.nextUrl.searchParams.get("type"),
 			orgId: request.nextUrl.searchParams.get("orgId"),
 			clientId: request.nextUrl.searchParams.get("clientId"),
@@ -52,7 +86,7 @@ export async function GET(request: NextRequest) {
 
 			if (!client[0]) throw new createHttpError.NotFound("Cliente não encontrado.");
 
-			const targetUrl = new URL(`/point-of-interaction/${input.orgId}/client-profile/${input.clientId}`, request.nextUrl.origin);
+			const targetUrl = new URL(`/point-of-interaction/${input.orgId}/client-profile/${input.clientId}?mode=mobile`, request.nextUrl.origin);
 			return NextResponse.redirect(targetUrl);
 		}
 
@@ -61,6 +95,6 @@ export async function GET(request: NextRequest) {
 		return NextResponse.redirect(`https://wa.me/${phone}`);
 	} catch (error) {
 		console.error("[REDIRECTS] Failed to resolve redirect.", error);
-		return new NextResponse("Redirecionamento não encontrado.", { status: 404 });
+		return temporaryRedirect(new URL("/redirects/unavailable", request.nextUrl.origin));
 	}
 }

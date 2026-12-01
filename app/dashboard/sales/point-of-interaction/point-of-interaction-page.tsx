@@ -4,6 +4,7 @@ import { PointOfInteractionLinksAndHelpers } from "@/components/PointOfInteracti
 import { PointOfInteractionTransactionRequestsQueue } from "@/components/PointOfInteraction/TransactionRequestsQueue";
 import { Button } from "@/components/ui/button";
 import { TAuthUserSession } from "@/lib/authentication/types";
+import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
 import { ShoppingCart } from "lucide-react";
 import { useState } from "react";
 
@@ -44,6 +45,7 @@ export default function PointOfInteractionPage({ user, organization, usuarioVend
 					sessionUser={user}
 					poiConfirmacaoValorObrigatoria={organization.poiConfirmacaoValorObrigatoria}
 					poiColetaVendedor={poiColetaVendedor}
+					poiIdentificationKey={resolvePoiIdentificationKey(organization.poiConfiguracao)}
 					closeMenu={() => setNewTransactionModalOpen(false)}
 				/>
 			) : null}

@@ -7,10 +7,18 @@ import { captureClientEvent } from "@/lib/analytics/posthog-client";
 import { getErrorMessage } from "@/lib/errors";
 import { formatToCPForCNPJ, formatToPhone } from "@/lib/formatting";
 import { createClientViaPointOfInteraction } from "@/lib/mutations/clients";
+import {
+	POI_IDENTIFICATION_COPY,
+	formatPoiIdentifier,
+	getPoiIdentifierError,
+	getPoiIdentifierMaxDigits,
+	isPoiIdentifierComplete,
+} from "@/lib/point-of-interaction/identification";
 import type { TPoiRegistrationConfig } from "@/lib/point-of-interaction/registration";
 import { useClientByLookup } from "@/lib/queries/clients";
 import { cn } from "@/lib/utils";
 import { isValidCpfCnpj } from "@/lib/validation";
+import type { TPoiIdentificationKeyEnum } from "@/schemas/enums";
 import type { TCashbackProgramEntity, TOrganizationEntity } from "@/services/drizzle/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BadgePercent, Building2, ChevronDown, ChevronUp, Clock, Delete, Gift, Loader2, ShoppingCart, UserPlus, WalletCards } from "lucide-react";
@@ -47,6 +55,8 @@ type PointOfInteractionContentProps = {
 	// cadastro rápido atual ignora — `fluxo: "RAPIDO"` com `campos: []` é o default de todas as
 	// organizações que nunca configuraram nada.
 	registrationConfig: TPoiRegistrationConfig;
+	// Chave com que o cliente se identifica (poiConfiguracao.identificacao): telefone ou CPF/CNPJ.
+	identificationKey: TPoiIdentificationKeyEnum;
 };
 
 export default function PointOfInteractionContent({
@@ -56,6 +66,7 @@ export default function PointOfInteractionContent({
 	flow,
 	presetSellerId,
 	registrationConfig,
+	identificationKey,
 }: PointOfInteractionContentProps) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
@@ -63,14 +74,22 @@ export default function PointOfInteractionContent({
 	const isMobileMode = mode === "mobile";
 	const isProfileFlow = flow === "profile";
 
-	// Phone number state (raw digits only)
-	const [phoneDigits, setPhoneDigits] = useState("");
-	const formattedPhone = formatToPhone(phoneDigits);
-	const isPhoneComplete = phoneDigits.length === 11;
+	// Identificador digitado (só dígitos): telefone ou CPF/CNPJ, conforme a organização.
+	const identifiesByDocument = identificationKey === "CPF_CNPJ";
+	const identificationCopy = POI_IDENTIFICATION_COPY[identificationKey];
+	const maxIdentifierDigits = getPoiIdentifierMaxDigits(identificationKey);
+	const [identifierDigits, setIdentifierDigits] = useState("");
+	const formattedIdentifier = formatPoiIdentifier(identificationKey, identifierDigits);
+	const isIdentifierComplete = isPoiIdentifierComplete(identificationKey, identifierDigits);
+	const identifierError = getPoiIdentifierError(identificationKey, identifierDigits);
 
 	// New client form state
 	const [newClientName, setNewClientName] = useState("");
 	const [newClientCpfCnpj, setNewClientCpfCnpj] = useState("");
+	// Identificando por documento, o telefone vira um campo do cadastro — obrigatório: é por ele que
+	// campanhas e avisos de saldo chegam ao cliente. Só dígitos, como o teclado devolve.
+	const [newClientPhoneDigits, setNewClientPhoneDigits] = useState("");
+	const isNewClientPhoneComplete = newClientPhoneDigits.length === 11;
 	// Dígitos DDMMAAAA do teclado numérico; convertidos para ISO só no submit.
 	const [newClientBirthDateDigits, setNewClientBirthDateDigits] = useState("");
 	const [showOptionalFields, setShowOptionalFields] = useState(false);
@@ -92,17 +111,18 @@ export default function PointOfInteractionContent({
 		isSuccess: isSuccessClient,
 		updateParams,
 	} = useClientByLookup({
-		initialParams: { orgId: org.id, phone: "", clientId: null },
+		initialParams: { orgId: org.id, phone: "", document: "", clientId: null },
 	});
 
-	// Sync phone digits to lookup params
+	// O identificador só vai para a busca quando está completo (e, no documento, válido).
 	useEffect(() => {
-		if (isPhoneComplete) {
-			updateParams({ phone: formattedPhone });
-		} else {
-			updateParams({ phone: "" });
+		if (!isIdentifierComplete) {
+			updateParams({ phone: "", document: "" });
+			return;
 		}
-	}, [isPhoneComplete, formattedPhone, updateParams]);
+		if (identifiesByDocument) updateParams({ phone: "", document: identifierDigits });
+		else updateParams({ phone: formattedIdentifier, document: "" });
+	}, [identifiesByDocument, identifierDigits, isIdentifierComplete, formattedIdentifier, updateParams]);
 
 	// Analytics
 	useEffect(() => {
@@ -143,19 +163,19 @@ export default function PointOfInteractionContent({
 
 	// Auto-advance timer for found clients
 	const handleAdvance = useCallback(() => {
-		if (!client || !isPhoneComplete) return;
+		if (!client || !isIdentifierComplete) return;
 		if (isProfileFlow) {
 			// Clube de benefícios: cliente já cadastrado vai direto ao perfil (consulta de saldo).
 			router.push(`/point-of-interaction/${org.id}/client-profile/${client.id}${isMobileMode ? "?mode=mobile" : ""}`);
 			return;
 		}
 		router.push(buildTransactionUrl(client.id, null));
-	}, [buildTransactionUrl, client, isMobileMode, isPhoneComplete, isProfileFlow, org.id, router]);
+	}, [buildTransactionUrl, client, isMobileMode, isIdentifierComplete, isProfileFlow, org.id, router]);
 
 	const { countdown, countdownSeconds, isAdvancing, wasCancelled, cancel, resetCancellation } = useAutoAdvanceTimer({
 		// flow=profile sempre avança (o destino é o próprio clube). flow=transaction só avança quando
 		// existe pelo menos uma ação — senão o cliente cairia num wizard que não pode concluir nada.
-		shouldStart: isSuccessClient && !!client && isPhoneComplete && (isProfileFlow || hasPoiActions),
+		shouldStart: isSuccessClient && !!client && isIdentifierComplete && (isProfileFlow || hasPoiActions),
 		// Mesma duração da carteirinha pós-cadastro: em 3s o cliente mal termina de ler o próprio
 		// saldo, que é justamente o que ele veio conferir.
 		countdownSeconds: 6,
@@ -169,17 +189,17 @@ export default function PointOfInteractionContent({
 		}
 	}, [isSuccessClient, client, wasCancelled, playAction]);
 
-	// Reset cancellation when phone changes.
+	// Reset cancellation when the identifier changes.
 	// Reage à MUDANÇA dos dígitos, não à presença deles: cancelar agora mantém a carteirinha na tela
 	// (com as ações), e a versão antiga religaria o timer no mesmo tick do cancelamento.
-	const lastPhoneDigitsRef = useRef(phoneDigits);
+	const lastIdentifierDigitsRef = useRef(identifierDigits);
 	useEffect(() => {
-		if (lastPhoneDigitsRef.current === phoneDigits) return;
-		lastPhoneDigitsRef.current = phoneDigits;
+		if (lastIdentifierDigitsRef.current === identifierDigits) return;
+		lastIdentifierDigitsRef.current = identifierDigits;
 		if (wasCancelled) {
 			resetCancellation();
 		}
-	}, [phoneDigits, wasCancelled, resetCancellation]);
+	}, [identifierDigits, wasCancelled, resetCancellation]);
 
 	// Destino pós-cadastro. Extraído para que o assistente do fluxo COMPLETO continue exatamente
 	// para onde o cadastro rápido continua — a paridade é por construção, não por repetição.
@@ -212,26 +232,27 @@ export default function PointOfInteractionContent({
 
 	// Virtual keypad handlers
 	function handleKeyPress(digit: string) {
-		if (phoneDigits.length >= 11) return;
-		setPhoneDigits((prev) => prev + digit);
+		if (identifierDigits.length >= maxIdentifierDigits) return;
+		setIdentifierDigits((prev) => prev + digit);
 		playAction();
 	}
 
 	function handleBackspace() {
-		setPhoneDigits((prev) => prev.slice(0, -1));
+		setIdentifierDigits((prev) => prev.slice(0, -1));
 	}
 
 	function clearClientLookup() {
 		queryClient.cancelQueries({ queryKey: ["client-by-lookup"] });
 		queryClient.removeQueries({ queryKey: ["client-by-lookup"] });
-		updateParams({ phone: "", clientId: null });
+		updateParams({ phone: "", document: "", clientId: null });
 	}
 
 	function handleReset() {
 		cancel();
-		setPhoneDigits("");
+		setIdentifierDigits("");
 		setNewClientName("");
 		setNewClientCpfCnpj("");
+		setNewClientPhoneDigits("");
 		setNewClientBirthDateDigits("");
 		setNewClientAuthorSellerId(presetSellerId);
 		setAuthorSellerSkipped(false);
@@ -241,7 +262,7 @@ export default function PointOfInteractionContent({
 	}
 
 	// Cancelar interrompe o redirecionamento automático mas mantém a carteirinha e as ações na tela —
-	// quem cancela quer escolher, não recomeçar. Para recomeçar existe "TROCAR NÚMERO".
+	// quem cancela quer escolher, não recomeçar. Para recomeçar existe "TROCAR NÚMERO/DOCUMENTO".
 	function handleCancelRedirect() {
 		cancel();
 	}
@@ -261,11 +282,15 @@ export default function PointOfInteractionContent({
 	}
 
 	function handleSubmitNewClient() {
-		if (!newClientName || !formattedPhone) {
+		if (!newClientName || !formattedIdentifier) {
 			toast.error("Preencha o nome do cliente.");
 			return;
 		}
-		if (newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj)) {
+		if (identifiesByDocument && !isNewClientPhoneComplete) {
+			toast.error("Informe o telefone completo, com DDD.");
+			return;
+		}
+		if (!identifiesByDocument && newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj)) {
 			toast.error("CPF/CNPJ inválido. Confira os números digitados.");
 			return;
 		}
@@ -281,8 +306,9 @@ export default function PointOfInteractionContent({
 			orgId: org.id,
 			client: {
 				nome: newClientName,
-				telefone: formattedPhone,
-				cpfCnpj: newClientCpfCnpj || null,
+				// Por documento, o identificador é o CPF/CNPJ e o telefone vem do formulário.
+				telefone: identifiesByDocument ? formatToPhone(newClientPhoneDigits) : formattedIdentifier,
+				cpfCnpj: identifiesByDocument ? formattedIdentifier : newClientCpfCnpj || null,
 				// biome-ignore lint: dataNascimento schema transforms string->Date, but API receives string via JSON
 				dataNascimento: birthDateIso as any,
 				autorVendedorId: newClientAuthorSellerId,
@@ -291,10 +317,11 @@ export default function PointOfInteractionContent({
 	}
 
 	// UI state: determine what to show
-	const clientFound = isSuccessClient && !!client && isPhoneComplete && !isAdvancing;
-	const clientNotFound = isSuccessClient && !client && isPhoneComplete;
+	const clientFound = isSuccessClient && !!client && isIdentifierComplete && !isAdvancing;
+	const clientNotFound = isSuccessClient && !client && isIdentifierComplete;
 	const isIdleState = !clientFound && !clientNotFound && !isAdvancing && !isLoadingClient;
-	const isLoadingState = isLoadingClient && isPhoneComplete;
+	const isLoadingState = isLoadingClient && isIdentifierComplete;
+	const canSubmitNewClient = !!newClientName && (!identifiesByDocument || isNewClientPhoneComplete);
 
 	// Fundo tingido com a lavagem clara da marca da org; no escuro o neutro do tema continua valendo.
 	return (
@@ -324,11 +351,11 @@ export default function PointOfInteractionContent({
 							<div className="px-5 py-4 md:px-7 md:py-5 flex flex-col flex-1 justify-evenly divide-y divide-border/50">
 								{/* Accumulation */}
 								<div className="flex items-center gap-3.5 py-3 first:pt-0 last:pb-0">
-									<div className="bg-green-100 p-2.5 rounded-xl flex-shrink-0">
-										<BadgePercent className="w-5 h-5 text-green-700" />
+									<div className="bg-brand text-brand-foreground p-2.5 rounded-xl flex-shrink-0">
+										<BadgePercent className="w-5 h-5" aria-hidden="true" />
 									</div>
 									<div className="flex flex-col min-w-0">
-										<span className="text-[0.65rem] font-bold uppercase text-muted-foreground tracking-widest">Acúmulo</span>
+										<span className="text-label text-muted-foreground">Acúmulo</span>
 										<span className="text-sm font-extrabold text-foreground leading-snug">{getCashbackAccumulationCopy(cashbackProgram)}</span>
 									</div>
 								</div>
@@ -336,11 +363,11 @@ export default function PointOfInteractionContent({
 								{/* Expiration */}
 								{cashbackProgram.expiracaoRegraValidadeValor > 0 ? (
 									<div className="flex items-center gap-3.5 py-3 first:pt-0 last:pb-0">
-										<div className="bg-amber-100 p-2.5 rounded-xl flex-shrink-0">
-											<Clock className="w-5 h-5 text-amber-700" />
+										<div className="bg-brand text-brand-foreground p-2.5 rounded-xl flex-shrink-0">
+											<Clock className="w-5 h-5" aria-hidden="true" />
 										</div>
 										<div className="flex flex-col min-w-0">
-											<span className="text-[0.65rem] font-bold uppercase text-muted-foreground tracking-widest">Validade</span>
+											<span className="text-label text-muted-foreground">Validade</span>
 											<span className="text-sm font-extrabold text-foreground leading-snug">
 												{cashbackProgram.expiracaoRegraValidadeValor} dias para utilizar
 											</span>
@@ -351,11 +378,11 @@ export default function PointOfInteractionContent({
 								{/* Discounts */}
 								{cashbackProgram.modalidadeDescontosPermitida ? (
 									<div className="flex items-center gap-3.5 py-3 first:pt-0 last:pb-0">
-										<div className="bg-blue-100 p-2.5 rounded-xl flex-shrink-0">
-											<ShoppingCart className="w-5 h-5 text-blue-700" />
+										<div className="bg-brand text-brand-foreground p-2.5 rounded-xl flex-shrink-0">
+											<ShoppingCart className="w-5 h-5" aria-hidden="true" />
 										</div>
 										<div className="flex flex-col min-w-0">
-											<span className="text-[0.65rem] font-bold uppercase text-muted-foreground tracking-widest">Descontos</span>
+											<span className="text-label text-muted-foreground">Descontos</span>
 											<span className="text-sm font-extrabold text-foreground leading-snug">Use seu saldo como desconto</span>
 										</div>
 									</div>
@@ -364,11 +391,11 @@ export default function PointOfInteractionContent({
 								{/* Rewards */}
 								{cashbackProgram.modalidadeRecompensasPermitida ? (
 									<div className="flex items-center gap-3.5 py-3 first:pt-0 last:pb-0">
-										<div className="bg-purple-100 p-2.5 rounded-xl flex-shrink-0">
-											<Gift className="w-5 h-5 text-purple-700" />
+										<div className="bg-brand text-brand-foreground p-2.5 rounded-xl flex-shrink-0">
+											<Gift className="w-5 h-5" aria-hidden="true" />
 										</div>
 										<div className="flex flex-col min-w-0">
-											<span className="text-[0.65rem] font-bold uppercase text-muted-foreground tracking-widest">Recompensas</span>
+											<span className="text-label text-muted-foreground">Recompensas</span>
 											<span className="text-sm font-extrabold text-foreground leading-snug">Troque por prêmios exclusivos</span>
 										</div>
 									</div>
@@ -383,33 +410,36 @@ export default function PointOfInteractionContent({
 							<div className="flex flex-col gap-5 items-center">
 								<div className="text-center space-y-1">
 									<h2 className="text-2xl font-extrabold tracking-tight">Identifique-se</h2>
-									<p className="text-sm text-muted-foreground">Digite seu número de telefone para começar</p>
+									<p className="text-sm text-muted-foreground">{identificationCopy.prompt}</p>
 								</div>
-								<div className="w-full max-w-sm">
+								<div className="w-full max-w-sm flex flex-col gap-1.5">
 									<TextInput
-										label="TELEFONE"
-										inputType="tel"
-										placeholder="(00) 00000-0000"
-										value={formattedPhone}
+										label={identificationCopy.label}
+										inputType={identifiesByDocument ? "text" : "tel"}
+										inputMode="numeric"
+										placeholder={identificationCopy.placeholder}
+										value={formattedIdentifier}
 										handleChange={(v) => {
-											const digits = v.replace(/\D/g, "").slice(0, 11);
-											setPhoneDigits(digits);
+											const digits = v.replace(/\D/g, "").slice(0, maxIdentifierDigits);
+											setIdentifierDigits(digits);
 										}}
 									/>
+									{identifierError ? <p className="text-xs font-medium text-destructive">{identifierError}</p> : null}
 								</div>
 							</div>
 						) : (
 							<div className="flex flex-col gap-3.5">
-								{/* Phone showcase */}
+								{/* Mostrador do identificador */}
 								<div className="bg-card border border-border/50 rounded-2xl p-5 md:p-7 text-center shadow-sm">
-									<p className="text-[0.65rem] font-bold uppercase text-muted-foreground tracking-widest mb-2">Número de Telefone</p>
+									<p className="text-label text-muted-foreground mb-2">{identificationCopy.displayTitle}</p>
 									<div className="flex items-center justify-center min-h-[3.5rem]">
-										{phoneDigits.length > 0 ? (
-											<p className="text-4xl font-black tracking-wider text-foreground">{formattedPhone}</p>
+										{identifierDigits.length > 0 ? (
+											<p className={cn("text-4xl font-black tracking-wider", identifierError ? "text-destructive" : "text-foreground")}>{formattedIdentifier}</p>
 										) : (
-											<p className="text-4xl font-black tracking-wider text-muted-foreground/20">(00) 00000-0000</p>
+											<p className="text-4xl font-black tracking-wider text-muted-foreground/20">{identificationCopy.placeholder}</p>
 										)}
 									</div>
+									{identifierError ? <p className="mt-2 text-sm font-semibold text-destructive">{identifierError}</p> : null}
 								</div>
 
 								{/* Keypad — brand-colored buttons */}
@@ -418,7 +448,7 @@ export default function PointOfInteractionContent({
 										<button
 											key={digit}
 											type="button"
-											disabled={phoneDigits.length >= 11}
+											disabled={identifierDigits.length >= maxIdentifierDigits}
 											onClick={() => handleKeyPress(String(digit))}
 											className="h-16 md:h-[4.25rem] rounded-xl bg-brand text-brand-foreground text-2xl md:text-3xl font-black hover:opacity-90 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md"
 										>
@@ -427,7 +457,7 @@ export default function PointOfInteractionContent({
 									))}
 									<button
 										type="button"
-										disabled={phoneDigits.length >= 11}
+										disabled={identifierDigits.length >= maxIdentifierDigits}
 										onClick={() => handleKeyPress("0")}
 										className="col-span-2 h-16 md:h-[4.25rem] rounded-xl bg-brand text-brand-foreground text-2xl md:text-3xl font-black hover:opacity-90 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md"
 									>
@@ -436,10 +466,11 @@ export default function PointOfInteractionContent({
 									<button
 										type="button"
 										onClick={handleBackspace}
-										disabled={phoneDigits.length === 0}
+										aria-label="Apagar último dígito"
+										disabled={identifierDigits.length === 0}
 										className="h-16 md:h-[4.25rem] rounded-xl bg-red-500 text-white hover:bg-red-600 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md flex items-center justify-center"
 									>
-										<Delete className="w-7 h-7" />
+										<Delete className="w-7 h-7" aria-hidden="true" />
 									</button>
 								</div>
 							</div>
@@ -454,7 +485,9 @@ export default function PointOfInteractionContent({
 					<Loader2 className="w-12 h-12 text-brand animate-spin" />
 					<div className="text-center">
 						<p className="text-lg font-bold text-foreground">Buscando registros...</p>
-						<p className="text-sm text-muted-foreground mt-1">Verificando o número {formattedPhone}</p>
+						<p className="text-sm text-muted-foreground mt-1">
+							{identificationCopy.checking} {formattedIdentifier}
+						</p>
 					</div>
 				</div>
 			) : null}
@@ -470,6 +503,9 @@ export default function PointOfInteractionContent({
 						terminologia={clientProgram?.terminologia ?? cashbackProgram.terminologia}
 						dataAdesao={clientBalance?.dataAdesao ?? null}
 						size={isMobileMode ? "mobile" : "kiosk"}
+						// Por CPF, quem digitou não informou o telefone: mostrar o número inteiro entregaria
+						// o contato de outra pessoa a quem só tivesse o documento dela.
+						phoneDisplay={identifiesByDocument ? "masked" : "full"}
 					/>
 
 					{hasPoiActions ? (
@@ -496,6 +532,19 @@ export default function PointOfInteractionContent({
 									Resgatar
 								</Button>
 							) : null}
+							{/* O extrato sempre ao alcance: quem chega pelo QR da mesa pode só querer conferir o
+							    saldo e pegar o link pessoal, sem passar pela transação. Contorno para não
+							    competir com a ação de balcão. */}
+							<Button
+								type="button"
+								variant="outline"
+								size="lg"
+								onClick={handleGoToProfile}
+								className={cn("w-full rounded-2xl h-12 text-base font-bold", shouldPassIntent && "sm:col-span-2")}
+							>
+								<WalletCards className="w-5 h-5 mr-2" aria-hidden="true" />
+								Ver meu clube
+							</Button>
 						</div>
 					) : (
 						<div className="w-full flex flex-col items-center gap-2">
@@ -538,7 +587,7 @@ export default function PointOfInteractionContent({
 						className="px-5 py-2.5 border border-border bg-background text-foreground hover:bg-accent rounded-xl text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
 						onClick={handleReset}
 					>
-						NÃO É VOCÊ? TROCAR NÚMERO
+						{identificationCopy.switchAction}
 					</button>
 				</div>
 			) : null}
@@ -546,7 +595,7 @@ export default function PointOfInteractionContent({
 			{/* ===== ADVANCING LOADER ===== */}
 			{isAdvancing ? (
 				<div className="w-full max-w-lg flex flex-col items-center justify-center gap-4 py-16 animate-in fade-in">
-					<Loader2 className="w-12 h-12 text-green-600 animate-spin" />
+					<Loader2 className="w-12 h-12 text-brand animate-spin motion-reduce:animate-none" aria-hidden="true" />
 					<p className="text-lg font-bold text-muted-foreground">Carregando...</p>
 				</div>
 			) : null}
@@ -560,7 +609,8 @@ export default function PointOfInteractionContent({
 					mode={mode}
 					flow={flow}
 					presetSellerId={presetSellerId}
-					phone={formattedPhone}
+					identificationKey={identificationKey}
+					identifier={formattedIdentifier}
 					onRestart={handleReset}
 					onContinue={navigateAfterRegistration}
 				/>
@@ -580,7 +630,7 @@ export default function PointOfInteractionContent({
 								</h3>
 								<p className="text-sm text-muted-foreground">
 									{isProfileFlow ? "Complete os dados para entrar no clube com" : "Complete os dados para cadastrar"}{" "}
-									<span className="font-bold text-foreground whitespace-nowrap">{formattedPhone}</span>
+									<span className="font-bold text-foreground whitespace-nowrap">{formattedIdentifier}</span>
 								</p>
 							</div>
 						</div>
@@ -605,6 +655,24 @@ export default function PointOfInteractionContent({
 									triggerClassName="h-11 justify-start text-left px-3 rounded-lg border-input bg-background text-sm font-medium"
 								/>
 							</div>
+
+							{identifiesByDocument ? (
+								<div className="flex flex-col gap-1.5">
+									<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">TELEFONE (WHATSAPP)</span>
+									<VirtualKeyboard
+										type="numeric"
+										label="Telefone"
+										description="Digite o DDD e o número. É por ele que o cliente recebe os avisos do clube."
+										placeholder="(00) 00000-0000"
+										value={newClientPhoneDigits}
+										onChange={(value) => setNewClientPhoneDigits(value.replace(/\D/g, "").slice(0, 11))}
+										maxLength={11}
+										formatValue={formatToPhone}
+										confirmLabel="Confirmar telefone"
+										triggerClassName="h-11 justify-start text-left px-3 rounded-lg border-input bg-background text-sm font-medium"
+									/>
+								</div>
+							) : null}
 
 							{showSellerSelection ? (
 								<SellerPicker
@@ -637,27 +705,30 @@ export default function PointOfInteractionContent({
 
 							{showOptionalFields ? (
 								<div className="flex flex-col gap-3">
-									<div className="flex flex-col gap-1.5">
-										<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">CPF/CNPJ</span>
-										<VirtualKeyboard
-											type="numeric"
-											label="CPF/CNPJ"
-											description="Digite apenas os números do documento do cliente."
-											placeholder="Digite o CPF/CNPJ do cliente"
-											value={newClientCpfCnpj.replace(/\D/g, "")}
-											onChange={(value) => setNewClientCpfCnpj(formatToCPForCNPJ(value))}
-											maxLength={14}
-											formatValue={formatToCPForCNPJ}
-											confirmLabel="Confirmar documento"
-											triggerClassName={cn(
-												"h-11 justify-start text-left px-3 rounded-lg border-input bg-background text-sm font-medium",
-												newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj) && "border-destructive",
-											)}
-										/>
-										{newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj) ? (
-											<p className="text-xs font-medium text-destructive">CPF/CNPJ inválido — confira os números.</p>
-										) : null}
-									</div>
+									{/* Identificando por documento, o CPF/CNPJ já foi digitado no teclado da identificação. */}
+									{identifiesByDocument ? null : (
+										<div className="flex flex-col gap-1.5">
+											<span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">CPF/CNPJ</span>
+											<VirtualKeyboard
+												type="numeric"
+												label="CPF/CNPJ"
+												description="Digite apenas os números do documento do cliente."
+												placeholder="Digite o CPF/CNPJ do cliente"
+												value={newClientCpfCnpj.replace(/\D/g, "")}
+												onChange={(value) => setNewClientCpfCnpj(formatToCPForCNPJ(value))}
+												maxLength={14}
+												formatValue={formatToCPForCNPJ}
+												confirmLabel="Confirmar documento"
+												triggerClassName={cn(
+													"h-11 justify-start text-left px-3 rounded-lg border-input bg-background text-sm font-medium",
+													newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj) && "border-destructive",
+												)}
+											/>
+											{newClientCpfCnpj && !isValidCpfCnpj(newClientCpfCnpj) ? (
+												<p className="text-xs font-medium text-destructive">CPF/CNPJ inválido — confira os números.</p>
+											) : null}
+										</div>
+									)}
 									<div className="flex flex-col gap-1.5">
 										<span className="text-xs font-bold uppercase text-muted-foreground tracking-wider">DATA DE NASCIMENTO</span>
 										<VirtualKeyboard
@@ -679,7 +750,7 @@ export default function PointOfInteractionContent({
 							<Button
 								type="submit"
 								size="lg"
-								disabled={isCreatingClient || !newClientName}
+								disabled={isCreatingClient || !canSubmitNewClient}
 								className="w-full mt-1 short:mt-0 rounded-2xl h-12 text-base font-bold shadow-sm bg-brand text-brand-foreground hover:bg-brand hover:opacity-90"
 							>
 								{isCreatingClient ? (
@@ -694,17 +765,21 @@ export default function PointOfInteractionContent({
 									</>
 								)}
 							</Button>
-							{!newClientName ? <p className="text-xs text-muted-foreground text-center -mt-2 short:-mt-1">Preencha o nome para continuar</p> : null}
+							{!canSubmitNewClient ? (
+								<p className="text-xs text-muted-foreground text-center -mt-2 short:-mt-1">
+									{newClientName ? "Preencha o telefone para continuar" : "Preencha o nome para continuar"}
+								</p>
+							) : null}
 						</form>
 
 						<div className="w-full flex items-center flex-col gap-1 pt-2">
-							<p className="text-sm text-muted-foreground font-medium">Outro número de telefone?</p>
+							<p className="text-sm text-muted-foreground font-medium">{identificationCopy.retryQuestion}</p>
 							<button
 								type="button"
 								className="px-5 py-2.5 border border-border bg-background text-foreground hover:bg-accent rounded-xl text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
 								onClick={handleReset}
 							>
-								TENTAR OUTRO NÚMERO
+								{identificationCopy.retryAction}
 							</button>
 						</div>
 					</div>

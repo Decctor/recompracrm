@@ -20,6 +20,8 @@ type MessageTemplateEmailProps = {
 		primaryForeground?: string | null;
 	};
 	clientId?: string | null;
+	/** Código do link do clube do cliente (lib/links), para o botão "Extrato do clube". */
+	clubLinkCode?: string | null;
 	origin?: string;
 	headerMediaUrl?: string | null;
 };
@@ -99,11 +101,13 @@ function resolveButtonHref({
 	button,
 	organizationId,
 	clientId,
+	clubLinkCode,
 	origin,
 }: {
 	button: TMessageTemplateContent["botoes"][number];
 	organizationId: string;
 	clientId?: string | null;
+	clubLinkCode?: string | null;
 	origin: string;
 }) {
 	if (button.tipo === "URL") return button.url;
@@ -113,7 +117,7 @@ function resolveButtonHref({
 			preset?.buildRuntimeUrl({
 				origin,
 				orgId: organizationId,
-				clientId: clientId ?? button.exemplo,
+				parameter: preset.resolveSendParameter({ clienteId: clientId, clubeLinkCodigo: clubLinkCode }) ?? button.exemplo,
 			}) ?? "#"
 		);
 	}
@@ -334,6 +338,7 @@ function BodyButtons({
 	variables,
 	organizationId,
 	clientId,
+	clubLinkCode,
 	origin,
 	palette,
 }: {
@@ -341,6 +346,7 @@ function BodyButtons({
 	variables: TMessageTemplateRuntimeValues;
 	organizationId: string;
 	clientId?: string | null;
+	clubLinkCode?: string | null;
 	origin: string;
 	palette: Palette;
 }) {
@@ -353,7 +359,7 @@ function BodyButtons({
 				return (
 					<div key={`${button.tipo}-${button.texto}-${index}`} style={{ margin: "0 0 12px" }}>
 						<Button
-							href={resolveButtonHref({ button, organizationId, clientId, origin })}
+							href={resolveButtonHref({ button, organizationId, clientId, clubLinkCode, origin })}
 							style={
 								isPrimary
 									? {
@@ -393,7 +399,7 @@ function BodyButtons({
 	);
 }
 
-export default function MessageTemplateEmail({ content, variables, organization, clientId, origin, headerMediaUrl }: MessageTemplateEmailProps) {
+export default function MessageTemplateEmail({ content, variables, organization, clientId, clubLinkCode, origin, headerMediaUrl }: MessageTemplateEmailProps) {
 	const effectiveOrigin = origin || getDefaultAppOrigin();
 	const palette = buildPalette(organization.primaryColor, organization.primaryForeground);
 	const bodyHtml = resolveHtml(content.corpo.conteudo, variables);
@@ -451,6 +457,7 @@ export default function MessageTemplateEmail({ content, variables, organization,
 							variables={variables}
 							organizationId={organization.id}
 							clientId={clientId}
+							clubLinkCode={clubLinkCode}
 							origin={effectiveOrigin}
 							palette={palette}
 						/>

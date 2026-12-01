@@ -70,7 +70,7 @@ export function getMessageTemplateButtonPreviewHref({ button, organizationId }: 
 		getMessageTemplateButtonPreset(button.preset)?.buildRuntimeUrl({
 			origin: getDefaultAppOrigin(),
 			orgId: organizationId,
-			clientId: button.exemplo || "CLIENT_ID",
+			parameter: button.exemplo || getMessageTemplateButtonPreset(button.preset)?.resolveWhatsappParameterExample() || "",
 		}) ?? "#"
 	);
 }

@@ -2,6 +2,7 @@ import { markChatAnswered } from "@/lib/chats/attendance-state";
 import { isWhatsappWindowOpen } from "@/lib/chats/whatsapp-window-status";
 import { getChatMediaUrl } from "@/lib/files-storage/chat-media";
 import { buildWhatsappTemplateSendPayload } from "@/lib/message-templates/channels/whatsapp/send-payload";
+import { resolveMessageTemplateClubLink } from "@/lib/message-templates/club-link";
 import { buildWhatsappPlainContent } from "@/lib/message-templates/channels/whatsapp/plain-content";
 import { sendBasicWhatsappMessage, sendMediaWhatsappMessage, sendTemplateWhatsappMessage, uploadMediaToWhatsapp } from "@/lib/whatsapp";
 import { parseTemplatePayloadToGatewayContent, sendMessage as sendInternalGatewayMessage } from "@/lib/whatsapp/internal-gateway";
@@ -149,6 +150,15 @@ export async function deliverChatMessage({ messageId, chat, texto, midia, templa
 	let metadados: Record<string, unknown> | null = null;
 
 	try {
+		// Template com o botão "Extrato do clube" precisa do código do link do cliente no {{1}}.
+		const clubLink = template
+			? await resolveMessageTemplateClubLink({
+					content: template.conteudo,
+					organizationId: chat.organizacaoId,
+					clientId: chat.clienteId,
+					origin: process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_URL || "",
+				})
+			: null;
 		if (conexao.tipoConexao === "INTERNAL_GATEWAY") {
 			const sessaoId = conexao.gatewaySessaoId as string;
 			const destino = formatPhoneForInternalGateway(telefoneCliente);
@@ -158,7 +168,13 @@ export async function deliverChatMessage({ messageId, chat, texto, midia, templa
 						buildWhatsappTemplateSendPayload({
 							template,
 							toPhoneNumber: telefoneCliente,
-							runtimeContext: { origin: "CHAT_HUB", organizacaoId: chat.organizacaoId, clienteId: chat.clienteId, variaveis: {} },
+							runtimeContext: {
+								origin: "CHAT_HUB",
+								organizacaoId: chat.organizacaoId,
+								clienteId: chat.clienteId,
+								clubeLinkCodigo: clubLink?.codigo ?? null,
+								variaveis: {},
+							},
 						}),
 						{ fallbackText: texto || undefined },
 					)
@@ -196,7 +212,13 @@ export async function deliverChatMessage({ messageId, chat, texto, midia, templa
 					templatePayload: buildWhatsappTemplateSendPayload({
 						template,
 						toPhoneNumber: telefoneCliente,
-						runtimeContext: { origin: "CHAT_HUB", organizacaoId: chat.organizacaoId, clienteId: chat.clienteId, variaveis: {} },
+						runtimeContext: {
+							origin: "CHAT_HUB",
+							organizacaoId: chat.organizacaoId,
+							clienteId: chat.clienteId,
+							clubeLinkCodigo: clubLink?.codigo ?? null,
+							variaveis: {},
+						},
 					}),
 					whatsappToken,
 				});

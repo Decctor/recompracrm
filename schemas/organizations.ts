@@ -3,6 +3,7 @@ import {
 	DefaultDataSourceEnum,
 	DiscountLimitTypeEnum,
 	OrganizationIntegrationTypeEnum,
+	PoiIdentificationKeyEnum,
 	PoiRegistrationFlowEnum,
 	ScaleBarcodeValueTypeEnum,
 	SubscriptionAddonEnum,
@@ -92,6 +93,14 @@ export const OrganizationPoiConfigSchema = z.object({
 		coletaVendedor: z.boolean({ invalid_type_error: "Tipo não válido para a coleta de vendedor do POI." }).optional(),
 	}),
 	cadastro: StoredPoiRegistrationConfigSchema.optional(),
+	// Chave com que o cliente se identifica. Ausente = TELEFONE, o comportamento que toda
+	// organização sempre teve, sem backfill. O telefone continua obrigatório no cadastro em
+	// qualquer modo: é por ele que campanhas e avisos chegam ao cliente.
+	identificacao: z
+		.object({
+			chave: PoiIdentificationKeyEnum,
+		})
+		.optional(),
 });
 export type TOrganizationPoiConfig = z.infer<typeof OrganizationPoiConfigSchema>;
 

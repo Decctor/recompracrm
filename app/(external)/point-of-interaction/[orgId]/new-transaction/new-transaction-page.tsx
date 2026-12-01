@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import useSound from "use-sound";
 import { SaleSellerPicker } from "../_shared/components/sale-seller-picker";
 import { StepProgressHeader } from "../_shared/components/step-progress-header";
+import { ClubLinkAccess } from "../_shared/components/club-link-access";
 import { SuccessCelebration } from "../_shared/components/success-celebration";
 import {
 	getAvailableCashback,
@@ -187,6 +188,8 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 	const isPrizeSaleOnlyFlow = isPrizeMode && prizeFlowIntent === "sale-only";
 	const isFreeFormFlow = isPrizeMode && prizeFlowIntent === "free-form";
 	const isPrizeRedeemFlow = isPrizeMode && !isPrizeSaleOnlyFlow && !isFreeFormFlow;
+	// O cabeçalho diz o que a pessoa está fazendo: "Nova venda" num fluxo que só resgata confunde.
+	const isRedemptionFlow = isPrizeMode && !isPrizeSaleOnlyFlow;
 	const isMobileMode = mode === "mobile";
 	const baseTotalSteps = isPrizeMode ? (isPrizeSaleOnlyFlow || isFreeFormFlow ? 3 : 2) : 3;
 	// No mobile o passo de confirmação do operador não existe (a solicitação vai para a fila da loja),
@@ -592,11 +595,15 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 					</Button>
 					<div className="flex items-center gap-3 short:gap-1.5">
 						<div className="p-3 short:p-1.5 bg-brand rounded-2xl short:rounded-lg text-brand-foreground shadow-sm">
-							<ShoppingCart className="w-6 h-6 md:w-8 md:h-8 short:w-4 short:h-4" />
+							{isRedemptionFlow ? (
+								<Gift className="w-6 h-6 md:w-8 md:h-8 short:w-4 short:h-4" aria-hidden="true" />
+							) : (
+								<ShoppingCart className="w-6 h-6 md:w-8 md:h-8 short:w-4 short:h-4" aria-hidden="true" />
+							)}
 						</div>
 						<div>
-							<h1 className="text-2xl md:text-3xl short:text-base font-extrabold tracking-tight">Nova venda</h1>
-							<p className="text-[0.6rem] md:text-xs short:text-[0.6rem] text-muted-foreground font-bold uppercase tracking-widest opacity-70">
+							<h1 className="text-2xl md:text-3xl short:text-base font-extrabold tracking-tight">{isRedemptionFlow ? "Resgatar" : "Nova venda"}</h1>
+							<p className="text-label text-muted-foreground">
 								{showModeSelection
 									? "Escolha o modo"
 									: isMobileMode && currentStep === waitingStep
@@ -837,6 +844,7 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 											]
 										: []),
 								]}
+								access={clientId ? <ClubLinkAccess orgId={org.id} clientId={clientId} mode={mode} /> : null}
 								primaryAction={{ label: "Nova venda", onClick: handleReset }}
 								secondaryAction={{
 									label: "Voltar ao início",
@@ -858,6 +866,7 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 										formatValue: (value) => formatCashbackValue(value, org.terminologia),
 									},
 								]}
+								access={clientId ? <ClubLinkAccess orgId={org.id} clientId={clientId} mode={mode} /> : null}
 								primaryAction={{ label: "Nova venda", onClick: handleReset }}
 								secondaryAction={{
 									label: "Voltar ao início",
@@ -914,6 +923,7 @@ export default function NewSaleContent({ org, clientId, prizes, initialOperatorP
 												},
 											]),
 								]}
+								access={clientId ? <ClubLinkAccess orgId={org.id} clientId={clientId} mode={mode} /> : null}
 								primaryAction={{ label: "Nova venda", onClick: handleReset }}
 								secondaryAction={{
 									label: "Voltar ao início",

@@ -229,29 +229,43 @@ export function useClientStatsById({ clientId, initialFilters }: UseClientStatsB
 export async function fetchClientByLookup(input: TClientByLookupInput) {
 	const searchParams = new URLSearchParams();
 	if (input.orgId) searchParams.set("orgId", input.orgId);
-	searchParams.set("phone", input.phone);
+	if (input.phone) searchParams.set("phone", input.phone);
+	if (input.document) searchParams.set("document", input.document);
 	if (input.clientId) searchParams.set("clientId", input.clientId);
 	const { data } = await axios.get<TClientByLookupOutput>(`/api/clients/lookup?${searchParams.toString()}`);
 	return data.data;
 }
 
+/**
+ * `phone` busca pelo telefone formatado e só dispara com o número completo. `document` busca pelo
+ * CPF/CNPJ e só deve chegar aqui já validado (quem chama decide quando ele está completo). `clientId`
+ * vale sobre os dois.
+ */
+type TClientLookupParams = {
+	orgId: string;
+	phone: string;
+	document: string;
+	clientId: string | null;
+};
 type UseClientByLookupParams = {
-	initialParams: Partial<TClientByLookupInput>;
+	initialParams: Partial<TClientLookupParams>;
 };
 export function useClientByLookup({ initialParams }: UseClientByLookupParams) {
-	const [params, setParams] = useState<TClientByLookupInput>({
+	const [params, setParams] = useState<TClientLookupParams>({
 		orgId: initialParams?.orgId || "",
 		phone: initialParams?.phone || "",
+		document: initialParams?.document || "",
 		clientId: initialParams?.clientId || null,
 	});
 
-	const updateParams = useCallback((newParams: Partial<TClientByLookupInput>) => {
+	const updateParams = useCallback((newParams: Partial<TClientLookupParams>) => {
 		setParams((prevParams) => ({ ...prevParams, ...newParams }));
 	}, []);
 	const debouncedInput = useDebounceMemo(
 		{
 			orgId: params.orgId,
 			phone: params.phone,
+			document: params.document,
 			clientId: params.clientId,
 		},
 		1500,
@@ -260,7 +274,9 @@ export function useClientByLookup({ initialParams }: UseClientByLookupParams) {
 		...useQuery({
 			queryKey: ["client-by-lookup", debouncedInput],
 			queryFn: () => fetchClientByLookup(debouncedInput),
-			enabled: !!(params.clientId || params.phone.length === 15),
+			// Pelo valor com debounce, o mesmo que a busca usa: decidir pelo digitado disparava uma busca
+			// com o valor anterior (vazio) no instante em que o número ficava completo.
+			enabled: !!(debouncedInput.clientId || debouncedInput.document || debouncedInput.phone.length === 15),
 		}),
 
 		queryKey: ["client-by-lookup", debouncedInput],

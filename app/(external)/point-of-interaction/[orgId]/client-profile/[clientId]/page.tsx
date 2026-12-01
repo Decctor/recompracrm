@@ -1,9 +1,23 @@
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import { OrgColorsProvider } from "@/components/Providers/OrgColorsProvider";
+import { getClientClubLink } from "@/lib/links/client-club";
+import { derivePoiTheme, getPoiThemeStyle } from "@/lib/point-of-interaction/theme";
 import { db } from "@/services/drizzle";
-import { cashbackProgramBalances, cashbackProgramTransactions } from "@/services/drizzle/schema";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { cashbackProgramBalances, cashbackProgramPrizes, cashbackProgramTransactions } from "@/services/drizzle/schema";
+import { and, asc, desc, eq, gt, lte } from "drizzle-orm";
+import type { Metadata } from "next";
 import ClientProfileContent from "./client-profile-content";
+
+// Página pública com dado de cliente: fora de buscadores.
+export const metadata: Metadata = {
+	title: "Meu clube",
+	robots: { index: false, follow: false },
+};
+
+// Janela do aviso de "saldo a vencer" no extrato.
+const EXPIRING_WINDOW_DAYS = 30;
+// O extrato mostra o recente; o histórico completo é assunto da loja.
+const HISTORY_LIMIT = 30;
 
 export default async function ClientProfilePage({
 	params,
@@ -22,113 +36,112 @@ export default async function ClientProfilePage({
 		return <ErrorComponent msg="Oops, parâmetro inválido." />;
 	}
 
-	// Fetch organization
-	const org = await db.query.organizations.findFirst({
-		where: (fields, { eq }) => eq(fields.id, orgId),
-		columns: {
-			id: true,
-			cnpj: true,
-			nome: true,
-			logoUrl: true,
-			telefone: true,
-			corPrimaria: true,
-			corPrimariaForeground: true,
-			corSecundaria: true,
-			corSecundariaForeground: true,
-		},
-	});
+	const [org, cashbackProgram, client] = await Promise.all([
+		db.query.organizations.findFirst({
+			where: (fields, { eq: eqFilter }) => eqFilter(fields.id, orgId),
+			columns: {
+				id: true,
+				nome: true,
+				logoUrl: true,
+				corPrimaria: true,
+				corPrimariaForeground: true,
+				corSecundaria: true,
+				corSecundariaForeground: true,
+			},
+		}),
+		db.query.cashbackPrograms.findFirst({
+			where: (fields, { eq: eqFilter }) => eqFilter(fields.organizacaoId, orgId),
+		}),
+		// Sem e-mail, CPF ou endereço: a página é pública e só mostra o que o extrato precisa.
+		db.query.clients.findFirst({
+			where: (fields, { and: andFilter, eq: eqFilter }) => andFilter(eqFilter(fields.id, clientId), eqFilter(fields.organizacaoId, orgId)),
+			columns: {
+				id: true,
+				nome: true,
+				telefone: true,
+				dataInsercao: true,
+				metadataTotalCompras: true,
+			},
+		}),
+	]);
 
-	if (!org) {
-		return <ErrorComponent msg="Organização não encontrada" />;
-	}
-	const cashbackProgram = await db.query.cashbackPrograms.findFirst({
-		where: (fields, { eq }) => eq(fields.organizacaoId, orgId),
-	});
-	if (!cashbackProgram) {
-		return <ErrorComponent msg="Programa de cashback não encontrado" />;
-	}
+	if (!org) return <ErrorComponent msg="Organização não encontrada" />;
+	if (!cashbackProgram) return <ErrorComponent msg="Programa de cashback não encontrado" />;
+	if (!client) return <ErrorComponent msg="Cliente não encontrado" />;
 
-	// Fetch client with balance
-	const client = await db.query.clients.findFirst({
-		where: (fields, { and, eq }) => and(eq(fields.id, clientId), eq(fields.organizacaoId, orgId)),
-		columns: {
-			id: true,
-			nome: true,
-			telefone: true,
-			email: true,
-			dataInsercao: true,
-			metadataTotalCompras: true,
-			metadataValorTotalCompras: true,
-			ultimaCompraData: true,
-		},
-	});
+	const now = new Date();
+	const expiringWindowEnd = new Date(now.getTime() + EXPIRING_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
-	if (!client) {
-		return <ErrorComponent msg="Cliente não encontrado" />;
-	}
-
-	// Fetch cashback balance
-	const balance = await db.query.cashbackProgramBalances.findFirst({
-		where: and(eq(cashbackProgramBalances.clienteId, clientId), eq(cashbackProgramBalances.organizacaoId, orgId)),
-		columns: {
-			saldoValorDisponivel: true,
-			saldoValorAcumuladoTotal: true,
-			saldoValorResgatadoTotal: true,
-		},
-	});
+	const [balance, transactions, expiringAccumulations, rewards, clubLink] = await Promise.all([
+		db.query.cashbackProgramBalances.findFirst({
+			where: and(eq(cashbackProgramBalances.clienteId, clientId), eq(cashbackProgramBalances.organizacaoId, orgId)),
+			columns: { saldoValorDisponivel: true, dataAdesao: true },
+		}),
+		db.query.cashbackProgramTransactions.findMany({
+			where: and(eq(cashbackProgramTransactions.clienteId, clientId), eq(cashbackProgramTransactions.organizacaoId, orgId)),
+			columns: { id: true, tipo: true, valor: true, valorRestante: true, dataInsercao: true, expiracaoData: true },
+			orderBy: [desc(cashbackProgramTransactions.dataInsercao)],
+			limit: HISTORY_LIMIT,
+		}),
+		db.query.cashbackProgramTransactions.findMany({
+			where: and(
+				eq(cashbackProgramTransactions.clienteId, clientId),
+				eq(cashbackProgramTransactions.organizacaoId, orgId),
+				eq(cashbackProgramTransactions.tipo, "ACÚMULO"),
+				eq(cashbackProgramTransactions.status, "ATIVO"),
+				gt(cashbackProgramTransactions.valorRestante, 0),
+				gt(cashbackProgramTransactions.expiracaoData, now),
+				lte(cashbackProgramTransactions.expiracaoData, expiringWindowEnd),
+			),
+			columns: { valorRestante: true, expiracaoData: true },
+		}),
+		cashbackProgram.modalidadeRecompensasPermitida
+			? db.query.cashbackProgramPrizes.findMany({
+					where: and(eq(cashbackProgramPrizes.programaId, cashbackProgram.id), eq(cashbackProgramPrizes.ativo, true)),
+					columns: { id: true, titulo: true, valor: true, imagemCapaUrl: true },
+					orderBy: [asc(cashbackProgramPrizes.valor)],
+				})
+			: Promise.resolve([]),
+		// O link pessoal do extrato (lib/links): sempre o mesmo para este cliente.
+		getClientClubLink({ organizacaoId: orgId, clienteId: client.id, origem: "PONTO_INTERACAO", origin: "" }).catch((error) => {
+			console.error("[CLIENT_PROFILE] Failed to resolve club link.", error);
+			return null;
+		}),
+	]);
 
 	if (!balance) {
 		return <ErrorComponent msg="Saldo de cashback não encontrado para este cliente." />;
 	}
 
-	// Calculate ranking position (count clients with higher accumulated balance)
-	const clientsWithHigherBalance = await db
-		.select({ count: eq(cashbackProgramBalances.organizacaoId, orgId) })
-		.from(cashbackProgramBalances)
-		.where(
-			and(
-				eq(cashbackProgramBalances.organizacaoId, orgId),
-				eq(cashbackProgramBalances.programaId, cashbackProgram.id),
-				gt(cashbackProgramBalances.saldoValorAcumuladoTotal, balance.saldoValorAcumuladoTotal),
-			),
-		);
-
-	const rankingPosition = (clientsWithHigherBalance.length || 0) + 1;
-
-	// Fetch transaction history
-	const transactions = await db.query.cashbackProgramTransactions.findMany({
-		where: and(eq(cashbackProgramTransactions.clienteId, clientId), eq(cashbackProgramTransactions.organizacaoId, orgId)),
-		columns: {
-			id: true,
-			tipo: true,
-			status: true,
-			valor: true,
-			valorRestante: true,
-			dataInsercao: true,
-			saldoValorPosterior: true,
-			expiracaoData: true,
-		},
-		orderBy: [desc(cashbackProgramTransactions.dataInsercao)],
-		limit: 50,
-	});
+	// Uma ação de balcão só faz sentido no totem, e só se o programa deixa o POI pontuar ou resgatar.
+	const canStartTransaction =
+		interfaceMode === "kiosk" &&
+		cashbackProgram.ativo &&
+		(cashbackProgram.acumuloPermitirViaPontoIntegracao || cashbackProgram.resgatePermitirViaPontoIntegracao);
 
 	return (
 		<OrgColorsProvider
+			scoped
 			corPrimaria={org.corPrimaria}
 			corPrimariaForeground={org.corPrimariaForeground}
 			corSecundaria={org.corSecundaria}
 			corSecundariaForeground={org.corSecundariaForeground}
 		>
-			<ClientProfileContent
-				orgId={orgId}
-				mode={interfaceMode}
-				showWelcome={showWelcome}
-				cashbackProgram={cashbackProgram}
-				client={client}
-				balance={balance}
-				rankingPosition={rankingPosition}
-				transactions={transactions}
-			/>
+			<div className="contents" style={getPoiThemeStyle(derivePoiTheme(org))}>
+				<ClientProfileContent
+					org={{ id: org.id, nome: org.nome, logoUrl: org.logoUrl }}
+					mode={interfaceMode}
+					showWelcome={showWelcome}
+					cashbackProgram={cashbackProgram}
+					client={client}
+					balance={balance}
+					transactions={transactions}
+					expiringAccumulations={expiringAccumulations}
+					rewards={rewards}
+					clubLinkCode={clubLink?.codigo ?? null}
+					canStartTransaction={canStartTransaction}
+				/>
+			</div>
 		</OrgColorsProvider>
 	);
 }

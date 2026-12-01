@@ -59,6 +59,7 @@ import {
 	goals,
 	goalsSellers,
 	integrations,
+	links,
 	integrationImportJobs,
 	interactions,
 	messageTemplates,
@@ -325,6 +326,7 @@ export async function deleteAllOrganizationData({
 	await trx.delete(integrationImportJobs).where(eq(integrationImportJobs.organizacaoId, organizationId));
 	await trx.delete(integrations).where(eq(integrations.organizacaoId, organizationId));
 	await trx.delete(actionApprovalRequests).where(eq(actionApprovalRequests.organizacaoId, organizationId));
+	await trx.delete(links).where(eq(links.organizacaoId, organizationId));
 
 	// --- Clientes / parceiros / metas ---
 	await trx.delete(clientLocations).where(eq(clientLocations.organizacaoId, organizationId));

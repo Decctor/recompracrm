@@ -127,6 +127,13 @@ export const clients = newTable(
 		// org (BitmapOr não tinha índice para combinar). Migration 0163.
 		orgTelefoneBaseIdx: index("idx_clients_org_telefone_base").on(table.organizacaoId, table.telefoneBase),
 		orgCpfCnpjIdx: index("idx_clients_org_cpf_cnpj").on(table.organizacaoId, table.cpfCnpj),
+		// Identificação por documento no ponto de interação (0170): compara só os dígitos, porque o
+		// cadastro grava o documento formatado ou não conforme a origem. Mesma expressão de
+		// lib/clients/document-identity.ts.
+		orgDocumentoDigitosIdx: index("idx_clients_org_documento_digitos").on(
+			table.organizacaoId,
+			sql`regexp_replace(coalesce(${table.cpfCnpj}, ''), '[^0-9]', '', 'g')`,
+		),
 		orgIdExternoIdx: index("idx_clients_org_id_externo").on(table.organizacaoId, table.idExterno),
 		orgNomeNormalizadoIdx: index("idx_clients_org_nome_normalizado").on(table.organizacaoId, sql`upper(btrim(${table.nome}))`),
 	}),

@@ -1,5 +1,6 @@
 import { EmailTemplate, sendEmailWithResend } from "@/lib/email";
 import { buildInteractionMessageVariables } from "@/lib/interactions/message-preview";
+import { resolveMessageTemplateClubLink } from "@/lib/message-templates/club-link";
 import {
 	buildWhatsappTemplateSendPayload,
 	convertHtmlToWhatsappText,
@@ -238,8 +239,10 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 	try {
 		// Resolve favorite and suggested product names in a single indexed lookup to avoid an extra round-trip on the hot path.
 		const productIdsToResolve = [client.metadataProdutoMaisCompradoId, client.metadataProdutoSugeridoId].filter(Boolean) as string[];
-		// Organization context and product names are independent reads; both settle before rendering.
-		const [organizationContext, resolvedProductNames] = await Promise.all([
+		const runtimeOrigin = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_URL || "";
+		// Organization context, product names and the club link are independent; all settle before rendering.
+		// The club link is only resolved (one upsert) when the template actually uses it.
+		const [organizationContext, resolvedProductNames, clubLink] = await Promise.all([
 			resolveOrganizationMessagingContext(organizationId),
 			productIdsToResolve.length
 				? db.query.products.findMany({
@@ -247,6 +250,12 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 						columns: { id: true, nome: true },
 					})
 				: Promise.resolve([]),
+			resolveMessageTemplateClubLink({
+				content: campaign.whatsappTemplate.conteudo,
+				organizationId,
+				clientId: client.id,
+				origin: runtimeOrigin,
+			}),
 		]);
 		const hasHubAccess = params.hasHubAccess ?? organizationContext.hasHubAccess;
 		const productNameById = new Map(resolvedProductNames.map((product) => [product.id, product.nome]));
@@ -263,14 +272,16 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 				metadataGrupoProdutoMaisComprado: client.metadataGrupoProdutoMaisComprado,
 				metadataProdutoMaisCompradoNome: clientFavoriteProduct,
 				metadataProdutoSugeridoNome: clientSuggestedProduct,
+				clubLinkUrl: clubLink?.url ?? null,
 			},
 			contextMetadados,
 			terminology: cashbackTerminology,
 		});
 		const runtimeContext: TMessageTemplateRuntimeContext = {
-			origin: process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_URL || "",
+			origin: runtimeOrigin,
 			organizacaoId: organizationId,
 			clienteId: client.id,
+			clubeLinkCodigo: clubLink?.codigo ?? null,
 			interactionId: messageKey,
 			variaveis: messageTemplateVariablesValuesMap,
 			cabecalhoMidiaUrl:
@@ -428,6 +439,7 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 							primaryForeground: organizationContext.organization?.corPrimariaForeground,
 						},
 						clientId: client.id,
+						clubLinkCode: clubLink?.codigo ?? null,
 						origin: runtimeContext.origin,
 						headerMediaUrl: runtimeContext.cabecalhoMidiaUrl,
 					},

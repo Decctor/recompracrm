@@ -1,6 +1,7 @@
 "use client";
 
 import { MessageTemplateVariables } from "@/lib/message-templates";
+import type { TMessageTemplateButtonPresetId } from "@/lib/message-templates/buttons/presets";
 
 export type TTemplateChannel = "WHATSAPP" | "EMAIL";
 export type TTemplateStatus = "RASCUNHO" | "ATIVO" | "ARQUIVADO";
@@ -15,7 +16,7 @@ export type TTemplateParameterDraft = {
 
 export type TTemplateButtonDraft =
 	| { tipo: "URL"; texto: string; url: string }
-	| { tipo: "URL_PRESET"; preset: "CLIENT_POI_PROFILE"; texto: string; exemplo: string }
+	| { tipo: "URL_PRESET"; preset: TMessageTemplateButtonPresetId; texto: string; exemplo: string }
 	| { tipo: "RESPOSTA RÁPIDA"; texto: string }
 	| { tipo: "RESPOSTA_PESQUISA"; texto: string; campoId: string; opcaoValor: string }
 	| { tipo: "TELEFONE"; texto: string; telefone: string };

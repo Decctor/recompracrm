@@ -1,0 +1,11 @@
+-- apply-sql-migration: no-transaction
+-- Identificação por CPF/CNPJ no ponto de interação (poiConfiguracao.identificacao). O cadastro grava
+-- o documento formatado ou só com dígitos, conforme a origem, então a busca compara os dígitos.
+-- A expressão é a mesma de lib/clients/document-identity.ts (e do índice GIN de busca); se uma
+-- mudar, o planner deixa de usar este índice.
+--
+-- CREATE INDEX CONCURRENTLY não roda em transação: o marcador acima faz o apply-sql-migration.ts
+-- executar em autocommit. Sem lock_timeout: o CONCURRENTLY não bloqueia escritas.
+-- Se falhar no meio, deixa um índice INVALID: DROP INDEX CONCURRENTLY "idx_clients_org_documento_digitos"
+-- e rodar de novo. Conferir pg_index.indisvalid = true.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_clients_org_documento_digitos" ON "ampmais_clients" USING btree ("organizacao_id", regexp_replace(coalesce("cpf_cnpj", ''), '[^0-9]', '', 'g'));
