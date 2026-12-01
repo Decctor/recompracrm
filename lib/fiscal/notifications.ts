@@ -28,33 +28,6 @@ function getAppBaseUrl() {
 	return process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.recompracrm.com.br";
 }
 
-async function listFiscalNotificationRecipients(organization: TOrganizationEntity) {
-	const members = await db.query.organizationMembers.findMany({
-		where: eq(organizationMembers.organizacaoId, organization.id),
-		with: {
-			usuario: {
-				columns: {
-					email: true,
-					nome: true,
-				},
-			},
-		},
-	});
-
-	const emails = new Set<string>();
-	if (organization.email) emails.add(organization.email);
-	if (organization.fiscalConfiguracao?.emailFiscal) emails.add(organization.fiscalConfiguracao.emailFiscal);
-
-	for (const member of members) {
-		const fiscalPermissions = member.permissoes?.fiscal;
-		if ((fiscalPermissions?.configurar || fiscalPermissions?.emitir) && member.usuario?.email) {
-			emails.add(member.usuario.email);
-		}
-	}
-
-	return [...emails];
-}
-
 type NotifyFiscalEmissionFailureParams = {
 	organization: TOrganizationEntity;
 	sale: Pick<TSaleEntity, "id" | "valorTotal" | "dataVenda" | "canal">;
@@ -102,26 +75,39 @@ export async function notifyFiscalEmissionFailure({ organization, sale, errorMes
 
 type TIbptNotificationFailure = Omit<TIbptRefreshFailure, "uf"> & { uf: TIbptUf | null };
 
+// Developer alert only. The IBPT table is platform infrastructure: the store can't fix the source
+// API nor run the manual refresh, and the failure is routine at every month turn, so e-mailing
+// store owners and fiscal contacts was only alarming them. Affected organizations are listed in
+// the body as context. Never throws.
 export async function notifyFiscalIbptRefreshFailure(failures: TIbptNotificationFailure[]) {
 	if (failures.length === 0) return;
 
+	const recipient = process.env.BUG_REPORT_EMAIL;
+	if (!recipient) {
+		console.error("[IBPT] BUG_REPORT_EMAIL is not set; skipping developer alert email.", failures);
+		return;
+	}
+
 	try {
 		const failedUfs = new Set(failures.flatMap((failure) => (failure.uf ? [failure.uf] : [])));
-		const fiscalOrganizations = await db.query.organizations.findMany({
-			where: (fields) => isNotNull(fields.fiscalConfiguracao),
-		});
-		const affectedOrganizations =
-			failedUfs.size === 0
+		// Best effort, like the installed-table lookup below: the alert goes out without the list.
+		const fiscalOrganizations = await db.query.organizations
+			.findMany({
+				where: (fields) => isNotNull(fields.fiscalConfiguracao),
+				columns: { id: true, nome: true, fiscalConfiguracao: true },
+			})
+			.catch((error) => {
+				console.error("[IBPT] Falha ao consultar as organizações afetadas para o alerta.", error);
+				return null;
+			});
+		const affectedOrganizations = fiscalOrganizations
+			? failedUfs.size === 0
 				? fiscalOrganizations
-				: fiscalOrganizations.filter((organization) => failedUfs.has(organization.fiscalConfiguracao?.endereco?.uf?.trim().toUpperCase() as TIbptUf));
-		const recipientLists = await Promise.all(affectedOrganizations.map(listFiscalNotificationRecipients));
-		const recipients = new Set(recipientLists.flat());
-		if (process.env.BUG_REPORT_EMAIL) recipients.add(process.env.BUG_REPORT_EMAIL);
-
-		if (recipients.size === 0) {
-			console.error("[IBPT] Nenhum destinatário configurado para o alerta de falha.", failures);
-			return;
-		}
+				: fiscalOrganizations.filter((organization) => failedUfs.has(organization.fiscalConfiguracao?.endereco?.uf?.trim().toUpperCase() as TIbptUf))
+			: null;
+		const affectedSummary = affectedOrganizations
+			? `Organizações afetadas (${affectedOrganizations.length}): ${affectedOrganizations.map((organization) => organization.nome).join(", ") || "nenhuma"}`
+			: null;
 
 		const details = failures.map((failure) => `${failure.uf ?? "GERAL"}: falha após ${failure.tentativas} tentativa(s) — ${failure.erro}`);
 		const safeDetails = details.map((detail) => `<li>${escapeHtml(detail)}</li>`).join("");
@@ -141,37 +127,31 @@ export async function notifyFiscalIbptRefreshFailure(failures: TIbptNotification
 			: [];
 		const safeImpacts = impacts.map((impact) => `<li>${escapeHtml(impact)}</li>`).join("");
 		const closing = "Verifique a API de origem e execute a atualização manual se necessário.";
-		const result = await Promise.allSettled(
-			[...recipients].map(async (recipient) => {
-				const { error } = await resend.emails.send({
-					from: "RecompraCRM <fiscal@recompracrm.com.br>",
-					to: [recipient],
-					subject: "[ALERTA] Falha na atualização da tabela IBPT",
-					text: [
-						"A atualização automática da tabela IBPT falhou após as retentativas configuradas.",
-						"",
-						...details,
-						...(impacts.length > 0 ? ["", "Situação da emissão:", ...impacts] : []),
-						"",
-						closing,
-					].join("\n"),
-					html: `
-						<div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.5;">
-							<h2 style="margin: 0 0 12px;">Falha na atualização da tabela IBPT</h2>
-							<p>A atualização automática falhou após as retentativas configuradas:</p>
-							<ul>${safeDetails}</ul>
-							${impacts.length > 0 ? `<p>Situação da emissão:</p><ul>${safeImpacts}</ul>` : ""}
-							<p>${escapeHtml(closing)}</p>
-						</div>
-					`,
-				});
-				if (error) throw new Error(error.message);
-			}),
-		);
-
-		for (const rejected of result.filter((item) => item.status === "rejected")) {
-			console.error("[IBPT] Falha ao enviar e-mail de alerta:", rejected.reason);
-		}
+		const { error } = await resend.emails.send({
+			from: "RecompraCRM <fiscal@recompracrm.com.br>",
+			to: [recipient],
+			subject: "[ALERTA] Falha na atualização da tabela IBPT",
+			text: [
+				"A atualização automática da tabela IBPT falhou após as retentativas configuradas.",
+				"",
+				...details,
+				...(impacts.length > 0 ? ["", "Situação da emissão:", ...impacts] : []),
+				...(affectedSummary ? ["", affectedSummary] : []),
+				"",
+				closing,
+			].join("\n"),
+			html: `
+				<div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.5;">
+					<h2 style="margin: 0 0 12px;">Falha na atualização da tabela IBPT</h2>
+					<p>A atualização automática falhou após as retentativas configuradas:</p>
+					<ul>${safeDetails}</ul>
+					${impacts.length > 0 ? `<p>Situação da emissão:</p><ul>${safeImpacts}</ul>` : ""}
+					${affectedSummary ? `<p>${escapeHtml(affectedSummary)}</p>` : ""}
+					<p>${escapeHtml(closing)}</p>
+				</div>
+			`,
+		});
+		if (error) console.error("[IBPT] Falha ao enviar e-mail de alerta:", error);
 	} catch (error) {
 		console.error("[IBPT] Erro inesperado ao notificar falha de atualização.", error);
 	}
