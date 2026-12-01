@@ -1,52 +1,119 @@
 "use client";
+import { resolveTodayRange, useDayKey } from "@/app/dashboard/_hub/use-day-key";
 import { NewTransaction } from "@/components/Modals/TransactionRequests/NewTransaction";
-import { PointOfInteractionLinksAndHelpers } from "@/components/PointOfInteraction/LinksAndHelpers";
+import { PoiHubAccessBar } from "@/components/PointOfInteraction/Hub/PoiHubAccessBar";
+import { PoiHubClientLookup, type TPoiHubTransactionClient } from "@/components/PointOfInteraction/Hub/PoiHubClientLookup";
+import { PoiHubHistory } from "@/components/PointOfInteraction/Hub/PoiHubHistory";
+import { PoiHubOperators } from "@/components/PointOfInteraction/Hub/PoiHubOperators";
+import { PoiHubSetupBar } from "@/components/PointOfInteraction/Hub/PoiHubSetupBar";
 import { PointOfInteractionTransactionRequestsQueue } from "@/components/PointOfInteraction/TransactionRequestsQueue";
 import { Button } from "@/components/ui/button";
-import { TAuthUserSession } from "@/lib/authentication/types";
+import type { TAuthUserSession } from "@/lib/authentication/types";
+import { resolvePoiHubAccess } from "@/lib/point-of-interaction/hub-access";
 import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
-import { ShoppingCart } from "lucide-react";
-import { useState } from "react";
+import { usePoiHubSummary } from "@/lib/queries/poi-hub";
+import { POI_IDENTIFICATION_KEY_LABELS } from "@/schemas/enums";
+import { useQueryClient } from "@tanstack/react-query";
+import { ShoppingCart, UserPlus } from "lucide-react";
+import { useMemo, useState } from "react";
+
+type TMembership = NonNullable<TAuthUserSession["membership"]>;
 
 type PointOfInteractionPageProps = {
 	user: TAuthUserSession["user"];
-	organization: NonNullable<TAuthUserSession["membership"]>["organizacao"];
-	usuarioVendedorId: NonNullable<TAuthUserSession["membership"]>["usuarioVendedorId"];
+	organization: TMembership["organizacao"];
+	permissions: TMembership["permissoes"];
+	usuarioVendedorId: TMembership["usuarioVendedorId"];
 };
-export default function PointOfInteractionPage({ user, organization, usuarioVendedorId }: PointOfInteractionPageProps) {
-	const [newTransactionModalOpen, setNewTransactionModalOpen] = useState(false);
+
+/**
+ * Hub do ponto de interação: tudo o que o balcão usa numa página, em faixas de largura total —
+ * acessos e atalhos de configuração no topo, a fila de solicitações (o que pede ação agora), a
+ * consulta de cliente, o histórico compactado e os operadores. Cada faixa aparece só para quem pode
+ * usá-la (`resolvePoiHubAccess`), e a rota que a alimenta aplica a mesma regra.
+ */
+export default function PointOfInteractionPage({ user, organization, permissions, usuarioVendedorId }: PointOfInteractionPageProps) {
+	const queryClient = useQueryClient();
+	const access = useMemo(() => resolvePoiHubAccess({ organization, permissions }), [organization, permissions]);
+	const dayKey = useDayKey();
+	const today = useMemo(() => resolveTodayRange(dayKey), [dayKey]);
+	const { data: summary, isLoading: isLoadingSummary, queryKey: summaryQueryKey } = usePoiHubSummary({
+		todayAfter: today.after.toDate(),
+		todayBefore: today.before.toDate(),
+	});
+
+	const [newTransaction, setNewTransaction] = useState<{ client: TPoiHubTransactionClient | null } | null>(null);
+	const [signupRequest, setSignupRequest] = useState(0);
+
 	// "Quem fez a venda?" só existe quando o POI registra venda.
 	const poiSalesConfig = organization.poiConfiguracao?.vendas;
 	const poiColetaVendedor = poiSalesConfig?.registroAtivo === true && poiSalesConfig.coletaVendedor === true;
+	const poiIdentificationKey = resolvePoiIdentificationKey(organization.poiConfiguracao);
+	const poiRulesHint = [
+		organization.poiConfirmacaoValorObrigatoria ? "Valor conferido com senha" : "Aprovação sem conferência",
+		poiColetaVendedor ? "pede vendedor" : null,
+		`identifica por ${poiIdentificationKey === "TELEFONE" ? "telefone" : POI_IDENTIFICATION_KEY_LABELS[poiIdentificationKey]}`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+
 	return (
-		<div className="w-full flex flex-col gap-3 md:flex-1 md:min-h-0">
-			<div className="w-full flex justify-end">
-				<Button onClick={() => setNewTransactionModalOpen(true)} className="flex items-center gap-1.5">
+		<div className="flex w-full flex-col gap-3">
+			<div className="flex w-full flex-wrap justify-end gap-2">
+				{access.consultarClientes && access.cadastrarClientes ? (
+					<Button variant="outline" onClick={() => setSignupRequest((prev) => prev + 1)} className="flex items-center gap-1.5">
+						<UserPlus className="h-4 min-h-4 w-4 min-w-4" />
+						<span>CADASTRAR CLIENTE</span>
+					</Button>
+				) : null}
+				<Button onClick={() => setNewTransaction({ client: null })} className="flex items-center gap-1.5">
 					<ShoppingCart className="h-4 min-h-4 w-4 min-w-4" />
 					<span>NOVA TRANSAÇÃO</span>
 				</Button>
 			</div>
-			<div className="w-full flex gap-3 flex-col-reverse md:flex-row md:flex-1 md:min-h-0 md:items-stretch">
-				<div className="w-full md:w-1/2 md:h-full">
-					<PointOfInteractionLinksAndHelpers organization={organization} />
-				</div>
-				<div className="w-full md:w-1/2 md:h-full">
-					<PointOfInteractionTransactionRequestsQueue
-						orgId={organization.id}
-						usuarioVendedorId={usuarioVendedorId}
-						poiConfirmacaoValorObrigatoria={organization.poiConfirmacaoValorObrigatoria}
-						poiColetaVendedor={poiColetaVendedor}
-					/>
-				</div>
-			</div>
-			{newTransactionModalOpen ? (
+
+			<PoiHubAccessBar orgId={organization.id} />
+			<PoiHubSetupBar access={access} summary={summary} isLoading={isLoadingSummary} poiRulesHint={poiRulesHint} />
+
+			<PointOfInteractionTransactionRequestsQueue
+				orgId={organization.id}
+				usuarioVendedorId={usuarioVendedorId}
+				poiConfirmacaoValorObrigatoria={organization.poiConfirmacaoValorObrigatoria}
+				poiColetaVendedor={poiColetaVendedor}
+			/>
+
+			<PoiHubClientLookup
+				orgId={organization.id}
+				access={access}
+				identificationKey={poiIdentificationKey}
+				signupRequest={signupRequest}
+				onNewTransaction={(client) => setNewTransaction({ client })}
+			/>
+
+			{access.historico ? (
+				<PoiHubHistory terminology={summary?.cashback?.terminologia ?? "DINHEIRO"} operators={summary?.vendedores?.lista ?? []} />
+			) : null}
+
+			{access.vendedores && summary?.vendedores ? (
+				<PoiHubOperators sellers={summary.vendedores} canEdit={access.editarVendedores} user={user} summaryQueryKey={summaryQueryKey} />
+			) : null}
+
+			{newTransaction ? (
 				<NewTransaction
 					sessionOrgId={organization.id}
 					sessionUser={user}
 					poiConfirmacaoValorObrigatoria={organization.poiConfirmacaoValorObrigatoria}
 					poiColetaVendedor={poiColetaVendedor}
-					poiIdentificationKey={resolvePoiIdentificationKey(organization.poiConfiguracao)}
-					closeMenu={() => setNewTransactionModalOpen(false)}
+					poiIdentificationKey={poiIdentificationKey}
+					initialClient={newTransaction.client}
+					closeMenu={() => setNewTransaction(null)}
+					callbacks={{
+						onSuccess: () => {
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-history"] });
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-summary"] });
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-client-by-id"] });
+						},
+					}}
 				/>
 			) : null}
 		</div>

@@ -10,6 +10,11 @@ export default async function PointOfInteraction() {
 	if (!membership) redirect("/onboarding");
 
 	return (
-		<PointOfInteractionPage user={sessionUser.user} organization={membership.organizacao} usuarioVendedorId={membership.usuarioVendedorId} />
+		<PointOfInteractionPage
+			user={sessionUser.user}
+			organization={membership.organizacao}
+			permissions={membership.permissoes}
+			usuarioVendedorId={membership.usuarioVendedorId}
+		/>
 	);
 }

@@ -622,6 +622,14 @@ export const POI_TRANSACTION_REJECTION_REASON_LABELS: Record<TPoiTransactionReje
 export const PoiTransactionRequestTypeEnum = z.enum(["NOVA_TRANSACAO"]);
 export type TPoiTransactionRequestTypeEnum = z.infer<typeof PoiTransactionRequestTypeEnum>;
 
+// Tipo de um evento no histórico do hub do ponto de interação (lib/point-of-interaction/hub-history.ts).
+// Venda e acúmulo são o mesmo evento; o tipo diz o que aconteceu com o saldo naquela venda.
+export const PoiHubEventKindEnum = z.enum(["PONTUACAO", "DESCONTO", "CUPOM", "RECOMPENSA", "RECOMPENSA_AVULSA", "REJEITADA", "CADASTRO"], {
+	required_error: "Tipo de evento não informado.",
+	invalid_type_error: "Tipo não válido para o tipo de evento.",
+});
+export type TPoiHubEventKindEnum = z.infer<typeof PoiHubEventKindEnum>;
+
 export const AccountChartNatureEnum = z.enum(["ATIVO", "PASSIVO", "PATRIMONIO_LIQUIDO", "RECEITA", "CUSTO", "DESPESA"]);
 export type TAccountChartNatureEnum = z.infer<typeof AccountChartNatureEnum>;
 
