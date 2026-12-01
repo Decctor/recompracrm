@@ -1,6 +1,6 @@
 import { getErrorMessage } from "@/lib/errors";
 import { resolveAutoEmissionSchedule } from "@/lib/fiscal/auto-emission-delay";
-import { resolveAutoEmissionException } from "@/lib/fiscal/auto-emission-policy";
+import { isSaleCoveredForFiscalEmission, resolveAutoEmissionException, resolveAutoEmissionPaymentMethods } from "@/lib/fiscal/auto-emission-policy";
 import { sendScheduledAutoEmissionToQueue } from "@/lib/fiscal/auto-emission-queue";
 import { enqueueFiscalDocument } from "@/lib/fiscal/documents";
 import { resolveEmissionDocumentType } from "@/lib/fiscal/document-type";
@@ -144,18 +144,16 @@ export async function processSaleAutomaticFiscalEmissionIfEligible({
 
 	// Exceções valem só quando a venda herda a preferência — override explícito (true) força a emissão.
 	if (sale.emissaoFiscalAutomatica == null) {
-		const metodos = financialState.transactions
-			.filter(
-				(transaction) =>
-					transaction.tipo === "ENTRADA" && !["CANCELADO", "ESTORNADO"].includes(transaction.provedorStatus ?? "") && transaction.valor > 0,
-			)
-			.map((transaction) => transaction.metodo);
+		const metodos = resolveAutoEmissionPaymentMethods(financialState.transactions);
 		const exception = resolveAutoEmissionException({ metodos, excecoes: organization.fiscalConfiguracao?.emissaoAutomatica?.excecoes });
 		if (exception) return { status: "NAO_SOLICITADO" as const, reason: exception };
 	}
 
 	const isManagedSale = sale.processamentoOrigem === "EXTERNO" && isManagedFulfillmentSaleModel(sale.modelo);
-	const isPaidForFiscal = financialState.isFullyPaid || (isManagedSale && isManagedSaleCustomerPaid({ financialState, saleTotal: sale.valorTotal }));
+	const isPaidForFiscal =
+		financialState.isFullyPaid ||
+		isSaleCoveredForFiscalEmission({ transactions: financialState.transactions, saleTotal: sale.valorTotal }) ||
+		(isManagedSale && isManagedSaleCustomerPaid({ financialState, saleTotal: sale.valorTotal }));
 	if (sale.statusVenda !== "CONFIRMADA" || sale.statusAtendimento !== "ENTREGUE" || !isPaidForFiscal) {
 		return { status: "NAO_SOLICITADO" as const, reason: "VENDA_NAO_ELEGIVEL" as const };
 	}

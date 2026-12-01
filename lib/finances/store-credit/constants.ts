@@ -22,6 +22,21 @@ export const STORE_CREDIT_METHOD = "FIADO_NOTA" as const;
  */
 export const STORE_CREDIT_RECEIPT_ORIGIN = "BAIXA_FIADO" as const;
 
+/**
+ * Método com que a venda foi *vendida*, para regras que olham a forma de pagamento da venda e não a
+ * do caixa. A baixa de fiado troca `metodo` pelo meio real do recebimento; o carimbo de origem
+ * devolve FIADO_NOTA. Versão em memória de `getSalePaymentAttributionMethod` (attribution.ts).
+ */
+export function resolveSaleTransactionMethod<TMethod extends string>({
+	metodo,
+	modificadoresMetadata,
+}: {
+	metodo: TMethod;
+	modificadoresMetadata?: { origem?: string | null } | null;
+}): TMethod | typeof STORE_CREDIT_METHOD {
+	return modificadoresMetadata?.origem === STORE_CREDIT_RECEIPT_ORIGIN ? STORE_CREDIT_METHOD : metodo;
+}
+
 /** Carimbo do saldo remanescente que nasce de uma baixa parcial — distingue-o do fiado original. */
 export const STORE_CREDIT_REMAINDER_ORIGIN = "SALDO_FIADO" as const;
 

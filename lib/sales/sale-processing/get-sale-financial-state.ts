@@ -32,6 +32,7 @@ export async function getSaleFinancialState({
 							valor: true,
 							tipo: true,
 							metodo: true,
+							modificadoresMetadata: true,
 							contaFinanceiraId: true,
 							dataEfetivacao: true,
 							dataPrevisao: true,
