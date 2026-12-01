@@ -1,6 +1,6 @@
 import { appApiHandler } from "@/lib/app-api";
+import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
 import { applyCashbackRedemptionFIFO } from "@/lib/cashback/redemption";
-import { formatCashbackValue } from "@/lib/formatting";
 import { db } from "@/services/drizzle";
 import { cashbackProgramTransactions, cashbackPrograms, organizations } from "@/services/drizzle/schema";
 import { eq } from "drizzle-orm";
@@ -79,27 +79,17 @@ async function processRedemption(input: z.infer<typeof RedemptionInputSchema>): 
 			throw new createHttpError.BadRequest("Programa de cashback inativo. Resgates não estão disponíveis.");
 		}
 
-		// 4. Validate redemption limit
-		if (program.resgateLimiteTipo && program.resgateLimiteValor !== null) {
-			let maxAllowedRedemption: number;
-
-			if (program.resgateLimiteTipo === "FIXO") {
-				maxAllowedRedemption = program.resgateLimiteValor;
-			} else if (program.resgateLimiteTipo === "PERCENTUAL") {
-				if (input.saleValue <= 0) {
-					throw new createHttpError.BadRequest("Valor da venda deve ser informado para calcular o limite de resgate percentual.");
-				}
-				maxAllowedRedemption = (input.saleValue * program.resgateLimiteValor) / 100;
-			} else {
-				maxAllowedRedemption = Number.MAX_SAFE_INTEGER;
-			}
-
-			if (input.redemptionValue > maxAllowedRedemption) {
-				throw new createHttpError.BadRequest(
-					`Valor de resgate excede o limite permitido. Máximo: ${formatCashbackValue(maxAllowedRedemption, program.terminologia)}`,
-				);
-			}
+		// 4. Regras do programa: valor mínimo da compra e limite de resgate
+		if (program.resgateLimiteTipo === "PERCENTUAL" && program.resgateLimiteValor !== null && input.saleValue <= 0) {
+			throw new createHttpError.BadRequest("Valor da venda deve ser informado para calcular o limite de resgate percentual.");
 		}
+		const ruleViolation = getCashbackRedemptionRuleViolation({
+			program,
+			redemptionValue: input.redemptionValue,
+			valueBeforeCashback: input.saleValue,
+			terminology: program.terminologia,
+		});
+		if (ruleViolation) throw new createHttpError.BadRequest(ruleViolation);
 
 		// 5. Apply redemption with FIFO consumption on ACÚMULO transactions
 		const redemptionResult = await applyCashbackRedemptionFIFO({

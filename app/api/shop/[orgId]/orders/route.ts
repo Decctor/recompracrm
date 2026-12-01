@@ -2,6 +2,7 @@ import { validateShopOnlinePayment } from "@/lib/shop/online-payment";
 import { PaymentChargePayerSchema } from "@/schemas/payment-charges";
 import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { normalizeCouponGiftItem, roundCouponGiftCurrency } from "@/lib/coupons/gift-pricing";
+import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
 import { getCashbackRedemptionBlockReason } from "@/lib/cashback/redemption-policy";
 import { appApiHandler } from "@/lib/app-api";
 import { recomputeClientDuplicatesSafely } from "@/lib/clients/duplicates";
@@ -233,15 +234,13 @@ async function validateCashbackRequest({
   if (available < requestedValue)
     throw new createHttpError.BadRequest("Saldo insuficiente.");
 
-  if (program.resgateLimiteTipo &&
-    program.resgateLimiteValor !== null &&
-    program.resgateLimiteValor !== undefined) {
-    const maxAllowed =
-      program.resgateLimiteTipo === "FIXO"
-        ? program.resgateLimiteValor
-        : (saleSubtotal * program.resgateLimiteValor) / 100;
-    if (requestedValue > maxAllowed) throw new createHttpError.BadRequest("Valor de resgate excede o limite permitido.");
-  }
+  const ruleViolation = getCashbackRedemptionRuleViolation({
+    program,
+    redemptionValue: requestedValue,
+    valueBeforeCashback: saleSubtotal,
+    terminology: program.terminologia,
+  });
+  if (ruleViolation) throw new createHttpError.BadRequest(ruleViolation);
 
   return { programId: program.id };
 }

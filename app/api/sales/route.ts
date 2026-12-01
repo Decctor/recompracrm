@@ -1,3 +1,4 @@
+import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
 import { appApiHandler } from "@/lib/app-api";
 import { runPagesRouteHandler, type PagesRouteHandler } from "@/lib/pages-route-compat";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
@@ -783,6 +784,16 @@ const createSaleRoute: PagesRouteHandler<TCreateSaleOutput> = async (req, res) =
 			}>;
 		} | null = null;
 		if (input.cashbackApplied && input.cashbackAppliedAmount > 0) {
+			// Mesma regra de resgate das demais superfícies (mínimo da compra e limite); antes esta rota
+			// debitava o saldo sem conferir regra nenhuma.
+			const ruleViolation = getCashbackRedemptionRuleViolation({
+				program,
+				redemptionValue: input.cashbackAppliedAmount,
+				valueBeforeCashback: input.saleValue,
+				terminology: program.terminologia,
+			});
+			if (ruleViolation) throw new createHttpError.BadRequest(ruleViolation);
+
 			const redemptionResult = await applyCashbackRedemptionFIFO({
 				tx,
 				orgId: input.orgId,

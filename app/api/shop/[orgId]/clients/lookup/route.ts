@@ -57,6 +57,7 @@ async function lookupShopClient(request: NextRequest) {
               modalidadeDescontosPermitida: true,
               resgateLimiteTipo: true,
               resgateLimiteValor: true,
+              resgateRegraValorMinimo: true,
             },
           },
         },

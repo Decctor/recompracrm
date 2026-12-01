@@ -134,6 +134,15 @@ export const CashbackProgramSchema = z.object({
 		})
 		.optional()
 		.nullable(),
+	// Sem default de propósito (como acumuloRegrasPagamento): o PUT e o upsert do onboarding espalham
+	// o payload no UPDATE, e um chamador que omite o campo não pode zerar o mínimo gravado. O banco
+	// dá 0 na criação.
+	resgateRegraValorMinimo: z
+		.number({
+			invalid_type_error: "Tipo não válido para o valor mínimo da compra para resgate do programa de cashback.",
+		})
+		.min(0, "O valor mínimo da compra para resgate não pode ser negativo.")
+		.optional(),
 	dataInsercao: z
 		.string({
 			required_error: "Data de inserção do programa de cashback não informada.",

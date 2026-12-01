@@ -97,6 +97,7 @@ export async function processIntegratedSaleConfirmation({
 		previouslyValid: false,
 		becameValid: true,
 		nowCanceled: false,
+		lostValidity: false,
 		skipped: false,
 		managedFiscalEmissionCandidate: false,
 		newTotalPurchaseCount,

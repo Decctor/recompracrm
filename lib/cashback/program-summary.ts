@@ -15,6 +15,7 @@ type TCashbackProgramSummaryInput = Pick<
 	| "modalidadeRecompensasPermitida"
 	| "resgateLimiteTipo"
 	| "resgateLimiteValor"
+	| "resgateRegraValorMinimo"
 	| "acumuloRegrasPagamento"
 >;
 
@@ -54,11 +55,12 @@ export function describeCashbackProgram(program: TCashbackProgramSummaryInput) {
 	const redemptionModes: string[] = [];
 	if (program.modalidadeDescontosPermitida) {
 		const limitValue = program.resgateLimiteValor ?? 0;
+		const minimumPurchase = (program.resgateRegraValorMinimo ?? 0) > 0 ? ` em compras a partir de ${formatToMoney(program.resgateRegraValorMinimo ?? 0)}` : "";
 		if (program.resgateLimiteTipo === "PERCENTUAL" && limitValue > 0)
-			redemptionModes.push(`como desconto de até ${formatDecimalPlaces(limitValue)}% da compra`);
+			redemptionModes.push(`como desconto de até ${formatDecimalPlaces(limitValue)}% da compra${minimumPurchase}`);
 		else if (program.resgateLimiteTipo === "FIXO" && limitValue > 0)
-			redemptionModes.push(`como desconto de até ${formatCashbackValue(limitValue, program.terminologia)} por compra`);
-		else redemptionModes.push("como desconto na compra");
+			redemptionModes.push(`como desconto de até ${formatCashbackValue(limitValue, program.terminologia)} por compra${minimumPurchase}`);
+		else redemptionModes.push(`como desconto na compra${minimumPurchase}`);
 	}
 	if (program.modalidadeRecompensasPermitida) redemptionModes.push("em recompensas");
 

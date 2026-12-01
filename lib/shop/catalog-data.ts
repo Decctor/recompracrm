@@ -65,6 +65,7 @@ export async function getShopCatalogData(orgId: string) {
 				resgatePermitirViaLojaDigital: true,
 				resgateLimiteTipo: true,
 				resgateLimiteValor: true,
+				resgateRegraValorMinimo: true,
 			},
 		}),
 		getShopCatalogProducts({ orgId, configuracoes, channelState }),

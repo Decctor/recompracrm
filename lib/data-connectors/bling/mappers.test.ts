@@ -33,8 +33,8 @@ test("situação personalizada derivada de Atendido (valor 1, outro id) é váli
 	assert.deepEqual(classifyBlingSaleSituacao({ id: 4545, valor: 1, nome: null }), VALID);
 });
 
-test("Em aberto padrão (id 6) é válida; personalizada derivada de Em aberto não", () => {
-	assert.deepEqual(classifyBlingSaleSituacao({ id: 6, valor: 0, nome: null }), VALID);
+test("Em aberto não é venda — nem a padrão (id 6) nem as personalizadas derivadas dela", () => {
+	assert.deepEqual(classifyBlingSaleSituacao({ id: 6, valor: 0, nome: null }), NEITHER);
 	assert.deepEqual(classifyBlingSaleSituacao({ id: 7777, valor: 0, nome: null }), NEITHER);
 });
 
@@ -51,13 +51,14 @@ test("Em digitação (valor 10, id 21) e outras situações não são válidas n
 test("sem valor, as situações padrão são reconhecidas pelo id", () => {
 	assert.deepEqual(classifyBlingSaleSituacao({ id: 9, valor: null, nome: null }), VALID);
 	assert.deepEqual(classifyBlingSaleSituacao({ id: 12, valor: null, nome: null }), CANCELED);
-	assert.deepEqual(classifyBlingSaleSituacao({ id: 6, valor: null, nome: null }), VALID);
+	assert.deepEqual(classifyBlingSaleSituacao({ id: 6, valor: null, nome: null }), NEITHER);
 });
 
 test("sem números, o nome decide", () => {
 	assert.deepEqual(classifyBlingSaleSituacao({ id: null, valor: null, nome: "Atendido" }), VALID);
 	assert.deepEqual(classifyBlingSaleSituacao({ id: null, valor: null, nome: "Cancelado" }), CANCELED);
 	assert.deepEqual(classifyBlingSaleSituacao({ id: null, valor: null, nome: "Em digitação" }), NEITHER);
+	assert.deepEqual(classifyBlingSaleSituacao({ id: null, valor: null, nome: "Em aberto" }), NEITHER);
 	assert.deepEqual(classifyBlingSaleSituacao(null), NEITHER);
 });
 
@@ -73,4 +74,11 @@ test("venda canônica: Cancelado vira cancelada", () => {
 	const sale = mapBlingSaleToCanonicalSale({ sale: makeSale({ id: 12, valor: 2, nome: null }) });
 	assert.equal(sale.isValidSale, false);
 	assert.equal(sale.isCanceled, true);
+});
+
+test("venda canônica: Em aberto fica fora (SN99), sem status de venda", () => {
+	const sale = mapBlingSaleToCanonicalSale({ sale: makeSale({ id: 6, valor: 0, nome: null }) });
+	assert.equal(sale.isValidSale, false);
+	assert.equal(sale.isCanceled, false);
+	assert.equal(sale.nature, "SN99");
 });

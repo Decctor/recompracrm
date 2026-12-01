@@ -389,6 +389,7 @@ export async function syncSales({
 
 		let saleId: string;
 		let isNewSale = false;
+		let lostValidity = false;
 		const previouslyValid = existingSale?.statusVenda === "CONFIRMADA";
 		// Tornou-se válida NESTE sync: dispara os efeitos de "nova compra" exatamente uma vez por
 		// venda (na próxima sincronização previouslyValid já é true, pois o status persiste CONFIRMADA).
@@ -486,6 +487,9 @@ export async function syncSales({
 				}),
 			);
 
+			// Status persistido, não o do conector: canal gerenciado preserva CONFIRMADA acima.
+			lostValidity = previouslyValid && !sale.isCanceled && updateValues.statusVenda !== "CONFIRMADA";
+
 			await tx.update(sales).set(updateValues).where(eq(sales.id, existingSale.id));
 			if (batch.policies.saleItemRewritePolicy === "REPLACE_ON_EVERY_SYNC") {
 				await tx.delete(saleItems).where(and(eq(saleItems.vendaId, existingSale.id), eq(saleItems.organizacaoId, batch.organizationId)));
@@ -553,6 +557,7 @@ export async function syncSales({
 			previouslyValid,
 			becameValid,
 			nowCanceled,
+			lostValidity,
 			skipped,
 			managedFiscalEmissionCandidate: saleIsDelivered && !!erp && erp.policy.fiscal,
 			newTotalPurchaseCount: totals.totalPurchaseCount,
