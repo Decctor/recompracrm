@@ -1086,7 +1086,7 @@ Devolução automática exige Pix/cartão, valor integral e nenhuma divergência
 Boleto requer devolução assistida pelo portal; o admin consulta novamente depois da conclusão.
 
 Sem idempotência de criação documentada no Asaas, buscas por referência não autorizam repetir
-POST após resposta perdida. A migração `0168_asaas_integration.sql` adiciona o enum `ASAAS` e
+POST após resposta perdida. A migração `0169_asaas_integration.sql` adiciona o enum `ASAAS` e
 `registro_enviado_em`/`estorno_enviado_em` no registro. Reservas condicionais antes do HTTP impedem
 dois envios concorrentes e sobrevivem a crashes e retries do admin. Reconsulta paginada recupera
 o pagamento quando encontrado; ausência após envio e referências duplicadas exigem conciliação,

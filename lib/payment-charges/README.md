@@ -518,7 +518,7 @@ de contabilizar. Não existe repetição automática de uma mutação ambígua.
 
 ### Implantação e webhook
 
-1. Aplicar `drizzle/0168_asaas_integration.sql` com `scripts/apply-sql-migration.ts` **antes do deploy**:
+1. Aplicar `drizzle/0169_asaas_integration.sql` com `scripts/apply-sql-migration.ts` **antes do deploy**:
    adiciona `ASAAS` ao enum e duas colunas de reserva em `payment_charge_orders`. **Aplicada no
    banco compartilhado em 30/11/2026**, com enum e colunas conferidos após a execução autorizada.
    Não há criação de tabelas nem migração de credenciais existentes.
