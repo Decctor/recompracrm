@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveAutoDocumentType, resolveExpectedConsumerPresenceCandidates } from "./sale-fiscal-signals";
+import { isFiscalRecipientComplete, resolveAutoDocumentType, resolveExpectedConsumerPresenceCandidates } from "./sale-fiscal-signals";
 
 /**
  * O indPres não é convenção nossa: é campo do leiaute com validação na SEFAZ. O valor 4
@@ -50,4 +50,33 @@ test("entrega e canal SHOP resolvem para NF-e", () => {
 	assert.equal(resolveAutoDocumentType({ canal: "mobile", entregaModalidade: "PRESENCIAL" }), "NFCE");
 	// CNPJ no destinatário força NF-e independentemente da modalidade.
 	assert.equal(resolveAutoDocumentType({ canal: "mobile", entregaModalidade: "PRESENCIAL", destinatarioCpfCnpj: "48.798.298/0001-53" }), "NFE");
+});
+
+test("SHOP ou entrega com destinatario incompleto cai para NFC-e", () => {
+	// Pedidos do Shop sem CPF/endereco nasciam NF-e travada e eram convertidos a mao (Congelatte).
+	assert.equal(resolveAutoDocumentType({ canal: "SHOP", entregaModalidade: "RETIRADA", destinatarioCompleto: false }), "NFCE");
+	assert.equal(resolveAutoDocumentType({ canal: "mobile", entregaModalidade: "ENTREGA", destinatarioCompleto: false }), "NFCE");
+	assert.equal(resolveAutoDocumentType({ canal: "SHOP", entregaModalidade: "ENTREGA", destinatarioCompleto: true }), "NFE");
+	// Sinal ausente preserva a preferencia anterior.
+	assert.equal(resolveAutoDocumentType({ canal: "SHOP", entregaModalidade: "RETIRADA", destinatarioCompleto: null }), "NFE");
+	// CNPJ continua forcando NF-e: e B2B, e a prontidao aponta o endereco que falta.
+	assert.equal(resolveAutoDocumentType({ canal: "SHOP", destinatarioCpfCnpj: "48.798.298/0001-53", destinatarioCompleto: false }), "NFE");
+});
+
+test("destinatario completo exige documento valido e endereco com CEP, UF, cidade, bairro e logradouro", () => {
+	const endereco = {
+		localizacaoCep: "38300-072",
+		localizacaoEstado: "MG",
+		localizacaoCidade: "ITUIUTABA",
+		localizacaoBairro: "Centro",
+		localizacaoLogradouro: "Rua Dezoito",
+	};
+	assert.equal(isFiscalRecipientComplete({ cpfCnpj: "09908909614", cliente: endereco }), true);
+	assert.equal(isFiscalRecipientComplete({ cpfCnpj: null, cliente: endereco }), false);
+	assert.equal(isFiscalRecipientComplete({ cpfCnpj: "09908909614", cliente: { ...endereco, localizacaoBairro: " " } }), false);
+	// O endereco da entrega prevalece sobre o do cliente.
+	assert.equal(
+		isFiscalRecipientComplete({ cpfCnpj: "09908909614", cliente: endereco, entregaLocalizacao: { ...endereco, localizacaoCep: null } }),
+		false,
+	);
 });

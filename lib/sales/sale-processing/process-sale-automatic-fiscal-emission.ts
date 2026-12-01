@@ -4,6 +4,7 @@ import { resolveAutoEmissionException } from "@/lib/fiscal/auto-emission-policy"
 import { sendScheduledAutoEmissionToQueue } from "@/lib/fiscal/auto-emission-queue";
 import { enqueueFiscalDocument } from "@/lib/fiscal/documents";
 import { resolveEmissionDocumentType } from "@/lib/fiscal/document-type";
+import { isFiscalRecipientComplete } from "@/lib/fiscal/sale-fiscal-signals";
 import { notifyFiscalEmissionFailure } from "@/lib/fiscal/notifications";
 import { isManagedFulfillmentSaleModel } from "@/lib/sales/fulfillment-channels/policy";
 import { db } from "@/services/drizzle";
@@ -115,7 +116,19 @@ export async function processSaleAutomaticFiscalEmissionIfEligible({
 		db.query.sales.findFirst({
 			where: (fields, { and, eq }) => and(eq(fields.id, saleId), eq(fields.organizacaoId, organization.id)),
 			with: {
-				cliente: { columns: { cpfCnpj: true } },
+				cliente: {
+					columns: {
+						cpfCnpj: true,
+						localizacaoCep: true,
+						localizacaoEstado: true,
+						localizacaoCidade: true,
+						localizacaoBairro: true,
+						localizacaoLogradouro: true,
+					},
+				},
+				entregaLocalizacao: {
+					columns: { localizacaoCep: true, localizacaoEstado: true, localizacaoCidade: true, localizacaoBairro: true, localizacaoLogradouro: true },
+				},
 				documentosFiscais: { columns: { id: true, statusInterno: true } },
 				lancamentosContabeis: { columns: { id: true } },
 			},
@@ -193,6 +206,11 @@ export async function processSaleAutomaticFiscalEmissionIfEligible({
 				canal: sale.canal,
 				entregaModalidade: sale.entregaModalidade,
 				destinatarioCpfCnpj: sale.cliente?.cpfCnpj,
+				destinatarioCompleto: isFiscalRecipientComplete({
+					cpfCnpj: sale.cliente?.cpfCnpj,
+					entregaLocalizacao: sale.entregaLocalizacao,
+					cliente: sale.cliente,
+				}),
 			},
 		});
 		const enqueued = await enqueueFiscalDocument({

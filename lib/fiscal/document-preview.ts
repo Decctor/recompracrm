@@ -109,7 +109,12 @@ export async function getFiscalDocumentPreview(input: TFiscalPreviewInput, datab
 		[address.localizacaoCep, address.localizacaoEstado, address.localizacaoCidade, address.localizacaoBairro, address.localizacaoLogradouro].every(
 			(value) => !!value?.trim(),
 		);
-	const signals = { canal: sale?.canal ?? input.canal ?? "POS", entregaModalidade: input.entregaModalidade, destinatarioCpfCnpj: client?.cpfCnpj };
+	const signals = {
+		canal: sale?.canal ?? input.canal ?? "POS",
+		entregaModalidade: input.entregaModalidade,
+		destinatarioCpfCnpj: client?.cpfCnpj,
+		destinatarioCompleto: cpfCnpjValid && addressComplete,
+	};
 	const configurations = await Promise.all(
 		(["NFE", "NFCE"] as const).map((tipo) => getFiscalDocumentConfiguration({ organization, tipo, signals, database })),
 	);

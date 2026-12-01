@@ -31,7 +31,7 @@ import { and, asc, eq, gte, ilike, inArray } from "drizzle-orm";
  * DRY-RUN por padrao. Uso:
  *   npx tsx --conditions=react-server ./scripts/reemit-fiscal-errors-batch.ts --org=<id> --mode=perfil [--limit=1] [--apply]
  *   npx tsx --conditions=react-server ./scripts/reemit-fiscal-errors-batch.ts --org=<id> --mode=presencial \
- *     --autor-id=<usuarioId> --justificativa="..." [--document-ids=a,b] [--limit=1] [--apply]
+ *     --autor-id=<usuarioId> --justificativa="..." [--document-ids=a,b] [--incluir-com-documento] [--limit=1] [--apply]
  *   npx tsx --conditions=react-server ./scripts/reemit-fiscal-errors-batch.ts --org=<id> --mode=perfil \
  *     --sem-documento --canal=%ifood% --desde=2026-09-01 [--apply]
  */
@@ -89,6 +89,7 @@ async function main() {
 	const apply = hasFlag("apply");
 	const continueOnFailure = hasFlag("continue-on-failure");
 	const withoutDocument = hasFlag("sem-documento");
+	const includeWithTaxId = hasFlag("incluir-com-documento");
 	const channel = arg("canal");
 	const since = arg("desde") ? new Date(arg("desde")!) : null;
 	const delayMs = Number(arg("delay-ms") ?? "1500");
@@ -183,7 +184,10 @@ async function main() {
 			if (target.presencaDeclarada) return skip(target.label, "possui declaracao presencial");
 		} else {
 			if (!isDelivery) return explicit ? skip(target.label, "venda nao e ENTREGA") : false;
-			if (hasRecipientTaxId) return skip(target.label, "destinatario possui CPF/CNPJ valido; nao se aplica a classificacao presencial");
+			// --incluir-com-documento: ENTREGA com CPF mas sem endereco completo tambem nao sai como entrega.
+			if (hasRecipientTaxId && !includeWithTaxId) {
+				return skip(target.label, "destinatario possui CPF/CNPJ valido; nao se aplica a classificacao presencial (use --incluir-com-documento)");
+			}
 		}
 		return true;
 	});

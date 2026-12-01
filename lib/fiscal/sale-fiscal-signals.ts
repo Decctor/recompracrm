@@ -1,10 +1,45 @@
+import { isValidCpfCnpj } from "@/lib/validation";
 import type { TFiscalDocumentTypeEnum, TFiscalOperationConsumerPresenceEnum } from "@/schemas/enums";
 
 export type TAutoDocumentTypeSignals = {
 	canal?: string | null;
 	entregaModalidade?: string | null;
 	destinatarioCpfCnpj?: string | null;
+	// CPF/CNPJ valido + endereco fiscal completo (isFiscalRecipientComplete). Ausente = desconhecido,
+	// mantem a preferencia por NF-e; false = a NF-e travaria na prontidao, entao cai para NFC-e.
+	destinatarioCompleto?: boolean | null;
 };
+
+type TRecipientAddress = {
+	localizacaoCep?: string | null;
+	localizacaoEstado?: string | null;
+	localizacaoCidade?: string | null;
+	localizacaoBairro?: string | null;
+	localizacaoLogradouro?: string | null;
+} | null;
+
+/**
+ * Mesmo criterio da prontidao (getFiscalRecipientIssues): a NF-e exige destinatario com documento
+ * valido e endereco com CEP, UF, cidade, bairro e logradouro. O endereco e o da entrega, ou o do
+ * cliente quando a venda nao tem entrega.
+ */
+export function isFiscalRecipientComplete({
+	cpfCnpj,
+	entregaLocalizacao,
+	cliente,
+}: {
+	cpfCnpj?: string | null;
+	entregaLocalizacao?: TRecipientAddress;
+	cliente?: TRecipientAddress;
+}) {
+	const address = entregaLocalizacao ?? cliente;
+	const addressComplete =
+		!!address &&
+		[address.localizacaoCep, address.localizacaoEstado, address.localizacaoCidade, address.localizacaoBairro, address.localizacaoLogradouro].every(
+			(value) => !!value?.trim(),
+		);
+	return addressComplete && isValidCpfCnpj(cpfCnpj ?? "");
+}
 
 export type TFiscalOperationProfileSignals = Pick<TAutoDocumentTypeSignals, "canal" | "entregaModalidade"> & {
 	// O modelo do documento muda o indPres aceitavel para a mesma modalidade de entrega.
@@ -44,12 +79,15 @@ export function resolveAutoDocumentType({
 	canal,
 	entregaModalidade,
 	destinatarioCpfCnpj,
+	destinatarioCompleto,
 }: TAutoDocumentTypeSignals): Extract<TFiscalDocumentTypeEnum, "NFCE" | "NFE"> {
 	const cpfCnpjDigits = (destinatarioCpfCnpj ?? "").replace(/\D/g, "");
 	if (cpfCnpjDigits.length > 11) return "NFE";
-	if ((canal ?? "").toUpperCase() === "SHOP") return "NFE";
-	if ((entregaModalidade ?? "").toUpperCase() === "ENTREGA") return "NFE";
-	return "NFCE";
+	const prefersNfe = (canal ?? "").toUpperCase() === "SHOP" || (entregaModalidade ?? "").toUpperCase() === "ENTREGA";
+	// Pedido do Shop sem CPF ou sem endereco completo nunca vira NF-e: a nota nascia travada na
+	// prontidao e era convertida a mao para NFC-e (Congelatte, ~2 por semana). CNPJ segue acima.
+	if (prefersNfe && destinatarioCompleto === false) return "NFCE";
+	return prefersNfe ? "NFE" : "NFCE";
 }
 
 export const FISCAL_CONSUMER_PRESENCE_LABELS: Record<TFiscalOperationConsumerPresenceEnum, string> = {

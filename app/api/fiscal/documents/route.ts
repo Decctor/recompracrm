@@ -5,6 +5,7 @@ import { emitFiscalDocument, getFiscalDocumentDetailsById, listFiscalDocumentEve
 import { decorateFiscalDocuments } from "@/lib/fiscal/document-actions-loader";
 import { FiscalDocumentsFiltersSchema } from "@/lib/fiscal/document-filters";
 import { resolveEmissionDocumentType } from "@/lib/fiscal/document-type";
+import { isFiscalRecipientComplete } from "@/lib/fiscal/sale-fiscal-signals";
 import {
 	EXCEPTIONAL_PRESENCE_JUSTIFICATION_MAX_LENGTH,
 	EXCEPTIONAL_PRESENCE_JUSTIFICATION_MIN_LENGTH,
@@ -155,7 +156,19 @@ async function createFiscalDocument({ input }: { input: TEmitFiscalDocumentInput
 	const saleBelongsToOrg = await db.query.sales.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, input.vendaId), eq(fields.organizacaoId, orgId)),
 		with: {
-			cliente: { columns: { cpfCnpj: true } },
+			cliente: {
+				columns: {
+					cpfCnpj: true,
+					localizacaoCep: true,
+					localizacaoEstado: true,
+					localizacaoCidade: true,
+					localizacaoBairro: true,
+					localizacaoLogradouro: true,
+				},
+			},
+			entregaLocalizacao: {
+				columns: { localizacaoCep: true, localizacaoEstado: true, localizacaoCidade: true, localizacaoBairro: true, localizacaoLogradouro: true },
+			},
 			documentosFiscais: {
 				columns: { tipo: true, statusInterno: true, documentoOrigemId: true },
 				orderBy: (fields, { desc }) => desc(fields.dataInsercao),
@@ -199,6 +212,11 @@ async function createFiscalDocument({ input }: { input: TEmitFiscalDocumentInput
 				canal: saleBelongsToOrg.canal,
 				entregaModalidade: saleBelongsToOrg.entregaModalidade,
 				destinatarioCpfCnpj: saleBelongsToOrg.cliente?.cpfCnpj,
+				destinatarioCompleto: isFiscalRecipientComplete({
+					cpfCnpj: saleBelongsToOrg.cliente?.cpfCnpj,
+					entregaLocalizacao: saleBelongsToOrg.entregaLocalizacao,
+					cliente: saleBelongsToOrg.cliente,
+				}),
 			},
 		}));
 
