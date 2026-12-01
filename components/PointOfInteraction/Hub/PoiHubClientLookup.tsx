@@ -251,7 +251,8 @@ function PoiHubClientCard({ client, onNewTransaction }: { client: TPoiHubClient;
 				<div className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2.5">
 					<div className="flex items-center justify-between">
 						<span className="text-[0.65rem] font-semibold uppercase text-muted-foreground">Últimas movimentações</span>
-						<Link href={appRoutes.customers.details(cliente.id)} className="text-[0.7rem] font-semibold text-primary hover:underline">
+						{/* O extrato é a aba CASHBACK da ficha; sem o parâmetro a ficha abre em ESTATÍSTICAS. */}
+						<Link href={`${appRoutes.customers.details(cliente.id)}?tab=cashback`} className="text-[0.7rem] font-semibold text-primary hover:underline">
 							Extrato
 						</Link>
 					</div>

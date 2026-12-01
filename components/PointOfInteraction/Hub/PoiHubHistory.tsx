@@ -140,7 +140,12 @@ function EventRow({ event, terminology }: { event: TPoiHubHistoryEvent; terminol
 	const [expanded, setExpanded] = useState(false);
 	const { title, detail } = describeEvent(event, terminology);
 	const operatorLabel = event.operador?.nome ?? (event.agrupados.length > 0 ? [...new Set(event.agrupados.map((child) => child.operador?.nome).filter(Boolean))].join(", ") : "—");
-	const detailHref = event.vendaId ? appRoutes.sales.details(event.vendaId) : event.cliente && !event.cliente.id.startsWith("solicitacao:") ? appRoutes.customers.details(event.cliente.id) : null;
+	// Sem venda, o detalhe é a ficha do cliente; a recompensa avulsa só mexe no saldo, então abre no extrato (aba CASHBACK).
+	const clientHref =
+		event.cliente && !event.cliente.id.startsWith("solicitacao:")
+			? `${appRoutes.customers.details(event.cliente.id)}${event.tipo === "RECOMPENSA_AVULSA" ? "?tab=cashback" : ""}`
+			: null;
+	const detailHref = event.vendaId ? appRoutes.sales.details(event.vendaId) : clientHref;
 
 	return (
 		<li className="flex flex-col border-b border-border last:border-b-0">
