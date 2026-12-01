@@ -311,6 +311,7 @@ Cada fase é entregável sozinha e melhora o produto sem as seguintes.
 2. **Cancelamento extemporâneo.** Confirmado na documentação da Spedy (`guides/cancelamento-correcao-inutilizacao`): a API não oferece o evento; fora da janela a saída é carta de correção ou devolução. Fica como orientação na UI, nunca como ação.
 3. **Devolução libera a venda.** Implementado: `saleFiscalDocumentsAllowCancellation` em `lib/sales/sale-editability.ts` aceita a original `AUTORIZADO` quando existe devolução `AUTORIZADO` apontando para ela. Vale para o cancelamento da venda e para o sinal `cancelamentoExigeFiscal`.
 4. **Quem é avisado.** Apenas membros com `fiscal.configurar` (mais `emailFiscal` da organização), por e-mail diário (`/api/cron/fiscal-pending-digest`, dias úteis 08:00 BRT) e pelo badge da sidebar. O alerta por falha individual continua indo só para o e-mail de bug report.
+   > **Pausado em 01/12/2026:** o e-mail diário estava soando como spam para as lojas. O cron segue agendado, mas a rota retorna sem enviar (`FISCAL_PENDING_DIGEST_ENABLED = false`) até definirmos uma entrega melhor. O badge da sidebar e a aba Pendências continuam. O alerta de falha da tabela IBPT também passou a ir só para o e-mail de bug report.
 5. **Perfil fiscal por variante.** Continua fora: a emissão ignora perfis de variante (review de jul/2026, item 14) e a aba Pendências lista por produto.
 
 ## 7. O que este plano não cobre
