@@ -332,6 +332,17 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - **"Connected" comes from the health check, not `dataExpiracao`.** The callback stores `expires_in`, or a 60-day guess when Meta omits it; a health check newer than that date wins (`lib/whatsapp/meta-access.ts`). Read number state through it everywhere (readiness, channel steps, reconcile).
 - Failures, a pending payment and "quero ajuda" are Control events (`lib/control/notices.ts`: `whatsapp_conexao_falhou`, `whatsapp_pagamento_pendente`, `whatsapp_ajuda_pedida`, daily keys); the conversation is Control's.
 
+## Point of Interaction Hub Conventions
+
+**Location**: `app/dashboard/sales/point-of-interaction/`, `components/PointOfInteraction/Hub/`, `app/api/point-of-interaction/hub/{summary,client,history}`, `lib/point-of-interaction/hub-{history,client,access}.ts` (history and client are pure, tested by `npm run test:poi-hub`).
+
+- **Full-width bands, in this order:** actions, Acessos (links with the QR **on demand**, never always-open), Configurar (one shortcut per module stating its current state), Solicitações (the existing card, laid out as one row per request), Consultar cliente, Histórico, Operadores.
+- **Who sees what lives in `resolvePoiHubAccess`**, read by the page and by every hub route. A shortcut or band follows its module's capability (`canAccessDashboardCapability`, same as the sidebar); editing operators follows `PUT /api/sellers` (`usuarios.editar`); the summary route never computes a block the member can't see.
+- **The POI origin marker is `sales.idExterno` starting with `"POI-"`**, set by `processPointOfInteractionTransaction`. There is no column for it on purpose (decided against a migration); the free-form reward, which has no sale, is a `RESGATE` with no `vendaId`, no `resgateRecompensaId` and a `resgateRecompensaDescricao`.
+- **A sale and its accumulation are one event.** The history joins sale, `ACÚMULO`, `RESGATE`s and coupon redemption by `vendaId`; the kind is prize > balance discount > coupon > points only. Points-only sales of the same client on the same day (operation timezone) collapse into a group. The day summary is the whole day's, whatever the filter.
+- History filters are `InteractiveFilter`s; the kind filter shows each kind's color and icon from `Hub/event-kinds.tsx`, which reuses the operation colors of `operation-kinds.tsx`. The period is capped at 31 days by the route.
+- Quick signup goes through `POST /api/point-of-interaction/new-client` (same identity rule and club balance as the kiosk); "nova transação" for a looked-up client opens `NewTransaction` with `initialClient`.
+
 ## POS Barcode Scanning Conventions
 
 **Location**: `lib/pos/barcode-*.ts`, `lib/hooks/use-barcode-scanner.ts`, `lib/hooks/use-pos-barcode-scan.ts`

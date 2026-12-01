@@ -68,6 +68,8 @@ type NewTransactionProps = {
 	poiColetaVendedor: boolean;
 	/** Chave com que o cliente é achado (`poiConfiguracao.identificacao`): telefone ou CPF/CNPJ. */
 	poiIdentificationKey: TPoiIdentificationKeyEnum;
+	/** Cliente já escolhido fora do modal (consulta do hub): a etapa de cliente abre preenchida. */
+	initialClient?: { telefone: string; cpfCnpj: string | null } | null;
 	closeMenu: () => void;
 	callbacks?: {
 		onMutate?: () => void;
@@ -88,6 +90,7 @@ export function NewTransaction({
 	poiConfirmacaoValorObrigatoria,
 	poiColetaVendedor,
 	poiIdentificationKey,
+	initialClient,
 	closeMenu,
 	callbacks,
 }: NewTransactionProps) {
@@ -113,6 +116,12 @@ export function NewTransaction({
 		queryKey: cashbackProgramQueryKey,
 	} = useCashbackProgram();
 	const [step, setStep] = useState<TNewTransactionStep>(1);
+	// Só na abertura: o identificador preenchido dispara a mesma busca de quando é digitado.
+	useEffect(() => {
+		if (!initialClient) return;
+		updateClient({ telefone: initialClient.telefone ? formatToPhone(initialClient.telefone) : "", cpfCnpj: initialClient.cpfCnpj });
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 	const [operation, setOperation] = useState<TPoiOperationKind | null>(null);
 
 	const terminology: TCashbackProgramTerminologyEnum = cashbackProgram?.terminologia ?? "DINHEIRO";

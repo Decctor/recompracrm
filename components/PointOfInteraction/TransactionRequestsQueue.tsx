@@ -102,7 +102,7 @@ export function PointOfInteractionTransactionRequestsQueue({
 	const pendingCount = requests.filter((request) => request.status === "PENDENTE").length;
 
 	return (
-		<div className="bg-card border-border flex w-full flex-col gap-1 rounded-xl border px-3 py-4 shadow-2xs md:h-full md:min-h-0">
+		<div className="bg-card border-border flex w-full flex-col gap-1 rounded-xl border px-3 py-4 shadow-2xs">
 			<div className="flex flex-col">
 				<div className="flex items-center justify-between">
 					<div className="flex items-center gap-2">
@@ -127,7 +127,7 @@ export function PointOfInteractionTransactionRequestsQueue({
 			) : sortedRequests.length === 0 ? (
 				<p className="py-4 text-sm text-muted-foreground">Nenhuma solicitação pendente no momento.</p>
 			) : (
-				<div className="mt-4 flex flex-col gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1">
+				<div className="mt-4 flex flex-col gap-2">
 					{sortedRequests.map((request) => (
 						<PoiTransactionRequestCard
 							key={request.id}
@@ -167,6 +167,9 @@ export function PointOfInteractionTransactionRequestsQueue({
 						onSuccess: () => {
 							queryClient.invalidateQueries({ queryKey });
 							queryClient.invalidateQueries({ queryKey: ["sales"] });
+							// O hub mostra a venda aprovada no histórico e na contagem do operador.
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-history"] });
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-summary"] });
 						},
 					}}
 				/>
@@ -178,7 +181,12 @@ export function PointOfInteractionTransactionRequestsQueue({
 					clientDisplayName={rejectionTarget.clientDisplayName}
 					summary={rejectionTarget.summary}
 					closeModal={() => setRejectionTarget(null)}
-					callbacks={{ onSuccess: () => queryClient.invalidateQueries({ queryKey }) }}
+					callbacks={{
+						onSuccess: () => {
+							queryClient.invalidateQueries({ queryKey });
+							queryClient.invalidateQueries({ queryKey: ["poi-hub-history"] });
+						},
+					}}
 				/>
 			) : null}
 		</div>
@@ -193,11 +201,11 @@ function resolveRequestKind(resumo: Partial<TPoiTransactionRequestSummary> | nul
 	return "sale-only";
 }
 
-function ValuePair({ label, value, className }: { label: string; value: ReactNode; className?: string }) {
+function RequestValue({ label, value, className }: { label: string; value: ReactNode; className?: string }) {
 	return (
-		<span className={cn("flex items-baseline gap-1 text-xs", className)}>
-			<span className="text-muted-foreground">{label}</span>
-			<span className="font-semibold">{value}</span>
+		<span className="flex min-w-0 flex-col">
+			<span className="text-[0.65rem] font-semibold uppercase text-muted-foreground">{label}</span>
+			<span className={cn("truncate text-xs font-semibold", className)}>{value}</span>
 		</span>
 	);
 }
@@ -293,147 +301,166 @@ function PoiTransactionRequestCard({
 						details: valorResgate > 0 ? `Desconto ${formatToMoney(valorResgate)} · final ${formatToMoney(valorFinal)}` : null,
 					};
 
-	return (
-		<div className="bg-card border border-border flex w-full flex-col gap-2 rounded-xl px-3 py-4 shadow-2xs h-fit">
-			<div className="w-full flex items-center justify-between flex-wrap gap-2">
-				<div className="flex items-center gap-2 flex-wrap">
-					<h2 className="text-xs font-bold tracking-tight lg:text-sm">{clientName}</h2>
-					<span className="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
-						<Phone className="w-3.5 h-3.5 min-w-3.5 min-h-3.5" />
-						{clientPhone ? formatToPhone(clientPhone) : "Telefone não informado"}
-					</span>
-					<PoiOperationBadge kind={kind} />
-				</div>
+	const statusPill = (
+		<span
+			title={formatDateAsLocale(request.dataInsercao, true) ?? undefined}
+			className={cn(
+				"flex w-fit items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[0.7rem] font-semibold tracking-tight uppercase bg-secondary text-foreground",
+				{
+					"bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300": isPending && !isLate,
+					"bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300": isLate || request.status === "REJEITADO",
+					"bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300": request.status === "APROVADO",
+				},
+			)}
+		>
+			<Clock3 className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
+			{request.status}
+			{isPending ? <span className="normal-case">· {formatWaitingTime(waitingMinutes)}</span> : null}
+		</span>
+	);
 
-				<span
-					title={formatDateAsLocale(request.dataInsercao, true) ?? undefined}
-					className={cn(
-						"flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[0.7rem] font-semibold tracking-tight uppercase bg-secondary text-foreground",
-						{
-							"bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300": isPending && !isLate,
-							"bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300": isLate || request.status === "REJEITADO",
-							"bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300": request.status === "APROVADO",
-						},
-					)}
-				>
-					<Clock3 className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
-					{request.status}
-					{isPending ? <span className="normal-case">· {formatWaitingTime(waitingMinutes)}</span> : null}
+	// Uma linha por pedido no desktop, com colunas alinhadas entre os cartões: cliente, operação,
+	// valores, espera e ações. No celular, o mesmo cartão empilha.
+	return (
+		<div className="bg-card border border-border grid w-full grid-cols-1 gap-3 rounded-xl px-3 py-3 shadow-2xs lg:grid-cols-[minmax(150px,1fr)_minmax(220px,1.5fr)_minmax(200px,1.1fr)_auto_auto] lg:items-center lg:gap-4 lg:pl-4">
+			<div className="flex min-w-0 flex-col gap-0.5">
+				<h2 className="truncate text-sm font-bold tracking-tight">{clientName}</h2>
+				<span className="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
+					<Phone className="w-3 h-3 min-w-3 min-h-3" />
+					{clientPhone ? formatToPhone(clientPhone) : "Telefone não informado"}
 				</span>
 			</div>
 
-			{requestCoupon ? (
-				<div className="flex items-center gap-2.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2">
-					<div className="flex h-10 w-10 min-h-10 min-w-10 items-center justify-center rounded-md bg-brand/15">
-						<BadgePercent className="h-5 w-5 text-foreground/80" />
-					</div>
-					<div className="flex flex-col gap-0.5">
-						<p className="text-[0.65rem] font-semibold uppercase tracking-tight text-foreground/80">
-							Cupom {requestCoupon.codigo ?? ""}
-							{requestCoupon.titulo ? ` — ${requestCoupon.titulo}` : ""}
-						</p>
-						<p className="text-xs font-bold">
-							{requestCoupon.valorDesconto ? `Desconto: ${formatToMoney(requestCoupon.valorDesconto)}` : "Desconto a informar pelo operador na aprovação"}
-						</p>
-						{requestCoupon.condicoesTexto ? <p className="text-[0.65rem] text-muted-foreground">Condições: {requestCoupon.condicoesTexto}</p> : null}
-					</div>
-				</div>
-			) : null}
-
-			{freeFormReward ? (
-				<div className={cn("flex items-center gap-2.5 rounded-lg border px-3 py-2", kindMeta.classes.surface)}>
-					<div className={cn("flex h-10 w-10 min-h-10 min-w-10 items-center justify-center rounded-md", kindMeta.classes.iconTile)}>
-						<kindMeta.icon className="h-5 w-5" />
-					</div>
-					<div className="flex min-w-0 flex-col gap-0.5">
-						<p className={cn("text-[0.65rem] font-semibold uppercase tracking-tight", kindMeta.classes.text)}>Recompensa avulsa</p>
-						<p className={cn("text-xs font-bold break-words", kindMeta.classes.title)}>{freeFormReward.descricao}</p>
-						<p className="text-[0.65rem] text-muted-foreground">
-							{freeFormReward.valor != null ? (
-								`Débito: ${formatCashbackValue(freeFormReward.valor, terminology)}`
-							) : (
-								<strong className="font-semibold text-amber-700 dark:text-amber-400">Débito a definir na aprovação</strong>
-							)}
-							{freeFormReward.saldoDisponivel != null ? ` · Saldo: ${formatCashbackValue(freeFormReward.saldoDisponivel, terminology)}` : null}
-						</p>
-					</div>
-				</div>
-			) : null}
-
-			{kind === "prize" && prizeRows.length > 0 ? (
-				<div className={cn("flex flex-col gap-2 rounded-lg border px-3 py-2", kindMeta.classes.surface)}>
-					<p className={cn("text-[0.65rem] font-semibold uppercase tracking-tight", kindMeta.classes.text)}>
-						{totalPrizeUnits === 1 ? "Prêmio resgatado" : `Prêmios resgatados (${totalPrizeUnits})`}
-					</p>
-					{prizeRows.map((row) => (
-						<div key={row.prizeId} className="flex items-center gap-2.5">
-							{row.imageUrl ? (
-								<img src={row.imageUrl} alt={row.titulo ?? "Prêmio"} className="h-10 w-10 min-h-10 min-w-10 rounded-md object-cover" />
-							) : (
-								<div className="flex h-10 w-10 min-h-10 min-w-10 items-center justify-center rounded-md bg-violet-100 dark:bg-violet-900/30">
-									<Gift className="h-5 w-5 text-violet-600 dark:text-violet-300" />
-								</div>
-							)}
-							<p className={cn("min-w-0 flex-1 truncate text-xs font-bold", kindMeta.classes.title)}>{row.titulo ?? "Recompensa"}</p>
-							{row.quantity > 1 ? (
-								<span className="rounded-full bg-violet-200 px-2 py-0.5 text-[0.65rem] font-black tabular-nums text-violet-900 dark:bg-violet-800/40 dark:text-violet-100">
-									×{row.quantity}
-								</span>
-							) : null}
+			<div className="flex min-w-0 flex-col gap-1.5">
+				{requestCoupon ? (
+					<div className="flex items-center gap-2.5 rounded-lg border border-brand/30 bg-brand/5 py-1.5 pr-2.5 pl-1.5">
+						<div className="flex h-8 w-8 min-h-8 min-w-8 items-center justify-center rounded-md bg-brand/15">
+							<BadgePercent className="h-4 w-4 text-foreground/80" />
 						</div>
-					))}
-				</div>
-			) : null}
+						<div className="flex min-w-0 flex-col">
+							<p className="truncate text-[0.65rem] font-semibold uppercase tracking-tight text-foreground/80">
+								Cupom {requestCoupon.codigo ?? ""}
+								{requestCoupon.titulo ? ` — ${requestCoupon.titulo}` : ""}
+							</p>
+							<p className="text-xs font-bold">
+								{requestCoupon.valorDesconto ? `Desconto: ${formatToMoney(requestCoupon.valorDesconto)}` : "Desconto a informar na aprovação"}
+							</p>
+							{requestCoupon.condicoesTexto ? <p className="truncate text-[0.65rem] text-muted-foreground">Condições: {requestCoupon.condicoesTexto}</p> : null}
+						</div>
+					</div>
+				) : null}
 
-			<div className="w-full flex items-center justify-between gap-2 flex-wrap">
-				<div className="flex items-center gap-x-3.5 gap-y-1 flex-wrap">
-					{kind === "free-form" ? (
-						<span className="text-xs text-muted-foreground">Sem venda · só débito de saldo</span>
-					) : (
-						<>
-							<ValuePair label="Bruto" value={formatToMoney(valorBruto)} />
-							{valorResgate > 0 ? (
-								<ValuePair
-									label="Resgate"
-									value={`− ${kind === "prize" ? formatCashbackValue(valorResgate, terminology) : formatToMoney(valorResgate)}`}
-									className={kindMeta.classes.amount}
-								/>
-							) : null}
-							<ValuePair label="Final" value={formatToMoney(valorFinal)} />
-							{deliveryMode ? <ValuePair label="Modalidade" value={deliveryMode.toLowerCase()} className="capitalize" /> : null}
-						</>
-					)}
-				</div>
-				<div className="flex items-center gap-3">
-					<Button
-						variant="ghost-destructive"
-						className="flex items-center gap-1.5"
-						size="sm"
-						onClick={() => onReject({ clientDisplayName: clientName, summary: rejectionSummary })}
-					>
-						<X className="w-4 min-w-4 h-4 min-h-4" />
-						REJEITAR
-					</Button>
-					<Button
-						variant="brand"
-						className="flex items-center gap-1.5"
-						size="sm"
-						onClick={() =>
-							onApprove({
-								kind,
-								clientDisplayName: clientName,
-								valorBruto,
-								valorFinal,
-								valorResgate,
-								coupon: requestCoupon,
-								freeFormReward,
-							})
+				{freeFormReward ? (
+					<div className={cn("flex items-center gap-2.5 rounded-lg border py-1.5 pr-2.5 pl-1.5", kindMeta.classes.surface)}>
+						<div className={cn("flex h-8 w-8 min-h-8 min-w-8 items-center justify-center rounded-md", kindMeta.classes.iconTile)}>
+							<kindMeta.icon className="h-4 w-4" />
+						</div>
+						<div className="flex min-w-0 flex-col">
+							<p className={cn("text-[0.65rem] font-semibold uppercase tracking-tight", kindMeta.classes.text)}>Recompensa avulsa</p>
+							<p className={cn("text-xs font-bold break-words", kindMeta.classes.title)}>{freeFormReward.descricao}</p>
+							<p className="text-[0.65rem] text-muted-foreground">
+								{freeFormReward.valor != null ? (
+									`Débito: ${formatCashbackValue(freeFormReward.valor, terminology)}`
+								) : (
+									<strong className="font-semibold text-amber-700 dark:text-amber-400">Débito a definir na aprovação</strong>
+								)}
+								{freeFormReward.saldoDisponivel != null ? ` · Saldo: ${formatCashbackValue(freeFormReward.saldoDisponivel, terminology)}` : null}
+							</p>
+						</div>
+					</div>
+				) : null}
+
+				{kind === "prize" && prizeRows.length > 0 ? (
+					<div className={cn("flex flex-col gap-1.5 rounded-lg border py-1.5 pr-2.5 pl-1.5", kindMeta.classes.surface)}>
+						{prizeRows.map((row) => (
+							<div key={row.prizeId} className="flex items-center gap-2.5">
+								{row.imageUrl ? (
+									<img src={row.imageUrl} alt={row.titulo ?? "Prêmio"} className="h-8 w-8 min-h-8 min-w-8 rounded-md object-cover" />
+								) : (
+									<div className="flex h-8 w-8 min-h-8 min-w-8 items-center justify-center rounded-md bg-violet-100 dark:bg-violet-900/30">
+										<Gift className="h-4 w-4 text-violet-600 dark:text-violet-300" />
+									</div>
+								)}
+								<div className="flex min-w-0 flex-1 flex-col">
+									<p className={cn("text-[0.65rem] font-semibold uppercase tracking-tight", kindMeta.classes.text)}>
+										{totalPrizeUnits === 1 ? "Prêmio resgatado" : `Prêmios resgatados (${totalPrizeUnits})`}
+									</p>
+									<p className={cn("truncate text-xs font-bold", kindMeta.classes.title)}>{row.titulo ?? "Recompensa"}</p>
+								</div>
+								{row.quantity > 1 ? (
+									<span className="rounded-full bg-violet-200 px-2 py-0.5 text-[0.65rem] font-black text-violet-900 dark:bg-violet-800/40 dark:text-violet-100">
+										×{row.quantity}
+									</span>
+								) : null}
+							</div>
+						))}
+					</div>
+				) : null}
+
+				{!requestCoupon && !freeFormReward && !(kind === "prize" && prizeRows.length > 0) ? (
+					<div className="flex flex-wrap items-center gap-2">
+						<PoiOperationBadge kind={kind} />
+						<span className="text-[0.7rem] text-muted-foreground">
+							{kind === "discount" ? "Usa saldo como desconto" : "Venda sem uso de saldo"}
+							{deliveryMode ? ` · ${deliveryMode.toLowerCase()}` : ""}
+						</span>
+					</div>
+				) : (
+					<PoiOperationBadge kind={kind} className="w-fit" />
+				)}
+			</div>
+
+			{kind === "free-form" ? (
+				<span className="text-xs text-muted-foreground">Sem venda · só débito de saldo</span>
+			) : (
+				<div className="grid grid-cols-3 gap-2">
+					<RequestValue label="Bruto" value={formatToMoney(valorBruto)} />
+					<RequestValue
+						label={requestCoupon && valorResgate <= 0 ? "Cupom" : "Resgate"}
+						value={
+							valorResgate > 0
+								? `− ${kind === "prize" ? formatCashbackValue(valorResgate, terminology) : formatToMoney(valorResgate)}`
+								: requestCoupon?.valorDesconto
+									? `− ${formatToMoney(requestCoupon.valorDesconto)}`
+									: "—"
 						}
-					>
-						<CheckCheck className="w-4 min-w-4 h-4 min-h-4" />
-						APROVAR
-					</Button>
+						className={valorResgate > 0 ? kindMeta.classes.amount : requestCoupon?.valorDesconto ? "text-warning-surface-foreground" : "text-muted-foreground"}
+					/>
+					<RequestValue label="Final" value={formatToMoney(valorFinal)} />
 				</div>
+			)}
+
+			{statusPill}
+
+			<div className="flex items-center gap-2">
+				<Button
+					variant="ghost-destructive"
+					className="flex items-center gap-1.5"
+					size="sm"
+					onClick={() => onReject({ clientDisplayName: clientName, summary: rejectionSummary })}
+				>
+					<X className="w-4 min-w-4 h-4 min-h-4" />
+					REJEITAR
+				</Button>
+				<Button
+					variant="brand"
+					className="flex items-center gap-1.5"
+					size="sm"
+					onClick={() =>
+						onApprove({
+							kind,
+							clientDisplayName: clientName,
+							valorBruto,
+							valorFinal,
+							valorResgate,
+							coupon: requestCoupon,
+							freeFormReward,
+						})
+					}
+				>
+					<CheckCheck className="w-4 min-w-4 h-4 min-h-4" />
+					APROVAR
+				</Button>
 			</div>
 		</div>
 	);
