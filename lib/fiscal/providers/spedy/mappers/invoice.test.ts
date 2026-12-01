@@ -556,6 +556,41 @@ test("endereco com rua e sem numero sai com S/N (SPD003: enderDest sem nro)", ()
 	assert.equal(payload.receiver.address?.number, "S/N");
 });
 
+test("endereco sem rua nao vai no destinatario (SPD003: enderDest com cMun e sem xLgr)", () => {
+	// Regressao da NFC-e 7928 da Congelatte: cliente com CPF e cadastro so com cidade/UF.
+	const context = buildDeliveryContext({
+		presencaConsumidor: "ENTREGA_DOMICILIO",
+		destinatarioSnapshot: {
+			nome: "Ana",
+			cpfCnpj: "09908909614",
+			endereco: { cep: null, estado: "MG", cidade: "ITUIUTABA", bairro: null, logradouro: "  ", numero: null, complemento: null },
+		},
+	});
+
+	const payload = mapSaleContextToSpedyInvoicePayload(context, DELIVERY_DOCUMENT) as {
+		receiver: { federalTaxNumber?: string; address?: unknown };
+	};
+
+	assert.equal(payload.receiver.federalTaxNumber, "09908909614");
+	assert.equal(payload.receiver.address, undefined);
+});
+
+test("endereco sem bairro nao vai no destinatario (SPD003: enderDest sem xBairro)", () => {
+	// Regressao da NFC-e 9783 da Congelatte: rua e numero cadastrados, bairro vazio.
+	const context = buildDeliveryContext({
+		presencaConsumidor: "ENTREGA_DOMICILIO",
+		destinatarioSnapshot: {
+			nome: "Maria",
+			cpfCnpj: "09908909614",
+			endereco: { cep: null, estado: "MG", cidade: "ITUIUTABA", bairro: null, logradouro: "Rua 10 com a 31", numero: "892", complemento: null },
+		},
+	});
+
+	const payload = mapSaleContextToSpedyInvoicePayload(context, DELIVERY_DOCUMENT) as { receiver: { address?: unknown } };
+
+	assert.equal(payload.receiver.address, undefined);
+});
+
 test("resolveReceiverAddressNumber preserva numero curto e trata texto sem digitos", () => {
 	assert.deepEqual(resolveReceiverAddressNumber({ numero: " 1534 ", complemento: "Casa 2 " }), {
 		number: "1534",

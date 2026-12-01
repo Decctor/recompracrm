@@ -68,6 +68,13 @@ function mapReceiver(snapshot: TFiscalSaleContext["destinatarioSnapshot"], isHom
 	const nomeReal = sanitizeNfeText(typeof snapshot.nome === "string" ? snapshot.nome : undefined, 60);
 	const addressNumber = address ? resolveReceiverAddressNumber({ numero: address.numero, complemento: address.complemento }) : null;
 	const street = sanitizeNfeText(address?.logradouro, 60);
+	const district = sanitizeNfeText(address?.bairro, 60);
+	const cityName = sanitizeNfeText(address?.cidade, 60);
+	const state = sanitizeNfeText(address?.estado)?.toLowerCase();
+	// xLgr, xBairro, cMun/xMun e UF sao obrigatorios no enderDest (nro sai S/N). Faltando qualquer um,
+	// a Spedy monta um enderDest incompleto e o XSD recusa (SPD003, "expected: 'xLgr'" / "'xBairro'").
+	// O enderDest e opcional na NFC-e; na NF-e a prontidao ja exige o endereco completo.
+	const hasValidAddress = !!(street && district && cityName && state);
 
 	return {
 		name: isHomologacao ? NOME_DESTINATARIO_HOMOLOGACAO : nomeReal,
@@ -80,22 +87,23 @@ function mapReceiver(snapshot: TFiscalSaleContext["destinatarioSnapshot"], isHom
 		// O XSD da NF-e recusa espaco no inicio ou no fim de campo String (rejeicao de schema em
 		// xLgr/xBairro/xCpl). Endereco digitado pelo cliente chega com espaco sobrando e com
 		// caractere fora do Latin-1, entao passa pelo mesmo saneamento do nome.
-		address: address
-			? {
-					street,
-					district: sanitizeNfeText(address.bairro, 60),
-					postalCode: onlyDigits(address.cep ?? undefined),
-					// nro e obrigatorio no enderDest: com rua e sem numero o XML falha no schema (SPD003,
-					// "expected: 'nro'"). So aparece quando a Spedy monta o enderDest (destinatario com CPF).
-					number: addressNumber?.number ?? (street ? "S/N" : undefined),
-					additionalInformation: addressNumber?.additionalInformation,
-					city: {
-						name: sanitizeNfeText(address.cidade, 60),
-						state: address.estado?.toLowerCase(),
-					},
-					country: "BRA",
-				}
-			: undefined,
+		address:
+			address && hasValidAddress
+				? {
+						street,
+						district,
+						postalCode: onlyDigits(address.cep ?? undefined),
+						// nro e obrigatorio no enderDest: com rua e sem numero o XML falha no schema (SPD003,
+						// "expected: 'nro'"). So aparece quando a Spedy monta o enderDest (destinatario com CPF).
+						number: addressNumber?.number ?? (street ? "S/N" : undefined),
+						additionalInformation: addressNumber?.additionalInformation,
+						city: {
+							name: cityName,
+							state,
+						},
+						country: "BRA",
+					}
+				: undefined,
 	};
 }
 
