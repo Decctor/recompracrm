@@ -29,6 +29,7 @@ function revendaRule(patch: Partial<TFiscalTaxGroupRuleEntity> = {}): TFiscalTax
 		percentualReducaoBcSt: null,
 		aliquotaFcp: null,
 		aliquotaFcpSt: null,
+		informacoesComplementares: null,
 		ativo: true,
 		dataInsercao: new Date("2026-12-02T00:00:00Z"),
 		...patch,
@@ -188,7 +189,16 @@ test("revenda interestadual não casa com a regra interna e mantém o padrão do
 test("a destinação vence regras que só refinam UF, destinatário ou finalidade", () => {
 	const ctx = context();
 	ctx.gruposTributarios[0].regras = [
-		revendaRule({ id: "uf", destinacao: null, ufDestino: "MG", indicadorDestinatario: "CONTRIBUINTE_ICMS", finalidade: "NORMAL", csosn: "102", cfop: "5101", temSubstituicaoTributaria: false }),
+		revendaRule({
+			id: "uf",
+			destinacao: null,
+			ufDestino: "MG",
+			indicadorDestinatario: "CONTRIBUINTE_ICMS",
+			finalidade: "NORMAL",
+			csosn: "102",
+			cfop: "5101",
+			temSubstituicaoTributaria: false,
+		}),
 		revendaRule(),
 	];
 	assert.equal(computeSaleTaxation(ctx).itens[0].result.icms.csosn, "202");
@@ -255,4 +265,55 @@ test("lançamento da venda com ST: débito pelo valor a receber, receita pelo to
 			["obrigacoes", "DEBITO", 4.5],
 		],
 	);
+});
+
+const REDUCAO_TEXTO = "Base de cálculo do ICMS-ST reduzida em 33,33% conforme item 49, Parte 6, Anexo II do RICMS/MG (Decreto nº 48.589/2023).";
+
+function additionalInformationOf(ctx: TFiscalSaleContext) {
+	const payload = mapSaleContextToSpedyInvoicePayload(ctx, { tipo: "NFE", referencia: "sale", tentativasEnvio: 1 } as TFiscalDocument);
+	return payload.additionalInformation as string | undefined;
+}
+
+test("redução da base de ST: a regra reduz a BC-ST e leva o fundamento às informações complementares", () => {
+	const ctx = context();
+	ctx.gruposTributarios[0].regras = [revendaRule({ percentualReducaoBcSt: 33.33, informacoesComplementares: REDUCAO_TEXTO })];
+	const result = computeSaleTaxation(ctx);
+	// BC-ST = 100 × 1,25 × (1 − 0,3333) = 83,34
+	assert.equal(result.itens[0].result.icms.st?.vBCST, 83.34);
+	assert.deepEqual(result.informacoesComplementares, [REDUCAO_TEXTO]);
+	assert.equal(additionalInformationOf(ctx), REDUCAO_TEXTO);
+});
+
+test("informações complementares: o texto sai uma vez por nota, mesmo com vários itens no grupo", () => {
+	const ctx = context();
+	ctx.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: REDUCAO_TEXTO })];
+	ctx.venda.itens.push({ ...ctx.venda.itens[0], id: "item-2" });
+	assert.deepEqual(computeSaleTaxation(ctx).informacoesComplementares, [REDUCAO_TEXTO]);
+});
+
+test("informações complementares: regra em branco herda o texto do grupo; venda fora da regra não leva o texto da regra", () => {
+	const blankRule = context();
+	blankRule.gruposTributarios[0].informacoesComplementares = "Texto do grupo.";
+	blankRule.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: "   " })];
+	assert.deepEqual(computeSaleTaxation(blankRule).informacoesComplementares, ["Texto do grupo."]);
+
+	const consumo = context();
+	consumo.venda.fiscalDestinacao = "CONSUMO_FINAL";
+	consumo.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: REDUCAO_TEXTO })];
+	assert.deepEqual(computeSaleTaxation(consumo).informacoesComplementares, []);
+	// Sem texto próprio, o infCpl fica com a Spedy (que já põe a estimativa do IBPT).
+	assert.equal(additionalInformationOf(consumo), undefined);
+});
+
+test("informações complementares: o texto vem antes do crédito do Simples, e texto longo demais bloqueia a emissão", () => {
+	const ctx = context();
+	ctx.venda.fiscalCreditoIcms = "COM_CREDITO";
+	ctx.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: REDUCAO_TEXTO })];
+	const info = additionalInformationOf(ctx);
+	assert.ok(info?.startsWith(REDUCAO_TEXTO));
+	assert.match(info ?? "", /R\$ 2,00/);
+
+	const tooLong = context();
+	tooLong.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: "x".repeat(4900) })];
+	assert.ok(computeSaleTaxation(tooLong).erros.some((e) => e.codigo === "INFORMACOES_COMPLEMENTARES_EXCEDIDAS"));
 });

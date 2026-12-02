@@ -46,6 +46,8 @@ export type TEffectiveTaxConfig = {
 	aliquotaPis: number;
 	cstCofins: TFiscalPisCofinsCstEnum;
 	aliquotaCofins: number;
+	// Texto das informacoes complementares (infCpl) exigido pelo enquadramento (regra > grupo).
+	informacoesComplementares: string | null;
 };
 
 export type TFiscalItemInput = {
@@ -95,6 +97,8 @@ export type TItemTaxResult = {
 	pis: { cst: TFiscalPisCofinsCstEnum; vBC: number; pPIS: number; vPIS: number };
 	cofins: { cst: TFiscalPisCofinsCstEnum; vBC: number; pCOFINS: number; vCOFINS: number };
 	vTotTrib: number;
+	// Texto do enquadramento aplicado ao item, levado as informacoes complementares da nota.
+	informacoesComplementares: string | null;
 	erros: TFiscalValidationError[];
 };
 

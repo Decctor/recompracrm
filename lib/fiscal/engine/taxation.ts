@@ -262,6 +262,7 @@ export function computeItemTaxation({ scenario, item, group, vTotTrib, configOve
 		pis: { cst: pis.cst, vBC: pis.vBC, pPIS: pis.pAliq, vPIS: pis.valor },
 		cofins: { cst: cofins.cst, vBC: cofins.vBC, pCOFINS: cofins.pAliq, vCOFINS: cofins.valor },
 		vTotTrib: round2(vTotTrib ?? 0),
+		informacoesComplementares: config.informacoesComplementares,
 		erros,
 	};
 }

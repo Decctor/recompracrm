@@ -43,6 +43,7 @@ export function useFiscalTaxGroupState({ initialState }: UseFiscalTaxGroupStateP
 				aliquotaIcmsSt: initialState?.fiscalTaxGroup?.aliquotaIcmsSt ?? null,
 				aliquotaInternaDestino: initialState?.fiscalTaxGroup?.aliquotaInternaDestino ?? null,
 				percentualReducaoBcSt: initialState?.fiscalTaxGroup?.percentualReducaoBcSt ?? null,
+				informacoesComplementares: initialState?.fiscalTaxGroup?.informacoesComplementares ?? null,
 				aliquotaFcp: initialState?.fiscalTaxGroup?.aliquotaFcp ?? 0,
 				aliquotaFcpSt: initialState?.fiscalTaxGroup?.aliquotaFcpSt ?? 0,
 				cstPis: initialState?.fiscalTaxGroup?.cstPis ?? "49",

@@ -44,6 +44,7 @@ export default function ControlFiscalTaxGroup({ taxGroupId, closeModal, callback
 				aliquotaIcmsSt: taxGroup.aliquotaIcmsSt,
 				aliquotaInternaDestino: taxGroup.aliquotaInternaDestino,
 				percentualReducaoBcSt: taxGroup.percentualReducaoBcSt,
+				informacoesComplementares: taxGroup.informacoesComplementares,
 				aliquotaFcp: taxGroup.aliquotaFcp,
 				aliquotaFcpSt: taxGroup.aliquotaFcpSt,
 				cstPis: taxGroup.cstPis,
@@ -71,6 +72,7 @@ export default function ControlFiscalTaxGroup({ taxGroupId, closeModal, callback
 				percentualReducaoBcSt: regra.percentualReducaoBcSt,
 				aliquotaFcp: regra.aliquotaFcp,
 				aliquotaFcpSt: regra.aliquotaFcpSt,
+				informacoesComplementares: regra.informacoesComplementares,
 				ativo: regra.ativo,
 			})),
 		});

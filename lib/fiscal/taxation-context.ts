@@ -106,6 +106,7 @@ function buildFallbackGroup(organizacaoId: string): TFiscalTaxGroupWithRules {
 		aliquotaIcmsSt: null,
 		aliquotaInternaDestino: null,
 		percentualReducaoBcSt: null,
+		informacoesComplementares: null,
 		aliquotaFcp: 0,
 		aliquotaFcpSt: 0,
 		cstPis: "49",
@@ -135,7 +136,22 @@ export type TSaleTaxation = {
 	totais: TDocumentTaxTotals;
 	erros: TFiscalValidationError[];
 	credito: ReturnType<typeof buildSimplesCreditSummary> & { competencia: string };
+	// Textos dos enquadramentos usados na nota (regra/grupo), sem repeticao, na ordem dos itens.
+	informacoesComplementares: string[];
 };
+
+// infCpl aceita 5000 caracteres; a folga cobre a estimativa do IBPT que o mapper acrescenta.
+const ADDITIONAL_INFO_MAX_LENGTH = 4800;
+
+// Um texto por enquadramento: dez itens no mesmo grupo levam a frase uma vez so.
+function collectAdditionalInformation(results: TItemTaxResult[]): string[] {
+	const texts: string[] = [];
+	for (const result of results) {
+		const text = result.informacoesComplementares?.replace(/\s+/g, " ").trim();
+		if (text && !texts.includes(text)) texts.push(text);
+	}
+	return texts;
+}
 
 // Calcula a tributacao de toda a venda. Fonte unica usada tanto pela validacao quanto pelos mappers.
 export function computeSaleTaxation(context: TFiscalTaxationContext): TSaleTaxation {
@@ -281,11 +297,19 @@ export function computeSaleTaxation(context: TFiscalTaxationContext): TSaleTaxat
 	const erros = [...extraErrors, ...aggregateItemErrors(itens.map(({ result }) => result))];
 
 	const credito = buildSimplesCreditSummary(itens.map(({ result }) => result));
-	if (credito.mensagem.length > 4800)
+	const informacoesComplementares = collectAdditionalInformation(itens.map(({ result }) => result));
+	if (credito.mensagem.length > ADDITIONAL_INFO_MAX_LENGTH)
 		erros.push({
 			codigo: "CREDITO_SN_TEXTO_EXCEDIDO",
 			severidade: "ERRO",
 			mensagem: "A discriminação do crédito excede o limite das informações complementares. Revise a configuração dos grupos tributários.",
+		});
+	else if ([...informacoesComplementares, credito.mensagem].filter(Boolean).join(" ").length > ADDITIONAL_INFO_MAX_LENGTH)
+		erros.push({
+			codigo: "INFORMACOES_COMPLEMENTARES_EXCEDIDAS",
+			severidade: "ERRO",
+			mensagem:
+				"Os textos de informações complementares dos grupos tributários desta nota excedem o limite da NF-e. Encurte os textos nos grupos ou nas regras.",
 		});
 	if (enabled && context.venda.fiscalCreditoIcms === "COM_CREDITO" && credito.parcelas.length === 0 && erros.length === 0)
 		erros.push({
@@ -293,5 +317,5 @@ export function computeSaleTaxation(context: TFiscalTaxationContext): TSaleTaxat
 			severidade: "ERRO",
 			mensagem: "Nenhum item desta nota permite crédito. Revise o tratamento fiscal ou selecione sem crédito.",
 		});
-	return { scenario, itens, totais, erros, credito: { ...credito, competencia } };
+	return { scenario, itens, totais, erros, credito: { ...credito, competencia }, informacoesComplementares };
 }

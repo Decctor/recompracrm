@@ -33,6 +33,16 @@ export default function FiscalTaxGroupGeneralBlock({ fiscalTaxGroup, updateFisca
 				placeholder="Descreva a que tipo de produto este grupo se aplica..."
 				handleChange={(value) => updateFiscalTaxGroup({ descricao: value })}
 			/>
+			<TextareaInput
+				value={fiscalTaxGroup.informacoesComplementares ?? ""}
+				label="INFORMAÇÕES COMPLEMENTARES DA NOTA (OPCIONAL)"
+				placeholder="Ex.: Base de cálculo do ICMS-ST reduzida em 33,33% conforme item 49, Parte 6, Anexo II do RICMS/MG."
+				handleChange={(value) => updateFiscalTaxGroup({ informacoesComplementares: value || null })}
+			/>
+			<p className="text-xs font-medium text-muted-foreground">
+				Sai nas informações complementares de toda nota com produto deste grupo, uma vez por nota. Uma regra com texto próprio substitui este nas vendas
+				em que ela vale.
+			</p>
 		</ResponsiveMenuSection>
 	);
 }

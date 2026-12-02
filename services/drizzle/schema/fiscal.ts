@@ -129,6 +129,9 @@ export const fiscalTaxGroups = newTable(
 		aliquotaIcmsSt: doublePrecision("aliquota_icms_st"),
 		aliquotaInternaDestino: doublePrecision("aliquota_interna_destino"),
 		percentualReducaoBcSt: doublePrecision("percentual_reducao_bc_st"),
+		// Texto legal levado as informacoes complementares (infCpl) da nota que usar este grupo
+		// (ex.: fundamento de uma reducao de base). A regra que casar com o cenario sobrepoe.
+		informacoesComplementares: text("informacoes_complementares"),
 		// FCP (Fundo de Combate a Pobreza)
 		aliquotaFcp: doublePrecision("aliquota_fcp").notNull().default(0),
 		aliquotaFcpSt: doublePrecision("aliquota_fcp_st").notNull().default(0),
@@ -180,6 +183,7 @@ export const fiscalTaxGroupRules = newTable(
 		percentualReducaoBcSt: doublePrecision("percentual_reducao_bc_st"),
 		aliquotaFcp: doublePrecision("aliquota_fcp"),
 		aliquotaFcpSt: doublePrecision("aliquota_fcp_st"),
+		informacoesComplementares: text("informacoes_complementares"),
 		ativo: boolean("ativo").notNull().default(true),
 		dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
 	},

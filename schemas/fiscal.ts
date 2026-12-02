@@ -545,6 +545,13 @@ export const FiscalTaxGroupSchema = z.object({
 		.min(0)
 		.optional()
 		.nullable(),
+	informacoesComplementares: z
+		.string({
+			invalid_type_error: "Tipo não valido para as informações complementares do grupo tributario.",
+		})
+		.max(2000, "As informações complementares do grupo tributario devem ter no máximo 2000 caracteres.")
+		.optional()
+		.nullable(),
 	aliquotaFcp: z.number({ invalid_type_error: "Tipo não valido para a aliquota de FCP." }).min(0).default(0),
 	aliquotaFcpSt: z
 		.number({
@@ -655,6 +662,13 @@ export const FiscalTaxGroupRuleSchema = z.object({
 			invalid_type_error: "Tipo não valido para a aliquota de FCP-ST da regra.",
 		})
 		.min(0)
+		.optional()
+		.nullable(),
+	informacoesComplementares: z
+		.string({
+			invalid_type_error: "Tipo não valido para as informações complementares da regra.",
+		})
+		.max(2000, "As informações complementares da regra devem ter no máximo 2000 caracteres.")
 		.optional()
 		.nullable(),
 	ativo: z.boolean({ invalid_type_error: "Tipo não valido para o status da regra." }).default(true),

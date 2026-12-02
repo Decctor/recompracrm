@@ -1,6 +1,7 @@
 import NumberInput from "@/components/Inputs/NumberInput";
 import SelectInput from "@/components/Inputs/SelectInput";
 import TextInput from "@/components/Inputs/TextInput";
+import TextareaInput from "@/components/Inputs/TextareaInput";
 import { Button } from "@/components/ui/button";
 import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
 import type {
@@ -206,6 +207,13 @@ export default function FiscalTaxGroupRulesBlock({ regras, addRegra, updateRegra
 								/>
 							</div>
 						) : null}
+
+						<TextareaInput
+							label="INFORMAÇÕES COMPLEMENTARES DA NOTA (OPCIONAL)"
+							value={regra.informacoesComplementares ?? ""}
+							placeholder="Herdar do grupo se vazio"
+							handleChange={(value) => updateRegra({ index, regra: { informacoesComplementares: value || null } })}
+						/>
 					</div>
 				);
 			})}
@@ -234,6 +242,7 @@ export default function FiscalTaxGroupRulesBlock({ regras, addRegra, updateRegra
 							percentualReducaoBcSt: null,
 							aliquotaFcp: null,
 							aliquotaFcpSt: null,
+							informacoesComplementares: null,
 							ativo: true,
 						})
 					}

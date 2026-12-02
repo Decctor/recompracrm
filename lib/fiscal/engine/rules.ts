@@ -35,6 +35,12 @@ function coalesce<T>(override: T | null | undefined, fallback: T): T {
 	return override === null || override === undefined ? fallback : override;
 }
 
+// Texto em branco conta como "nao informado": uma regra com o campo apagado herda o texto do grupo.
+function blankToNull(value: string | null | undefined): string | null {
+	const trimmed = value?.trim();
+	return trimmed ? trimmed : null;
+}
+
 // Aplica os defaults do grupo e sobrepoe a regra mais especifica para obter a config efetiva.
 export function resolveEffectiveTaxConfig(group: TFiscalTaxGroupWithRules, scenario: TFiscalTaxScenario): TEffectiveTaxConfig {
 	const rule = selectMatchingRule(group, scenario);
@@ -56,6 +62,7 @@ export function resolveEffectiveTaxConfig(group: TFiscalTaxGroupWithRules, scena
 		aliquotaPis: group.aliquotaPis,
 		cstCofins: group.cstCofins,
 		aliquotaCofins: group.aliquotaCofins,
+		informacoesComplementares: blankToNull(rule?.informacoesComplementares) ?? blankToNull(group.informacoesComplementares),
 	};
 }
 

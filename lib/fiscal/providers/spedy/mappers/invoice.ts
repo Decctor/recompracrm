@@ -107,6 +107,14 @@ function mapReceiver(snapshot: TFiscalSaleContext["destinatarioSnapshot"], isHom
 	};
 }
 
+// Sem texto proprio a Spedy monta o infCpl sozinha (com o IBPT); com texto, o campo substitui o
+// dela, entao a estimativa do IBPT vai junto no fim.
+function buildAdditionalInformation({ texts, approximateTaxMessage }: { texts: string[]; approximateTaxMessage: string }) {
+	const own = texts.map((text) => sanitizeNfeText(text)).filter((text): text is string => !!text);
+	if (own.length === 0) return undefined;
+	return [...own, approximateTaxMessage].filter(Boolean).join(" ");
+}
+
 export function mapSaleContextToSpedyInvoicePayload(context: TFiscalSaleContext, documento: TFiscalDocument): TSpedyCreateInvoicePayload {
 	if (context.payloadCongelado) return context.payloadCongelado;
 	const taxation = computeSaleTaxation(context);
@@ -155,7 +163,10 @@ export function mapSaleContextToSpedyInvoicePayload(context: TFiscalSaleContext,
 		destination: isNfce ? "internal" : mapDestinationType(taxation.scenario.escopo),
 		presenceType,
 		isFinalCustomer: taxation.scenario.consumidorFinal,
-		additionalInformation: taxation.credito.mensagem ? [taxation.credito.mensagem, approximateTaxMessage].filter(Boolean).join(" ") : undefined,
+		additionalInformation: buildAdditionalInformation({
+			texts: [...taxation.informacoesComplementares, taxation.credito.mensagem],
+			approximateTaxMessage,
+		}),
 		environmentType: ambienteSpedy,
 		receiver: mapReceiver(context.destinatarioSnapshot, ambienteSpedy === "development"),
 		transport: buildSpedyTransport({ presenceType, fiscalConfiguracao: context.organizacao.fiscalConfiguracao }),
