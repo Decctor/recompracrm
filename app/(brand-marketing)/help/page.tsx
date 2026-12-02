@@ -1,5 +1,6 @@
 import { HELP_ARTICLES } from "@/app/_content/help-articles";
 import { HelpCenterSearch } from "@/components/Help/HelpCenterSearch";
+import { HelpGuidesLibrary } from "@/components/Help/HelpGuidesLibrary";
 import { SupportLink } from "@/components/Help/SupportLink";
 import { ArrowRight, BookOpenCheck, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
@@ -36,6 +37,8 @@ export default function HelpCenterPage() {
 					</>
 				}
 			/>
+
+			<HelpGuidesLibrary />
 
 			<section className="pt-20 pb-24 sm:pt-24 sm:pb-[120px]">
 				<div className="mx-auto max-w-[1240px] px-6">

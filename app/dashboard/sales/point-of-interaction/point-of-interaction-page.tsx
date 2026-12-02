@@ -1,5 +1,7 @@
 "use client";
 import { resolveTodayRange, useDayKey } from "@/app/dashboard/_hub/use-day-key";
+import type { THelpGuideId } from "@/app/_content/help-guides";
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { NewTransaction } from "@/components/Modals/TransactionRequests/NewTransaction";
 import { PoiHubAccessBar } from "@/components/PointOfInteraction/Hub/PoiHubAccessBar";
 import { PoiHubClientLookup, type TPoiHubTransactionClient } from "@/components/PointOfInteraction/Hub/PoiHubClientLookup";
@@ -37,7 +39,11 @@ export default function PointOfInteractionPage({ user, organization, permissions
 	const access = useMemo(() => resolvePoiHubAccess({ organization, permissions }), [organization, permissions]);
 	const dayKey = useDayKey();
 	const today = useMemo(() => resolveTodayRange(dayKey), [dayKey]);
-	const { data: summary, isLoading: isLoadingSummary, queryKey: summaryQueryKey } = usePoiHubSummary({
+	const {
+		data: summary,
+		isLoading: isLoadingSummary,
+		queryKey: summaryQueryKey,
+	} = usePoiHubSummary({
 		todayAfter: today.after.toDate(),
 		todayBefore: today.before.toDate(),
 	});
@@ -49,6 +55,14 @@ export default function PointOfInteractionPage({ user, organization, permissions
 	const poiSalesConfig = organization.poiConfiguracao?.vendas;
 	const poiColetaVendedor = poiSalesConfig?.registroAtivo === true && poiSalesConfig.coletaVendedor === true;
 	const poiIdentificationKey = resolvePoiIdentificationKey(organization.poiConfiguracao);
+	// Os guias do balcão seguem o programa: só as operações que ele permite, na edição da terminologia dele.
+	const cashbackSummary = summary?.cashback;
+	const poiGuides = useMemo(() => {
+		const ids: THelpGuideId[] = ["poi-consultar-cliente"];
+		if (cashbackSummary?.descontosPermitidos) ids.push("poi-venda-desconto");
+		if (cashbackSummary?.recompensaAvulsaPermitida) ids.push("poi-lancar-avulsa", "poi-aprovar-avulsa");
+		return ids;
+	}, [cashbackSummary]);
 	const poiRulesHint = [
 		organization.poiConfirmacaoValorObrigatoria ? "Valor conferido com senha" : "Aprovação sem conferência",
 		poiColetaVendedor ? "pede vendedor" : null,
@@ -60,6 +74,16 @@ export default function PointOfInteractionPage({ user, organization, permissions
 	return (
 		<div className="flex w-full flex-col gap-3">
 			<div className="flex w-full flex-wrap justify-end gap-2">
+				{/* Depois do resumo: a lista de guias depende do programa, e não deve trocar sob o dedo. */}
+				{isLoadingSummary ? null : (
+					<HelpGuidesMenu
+						guides={poiGuides}
+						title="Guias do balcão"
+						location="poi_hub"
+						terminologia={cashbackSummary?.terminologia}
+						className="h-9 sm:mr-auto"
+					/>
+				)}
 				{access.consultarClientes && access.cadastrarClientes ? (
 					<Button variant="outline" onClick={() => setSignupRequest((prev) => prev + 1)} className="flex items-center gap-1.5">
 						<UserPlus className="h-4 min-h-4 w-4 min-w-4" />

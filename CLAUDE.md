@@ -329,6 +329,19 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - **A section not requested is absent; a section that doesn't apply is `null`; a cell with no data is empty, never 0.** Stock value with an unknown cost is empty, not undercounted.
 - The last selection is remembered per screen in `localStorage` (`field-selection-storage.ts`) with a "padrão da aba" reset; it's a convenience, never trusted.
 
+## Help Guides Conventions
+
+**Location**: `app/_content/help-guides.ts` (catalog), `lib/help/guides.ts` (pure, tested by `npm run test:help-guides`), `components/HelpGuides/`, `components/Help/HelpGuidesLibrary.tsx` (the "Guias" section of `/help`).
+
+- **A guide is a subject, not a file.** `HELP_GUIDES` keys a guide ("estoque-recontagem") to its materials: `PDF`, `VIDEO` (Mux `playbackId` or a direct file) and `PAGINA` (a `/help/<slug>` tutorial or an external page). Screens point at the guide id; adding a video to a guide is one more material in the catalog, no screen changes.
+- **The catalog lives in code**, like `HELP_ARTICLES`. No table, no admin screen until someone outside development publishes guides.
+- **PDFs come from the studio, never from an upload screen.** `recompracrm-studio/productions/guides/`: `build.mjs <set>` prints, `publish.mjs <set>` uploads to the public `files` bucket at `public/guides/<set>/<guide>-<edition>.pdf` (same path forever, overwritten) and prints URL and page count. A new version = publish + bump `atualizadoEm`, which is also the `?v=` that keeps the CDN from serving the old file.
+- **Editions follow the program.** A material with `terminologia` serves only organizations whose cashback program uses it (the POI guides in reais vs. pontos); a guide left with no material for the org is not shown. Unknown program = the edition in reais. Pass the terminology from the data the screen already has (the POI hub's summary), never a new query.
+- **Three surfaces, quietest first.** `HelpGuidesMenu` is the GUIA button of a screen (toolbar or the VOLTAR row of a detail page), never dismissed; it opens a popover that states format and size before anything opens. `HelpGuideLink` goes in an `EmptyContent` or a confirmation dialog, where the task is about to happen, and disappears with the empty state on its own. `HelpGuideCallout` is only for a decision that is costly to undo (turning on stock tracking); dismissing it is per browser (localStorage), since the GUIA button stays. No tours, beacons, toasts or hover-only "?" icons — the counter tablet has no hover.
+- Keep `HelpGuidesMenu` out of `ActionToolbar`: on mobile the toolbar keeps only `Primary`/`Action` children and would drop it.
+- A screen offers only the guides for operations the organization has (the POI hub drops "venda com desconto" without `modalidadeDescontosPermitida` and the free-form reward guides without the free-form modality). The screen itself is already gated by capability, so a guide needs no gating of its own.
+- PDFs and pages open in a new tab (the browser's PDF viewer beats an embedded one, especially on phones); videos open in a dialog with the player loaded on demand. Every open or download fires `help_guide_opened` with `guide_id`, `material`, `action` and `location`. Read it before adding more callouts.
+
 ## WhatsApp Connection Activation Conventions
 
 **Location**: `lib/whatsapp/meta-connect.ts`, `lib/whatsapp/channel-activation.ts` (both pure, tested), `lib/whatsapp/channel-status.ts`, `lib/whatsapp/connection-test.ts`, `components/WhatsappConnections/`. Design: `docs/onboarding/whatsapp-connection-activation.md`.

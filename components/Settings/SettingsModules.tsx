@@ -6,7 +6,8 @@ import { Switch } from "@/components/ui/switch";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
 import type { TOrganizationConfiguration } from "@/schemas/organizations";
-import { type PropsWithChildren, useEffect, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useEffect, useState } from "react";
+import { HelpGuideCallout } from "@/components/HelpGuides/HelpGuideCallout";
 import { DEFAULT_SCALE_BARCODE_CONFIG } from "@/lib/pos/scale-barcode";
 import { DEFAULT_SERIAL_SCALE_CONFIG } from "@/lib/pos/serial-scale-protocol";
 import { useOrganizationSectionForm } from "./Organization/use-organization-section-form";
@@ -45,13 +46,15 @@ type ModuleCardProps = PropsWithChildren<{
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	editable: boolean;
+	/** O que ler antes de decidir: fica sob o interruptor, ligado ou não. */
+	aside?: ReactNode;
 }>;
 
 /**
  * Um módulo é um container só: o interruptor de habilitação no topo e, quando ligado, as regras
  * internas na mesma moldura — abrir um segundo card ao lado quebrava a relação de posse.
  */
-function ModuleCard({ title, description, checked, onCheckedChange, editable, children }: ModuleCardProps) {
+function ModuleCard({ title, description, checked, onCheckedChange, editable, aside, children }: ModuleCardProps) {
 	return (
 		<div className="border-border bg-card rounded-xl border shadow-xs">
 			<div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -61,6 +64,7 @@ function ModuleCard({ title, description, checked, onCheckedChange, editable, ch
 				</div>
 				<Switch checked={checked} onCheckedChange={(value) => editable && onCheckedChange(value)} disabled={!editable} />
 			</div>
+			{aside ? <div className="px-4 pb-3">{aside}</div> : null}
 			{checked && children ? <div className="border-border divide-border flex flex-col divide-y border-t px-4">{children}</div> : null}
 		</div>
 	);
@@ -140,6 +144,12 @@ export default function SettingsModules({ membership }: SettingsModulesProps) {
 						checked={draft.rastreamentoEstoque}
 						onCheckedChange={(checked) => setDraft((current) => (current ? { ...current, rastreamentoEstoque: checked } : current))}
 						editable={canEdit}
+						aside={
+							// Só enquanto o módulo está desligado na organização: ligar muda o que toda venda faz com o estoque.
+							!organization.configuracao.preferencias.rastreamentoEstoque && canEdit ? (
+								<HelpGuideCallout guide="estoque-vendas" location="settings_modules_stock" title="Antes de ativar, veja o que muda nas vendas" />
+							) : null
+						}
 					/>
 
 					<ModuleCard

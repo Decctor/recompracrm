@@ -14,8 +14,11 @@ import dynamic from "next/dynamic";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { ActionToolbar } from "@/components/ui/action-toolbar";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { THelpGuideId } from "@/app/_content/help-guides";
+import { HelpGuideLink } from "@/components/HelpGuides/HelpGuideLink";
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { appRoutes } from "@/lib/navigation/routes";
@@ -55,6 +58,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const ExportProducts = dynamic(() => import("@/components/Modals/Products/ExportProducts"));
+
+// A visão geral é a porta do módulo: o guia dela primeiro, depois um por origem de movimentação.
+const INVENTORY_GUIDES: THelpGuideId[] = [
+	"estoque-acompanhar",
+	"estoque-vendas",
+	"estoque-compras",
+	"estoque-producao",
+	"estoque-movimentacao-manual",
+	"estoque-recontagem",
+];
 
 type StockProduct = TGetProductsOutputStock["products"][number];
 
@@ -138,20 +151,24 @@ function StocksList({
 			<div className="flex w-full flex-col-reverse items-center gap-2 lg:flex-row">
 				<ProductSearchInput value={filters.search} onChange={(search, immediate) => updateFilters({ search }, immediate)} className="grow" />
 				{/* Os indicadores do estoque ficam em Estoque › Relatórios: esta página é a listagem. */}
-				<ActionToolbar>
-					<ActionToolbar.Action icon={ChartNoAxesColumnIncreasing} variant="outline" asChild>
-						<Link href={appRoutes.inventory.reports()}>RELATÓRIOS</Link>
-					</ActionToolbar.Action>
-					<ActionToolbar.Action icon={Layers} variant="outline" asChild>
-						<Link href={appRoutes.inventory.lots()}>LOTES</Link>
-					</ActionToolbar.Action>
-					<ActionToolbar.Action icon={ArrowLeftRight} variant="outline" asChild>
-						<Link href={appRoutes.inventory.movements()}>TRANSAÇÕES</Link>
-					</ActionToolbar.Action>
-					<ActionToolbar.Action icon={FileSpreadsheet} variant="outline" onClick={() => setExportModalIsOpen(true)}>
-						EXPORTAR
-					</ActionToolbar.Action>
-				</ActionToolbar>
+				<div className="flex shrink-0 items-center gap-2">
+					<ActionToolbar>
+						<ActionToolbar.Action icon={ChartNoAxesColumnIncreasing} variant="outline" asChild>
+							<Link href={appRoutes.inventory.reports()}>RELATÓRIOS</Link>
+						</ActionToolbar.Action>
+						<ActionToolbar.Action icon={Layers} variant="outline" asChild>
+							<Link href={appRoutes.inventory.lots()}>LOTES</Link>
+						</ActionToolbar.Action>
+						<ActionToolbar.Action icon={ArrowLeftRight} variant="outline" asChild>
+							<Link href={appRoutes.inventory.movements()}>TRANSAÇÕES</Link>
+						</ActionToolbar.Action>
+						<ActionToolbar.Action icon={FileSpreadsheet} variant="outline" onClick={() => setExportModalIsOpen(true)}>
+							EXPORTAR
+						</ActionToolbar.Action>
+					</ActionToolbar>
+					{/* Fora do ActionToolbar: no celular ele recolhe as ações num menu, e o guia tem de ficar à vista. */}
+					<HelpGuidesMenu guides={INVENTORY_GUIDES} title="Guias do estoque" location="inventory_stocks" />
+				</div>
 			</div>
 			<StockInlineFilters
 				filters={filters}
@@ -242,6 +259,11 @@ function StocksList({
 								: "Cadastre produtos e ative o rastreamento de estoque para acompanhar saldos e movimentações aqui."}
 						</EmptyDescription>
 					</EmptyHeader>
+					{hasFilters ? null : (
+						<EmptyContent>
+							<HelpGuideLink guide="estoque-acompanhar" location="inventory_stocks_empty" />
+						</EmptyContent>
+					)}
 				</Empty>
 			) : null}
 		</div>
@@ -329,11 +351,7 @@ function TrackedStockCard({ product, onMove, onRecount, canViewCosts }: TrackedS
 						</Metric>
 					) : null}
 
-					<Metric
-						label="Entradas"
-						icon={<ArrowUpRight className="h-3.5 w-3.5 text-green-600" />}
-						tone={entradas > 0 ? "text-green-600" : undefined}
-					>
+					<Metric label="Entradas" icon={<ArrowUpRight className="h-3.5 w-3.5 text-green-600" />} tone={entradas > 0 ? "text-green-600" : undefined}>
 						{entradas > 0 ? `+${formatDecimalPlaces(entradas)}` : "0"}
 					</Metric>
 

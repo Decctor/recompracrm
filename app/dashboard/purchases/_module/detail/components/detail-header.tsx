@@ -1,5 +1,7 @@
 "use client";
 
+import { HelpGuideLink } from "@/components/HelpGuides/HelpGuideLink";
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import DateInput from "@/components/Inputs/DateInput";
 import { LoadingButton } from "@/components/loading-button";
 import { Button } from "@/components/ui/button";
@@ -79,12 +81,15 @@ export default function PurchaseDetailHeader({
 
 	return (
 		<div className="flex w-full flex-col gap-4">
-			<Button variant="ghost" size="fit" asChild className="flex w-fit items-center gap-1 rounded-full px-2 py-2 hover:bg-primary/10">
-				<Link href={appRoutes.purchases()} className="flex items-center gap-1">
-					<ArrowLeft className="h-5 w-5" />
-					VOLTAR
-				</Link>
-			</Button>
+			<div className="flex w-full items-center justify-between gap-2">
+				<Button variant="ghost" size="fit" asChild className="flex w-fit items-center gap-1 rounded-full px-2 py-2 hover:bg-primary/10">
+					<Link href={appRoutes.purchases()} className="flex items-center gap-1">
+						<ArrowLeft className="h-5 w-5" />
+						VOLTAR
+					</Link>
+				</Button>
+				<HelpGuidesMenu guides={["estoque-compras"]} location="purchase_detail" />
+			</div>
 			<div className="flex w-full flex-col items-start justify-between gap-4 lg:flex-row">
 				<div className="flex min-w-0 flex-col gap-2">
 					<div className="flex flex-wrap items-center gap-2">
@@ -195,6 +200,7 @@ export default function PurchaseDetailHeader({
 						<DialogDescription>
 							Dá entrada dos itens no estoque, gera os lotes e trava a composição da compra. A programação de pagamento continua editável.
 						</DialogDescription>
+						<HelpGuideLink guide="estoque-compras" location="purchase_receive_dialog" variant="inline" />
 					</DialogHeader>
 					<DateInput
 						label="RECEBIDA EM"

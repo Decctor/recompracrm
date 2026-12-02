@@ -41,6 +41,7 @@ async function getCashbackSummary({ organizacaoId }: { organizacaoId: string }) 
 			acumuloTipo: true,
 			acumuloValor: true,
 			resgateRegraValorMinimo: true,
+			modalidadeDescontosPermitida: true,
 			modalidadeRecompensasPermitida: true,
 			modalidadeRecompensaAvulsaPermitida: true,
 		},
@@ -49,7 +50,9 @@ async function getCashbackSummary({ organizacaoId }: { organizacaoId: string }) 
 	const [prizes] = await db
 		.select({ total: count() })
 		.from(cashbackProgramPrizes)
-		.where(and(eq(cashbackProgramPrizes.programaId, program.id), eq(cashbackProgramPrizes.ativo, true), isNull(cashbackProgramPrizes.dataArquivamento)));
+		.where(
+			and(eq(cashbackProgramPrizes.programaId, program.id), eq(cashbackProgramPrizes.ativo, true), isNull(cashbackProgramPrizes.dataArquivamento)),
+		);
 	return {
 		ativo: program.ativo,
 		terminologia: program.terminologia,
@@ -57,6 +60,7 @@ async function getCashbackSummary({ organizacaoId }: { organizacaoId: string }) 
 		acumuloValor: program.acumuloValor,
 		resgateRegraValorMinimo: program.resgateRegraValorMinimo,
 		recompensasAtivas: prizes?.total ?? 0,
+		descontosPermitidos: program.modalidadeDescontosPermitida,
 		recompensasPermitidas: program.modalidadeRecompensasPermitida,
 		recompensaAvulsaPermitida: isFreeFormRewardAllowed(program),
 	};
@@ -137,7 +141,15 @@ async function getSellersSummary({ organizacaoId, todayAfter, todayBefore }: { o
 	};
 }
 
-async function getPoiHubSummary({ input, organizacaoId, access }: { input: TGetPoiHubSummaryInput; organizacaoId: string; access: TPoiHubSummaryAccess }) {
+async function getPoiHubSummary({
+	input,
+	organizacaoId,
+	access,
+}: {
+	input: TGetPoiHubSummaryInput;
+	organizacaoId: string;
+	access: TPoiHubSummaryAccess;
+}) {
 	// Só calcula o que a página vai mostrar: um bloco sem permissão nem chega a consultar.
 	const [cashback, cupons, vendedores] = await Promise.all([
 		access.cashback ? getCashbackSummary({ organizacaoId }) : Promise.resolve(null),

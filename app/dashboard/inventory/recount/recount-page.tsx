@@ -7,7 +7,9 @@ import ConfirmStockRecount from "@/components/Modals/Internal/StockRecount/Confi
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import SectionApplyBar from "@/components/Utils/SectionApplyBar";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { HelpGuideLink } from "@/components/HelpGuides/HelpGuideLink";
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorMessage } from "@/lib/errors";
@@ -83,6 +85,7 @@ export default function RecountPage({ organizationId, permissions }: RecountPage
 						TRANSAÇÕES
 					</Link>
 				</Button>
+				<HelpGuidesMenu guides={["estoque-recontagem"]} location="inventory_recount" />
 			</div>
 
 			<GeneralPaginationComponent
@@ -119,6 +122,11 @@ export default function RecountPage({ organizationId, permissions }: RecountPage
 								: "Ative o rastreamento de estoque no cadastro dos produtos (ou de suas variantes) para poder recontá-los aqui."}
 						</EmptyDescription>
 					</EmptyHeader>
+					{filters.search ? null : (
+						<EmptyContent>
+							<HelpGuideLink guide="estoque-acompanhar" location="inventory_recount_empty" />
+						</EmptyContent>
+					)}
 				</Empty>
 			) : null}
 

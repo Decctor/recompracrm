@@ -6,7 +6,9 @@ import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { HelpGuideLink } from "@/components/HelpGuides/HelpGuideLink";
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorMessage } from "@/lib/errors";
@@ -123,6 +125,7 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 							ESTOQUE
 						</Link>
 					</Button>
+					<HelpGuidesMenu guides={["estoque-movimentacao-manual", "estoque-acompanhar"]} title="Guias das movimentações" location="inventory_movements" />
 				</div>
 				<div className="flex w-full flex-wrap items-center gap-1.5">
 					{MOVEMENT_TYPE_FILTERS.map((filter) => (
@@ -189,6 +192,11 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 								: "Compras, vendas, produções e ajustes de produtos com rastreamento de estoque aparecem aqui, com o saldo antes e depois de cada movimento."}
 						</EmptyDescription>
 					</EmptyHeader>
+					{filters.search || filters.types.length > 0 || filters.origin ? null : (
+						<EmptyContent>
+							<HelpGuideLink guide="estoque-acompanhar" location="inventory_movements_empty" />
+						</EmptyContent>
+					)}
 				</Empty>
 			) : null}
 

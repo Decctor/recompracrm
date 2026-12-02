@@ -1,5 +1,6 @@
 "use client";
 
+import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { LoadingButton } from "@/components/loading-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -101,12 +102,15 @@ export default function ProductionDetailHeader({ production, primaryAction, onEd
 
 	return (
 		<div className="flex w-full flex-col gap-4">
-			<Button variant="ghost" size="fit" asChild className="flex h-11 w-fit items-center gap-1 rounded-full px-2.5 hover:bg-primary/10">
-				<Link href={appRoutes.productions.history()} className="flex items-center gap-1">
-					<ArrowLeft className="h-5 w-5" />
-					VOLTAR
-				</Link>
-			</Button>
+			<div className="flex w-full items-center justify-between gap-2">
+				<Button variant="ghost" size="fit" asChild className="flex h-11 w-fit items-center gap-1 rounded-full px-2.5 hover:bg-primary/10">
+					<Link href={appRoutes.productions.history()} className="flex items-center gap-1">
+						<ArrowLeft className="h-5 w-5" />
+						VOLTAR
+					</Link>
+				</Button>
+				<HelpGuidesMenu guides={["estoque-producao"]} location="production_detail" />
+			</div>
 			<div className="flex w-full flex-wrap items-start justify-between gap-4">
 				<div className="flex min-w-0 flex-col gap-2">
 					<div className="flex flex-wrap items-center gap-2">
