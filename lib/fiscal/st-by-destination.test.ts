@@ -278,8 +278,11 @@ test("redução da base de ST: a regra reduz a BC-ST e leva o fundamento às inf
 	const ctx = context();
 	ctx.gruposTributarios[0].regras = [revendaRule({ percentualReducaoBcSt: 33.33, informacoesComplementares: REDUCAO_TEXTO })];
 	const result = computeSaleTaxation(ctx);
-	// BC-ST = 100 × 1,25 × (1 − 0,3333) = 83,34
+	// BC-ST = 100 × 1,25 × (1 − 0,3333) = 83,34; ST bruto = 15,00. O ICMS próprio presumido cai na
+	// mesma proporção (100 × 18% × 0,6667 = 12,00), senão a dedução cheia (18,00) zeraria o ST.
 	assert.equal(result.itens[0].result.icms.st?.vBCST, 83.34);
+	assert.equal(result.itens[0].result.icms.st?.vICMSST, 3);
+	assert.equal(result.totais.vNF, 103);
 	assert.deepEqual(result.informacoesComplementares, [REDUCAO_TEXTO]);
 	assert.equal(additionalInformationOf(ctx), REDUCAO_TEXTO);
 });
@@ -316,4 +319,13 @@ test("informações complementares: o texto vem antes do crédito do Simples, e 
 	const tooLong = context();
 	tooLong.gruposTributarios[0].regras = [revendaRule({ informacoesComplementares: "x".repeat(4900) })];
 	assert.ok(computeSaleTaxation(tooLong).erros.some((e) => e.codigo === "INFORMACOES_COMPLEMENTARES_EXCEDIDAS"));
+});
+
+test("redução da base de ST no biscoito a R$ 11,50: ST de R$ 0,34 por unidade, carga efetiva de 12%", () => {
+	const ctx = context();
+	ctx.gruposTributarios[0].regras = [revendaRule({ percentualReducaoBcSt: 33.33 })];
+	Object.assign(ctx.venda.itens[0], { quantidade: 1, valorVendaUnitario: 11.5, valorVendaTotalBruto: 11.5, valorVendaTotalLiquido: 11.5 });
+	ctx.venda.valorTotal = 11.5;
+	// BC-ST = 11,50 × 1,25 × 0,6667 = 9,58; 9,58 × 18% − 11,50 × 18% × 0,6667 = 1,72 − 1,38 = 0,34
+	assert.deepEqual(computeSaleTaxation(ctx).itens[0].result.icms.st, { vBCST: 9.58, pMVAST: 25, pICMSST: 18, vICMSST: 0.34, vFCPST: 0 });
 });

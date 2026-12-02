@@ -171,7 +171,11 @@ function computeIcms({
 				scenario.escopo === "INTERESTADUAL"
 					? aliquotaInterestadual({ ufOrigem: scenario.ufOrigem, ufDestino: scenario.ufDestino, importada: isOrigemImportada(origemMercadoria) })
 					: pICMSST;
-			const deducaoOperacaoPropria = vICMS > 0 ? vICMS : round2((baseLiquida * aliquotaOperacaoPropria) / 100);
+			// Com a base do ST reduzida, o ICMS proprio presumido sai pela mesma proporcao: o credito
+			// da operacao propria e proporcional a reducao aplicada (SEF/MG, Orientacao DOLT/SUTRI
+			// 001/2007, pergunta 34; RICMS/MG 2023, art. 39, par. 1o). Deduzir o valor cheio zeraria o ST
+			// de quem tem carga reduzida (ex.: biscoito de polvilho em MG, 33,33% -> carga de 12%).
+			const deducaoOperacaoPropria = vICMS > 0 ? vICMS : round2((baseLiquida * aliquotaOperacaoPropria * (1 - reducaoSt / 100)) / 100);
 			const vICMSST = round2(Math.max((vBCST * pICMSST) / 100 - deducaoOperacaoPropria, 0));
 			const vFCPST = config.aliquotaFcpSt > 0 ? round2((vBCST * config.aliquotaFcpSt) / 100) : 0;
 			st = { vBCST, pMVAST: config.mvaSt, pICMSST, vICMSST, vFCPST };
