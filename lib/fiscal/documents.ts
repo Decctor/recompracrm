@@ -1,4 +1,5 @@
 import { restoreFiscalCreditContext, snapshotFiscalCreditContext } from "./credit-attempt";
+import { resolveSaleAddedTaxes } from "./sale-added-taxes";
 import { loadCurrentFiscalCreditRates } from "./credit-rates";
 import { getFiscalCreditCompetence } from "./simples-credit";
 import { processFiscalDocumentDanfeAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
@@ -787,15 +788,30 @@ function assertFiscalTaxationValid(context: TFiscalSaleContext) {
 			buildValidationProblems(taxation.erros, buildSaleProductLabelResolver(context)),
 		);
 	}
+	// ICMS-ST/FCP-ST da nota sao cobrados do cliente junto com a venda (sales.impostosAcrescidosTotal,
+	// fora de valorTotal). Nota que destaca um ST diferente do cobrado — venda de antes da regra de
+	// ST, confirmada sem emissao de NF-e, ou cadastro fiscal alterado depois — nao fecha com os
+	// pagamentos; a mensagem diz o que fazer antes que vire a rejeicao generica de pagamento.
+	const managedChannel = !!getManagedChannelIntegrationMetadata(context.venda.integracaoMetadados);
+	if (!managedChannel && context.operacao.finalidade !== "DEVOLUCAO") {
+		const notaSt = resolveSaleAddedTaxes(taxation.totais).total;
+		const cobradoSt = context.venda.impostosAcrescidosTotal ?? 0;
+		if (Math.abs(notaSt - cobradoSt) > 0.01) {
+			const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+			throw readinessError(
+				cobradoSt === 0
+					? `Esta NF-e destaca ICMS-ST de ${money(notaSt)} que nao foi cobrado na venda. Edite a venda com a emissao de NF-e ligada para recalcular o valor a receber.`
+					: `O ICMS-ST desta NF-e (${money(notaSt)}) difere do cobrado na venda (${money(cobradoSt)}). Edite a venda com a emissao de NF-e ligada para recalcular o valor a receber.`,
+				"IMPOSTOS_ACRESCIDOS_DIVERGENTES",
+				{ id: context.venda.id },
+			);
+		}
+	}
 	// Pagamentos conferidos contra o vNF que o payload declara — nao contra venda.valorTotal.
 	// Era exatamente essa divergencia (guarda no liquido, nota no bruto) que deixava passar a
 	// rejeicao 865 quando um desconto de cabecalho nao chegava ao vDesc. Canal gerenciado fica
 	// fora: buildFiscalPaymentsForManagedSale reconstroi os pagamentos para somar o vNF.
-	if (
-		!getManagedChannelIntegrationMetadata(context.venda.integracaoMetadados) &&
-		context.operacao.finalidade !== "DEVOLUCAO" &&
-		context.pagamentos.length > 0
-	) {
+	if (!managedChannel && context.operacao.finalidade !== "DEVOLUCAO" && context.pagamentos.length > 0) {
 		const paymentTotal = context.pagamentos.reduce((total, payment) => total + payment.valor, 0);
 		if (paymentTotal + 0.01 < taxation.totais.vNF) {
 			throw readinessError(

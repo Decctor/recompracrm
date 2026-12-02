@@ -1,3 +1,4 @@
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { isManagedFulfillmentSaleModel } from "@/lib/sales/fulfillment-channels/policy";
 import { resolveSaleEditability } from "@/lib/sales/sale-editability";
 import { classifySalePaymentTransactions, extractPaymentObservacoesFromTitle, type SalePaymentTransactionInput } from "@/lib/sales/utils";
@@ -8,6 +9,8 @@ type SaleFulfillmentRow = {
 	id: string;
 	idExterno: string;
 	valorTotal: number;
+	/** ICMS-ST cobrado junto (fora de `valorTotal`). Ver lib/sales/amount-due.ts. */
+	impostosAcrescidosTotal?: number | null;
 	statusVenda: string | null;
 	statusAtendimento: TSaleAttendanceStatusEnum;
 	entregaModalidade: string | null;
@@ -73,6 +76,7 @@ export function mapSaleRowToFulfillmentCard(sale: SaleFulfillmentRow) {
 		id: sale.id,
 		idExterno: sale.idExterno,
 		valorTotal: sale.valorTotal,
+		impostosAcrescidosTotal: sale.impostosAcrescidosTotal ?? 0,
 		statusVenda: sale.statusVenda,
 		statusAtendimento: sale.statusAtendimento,
 		// Canal de fulfillment gerenciado (ex.: iFood). Null = venda interna/fluxo local puro.
@@ -95,7 +99,7 @@ export function mapSaleRowToFulfillmentCard(sale: SaleFulfillmentRow) {
 				dataPrevisao: transaction.dataPrevisao ?? null,
 				provedorStatus: transaction.provedorStatus,
 			})),
-			saleTotal: sale.valorTotal,
+			saleTotal: resolveSaleAmountDue(sale),
 			now,
 		}),
 		pagamentos: classification.todas,
@@ -109,6 +113,7 @@ export function mapSaleRowToFulfillmentCard(sale: SaleFulfillmentRow) {
 			processamentoOrigem: sale.processamentoOrigem ?? null,
 			tabId: sale.tabId ?? null,
 			valorTotal: sale.valorTotal,
+			impostosAcrescidosTotal: sale.impostosAcrescidosTotal,
 			documentosFiscais: sale.documentosFiscais,
 			transacoes: rawTransactions.map((transaction) => ({
 				valor: transaction.valor,

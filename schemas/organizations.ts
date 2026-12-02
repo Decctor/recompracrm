@@ -134,6 +134,17 @@ export const OrganizationDefaultsSchema = z.object({
 				debitoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de débito padrão de vendas." }).nullable(),
 				creditoContaId: z.string({ invalid_type_error: "Tipo não válido para a conta de crédito padrão de vendas." }).nullable(),
 				creditoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de crédito padrão de vendas." }).nullable(),
+				// Segundo crédito da venda: impostos cobrados do cliente por fora do preço (ICMS-ST da NF-e
+				// com ST) não são receita da loja — são repassados ao fisco. `.default(null)` pelo mesmo
+				// motivo dos campos extras de compras (configurações antigas não trazem a chave).
+				creditoImpostosAcrescidosContaId: z
+					.string({ invalid_type_error: "Tipo não válido para a conta de crédito de impostos acrescidos de vendas." })
+					.nullable()
+					.default(null),
+				creditoImpostosAcrescidosContaKey: z
+					.string({ invalid_type_error: "Tipo não válido para a chave da conta de crédito de impostos acrescidos de vendas." })
+					.nullable()
+					.default(null),
 			}),
 			// A compra é o único lançamento padrão com mais de um débito: o valor devido ao fornecedor se
 			// reparte entre estoque, crédito tributário e despesa do período conforme o `tratamento` de cada

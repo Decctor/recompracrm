@@ -80,6 +80,19 @@ export const SaleCapiMetadataSchema = z.object({
 export type TSaleCapiMetadata = z.infer<typeof SaleCapiMetadataSchema>;
 
 /**
+ * Impostos que a venda cobra do cliente POR FORA do preço dos itens (`sales.impostosAcrescidos`):
+ * hoje o ICMS-ST e o FCP-ST da NF-e com substituição tributária. Não entram em `valorTotal` (que é o
+ * valor comercial: base de cashback, metas, descontos e da derivação de desconto/outras despesas do
+ * fiscal) — o valor a receber é `valorTotal + impostosAcrescidosTotal` (lib/sales/amount-due.ts).
+ * Calculado no servidor pelo motor fiscal na criação/edição da venda; nunca aceito do cliente.
+ */
+export const SaleAddedTaxesSchema = z.object({
+	icmsSt: z.number({ required_error: "Valor do ICMS-ST não informado.", invalid_type_error: "Tipo não válido para o valor do ICMS-ST." }),
+	fcpSt: z.number({ required_error: "Valor do FCP-ST não informado.", invalid_type_error: "Tipo não válido para o valor do FCP-ST." }),
+});
+export type TSaleAddedTaxes = z.infer<typeof SaleAddedTaxesSchema>;
+
+/**
  * Metadados de venda de canal de integração (ex.: iFood) — detalhamento que não cabe nas colunas
  * da venda mas é necessário para o fiscal (frete próprio, descontos por patrocinador) e para a
  * conciliação do repasse (taxas do canal). Escrito uma vez pela ingestão; null em vendas internas.

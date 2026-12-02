@@ -1,5 +1,6 @@
 "use client";
 
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import type { TPatchSalesFulfillmentInput, TSalesFulfillmentCard } from "@/app/api/sales/fulfillment/route";
 import { SalesSessionPicker, useOpenSalesSessionSelection } from "@/components/CashSessions/SalesSessionPicker";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
@@ -44,7 +45,7 @@ export function StageTransitionConfirmationMenu({
 	onCancel,
 }: StageTransitionConfirmationMenuProps) {
 	// Fiado em aberto cobre a entrega e fica para o recebimento de fiado: não é perguntado aqui.
-	const coverage = resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: card.valorTotal });
+	const coverage = resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: resolveSaleAmountDue(card) });
 	const editablePayments = card.pagamentos.filter((payment) => payment.editavel && payment.metodo !== STORE_CREDIT_METHOD);
 	const isPaid = coverage.isCovered;
 	const hasOpenStoreCredit = coverage.valorFiadoEmAberto > 0;

@@ -161,6 +161,16 @@ export const FISCAL_PROBLEM_SPECS = {
 		reenviavel: true,
 		resolvidoAutomaticamente: false,
 	},
+	IMPOSTOS_ACRESCIDOS_DIVERGENTES: {
+		codigo: "IMPOSTOS_ACRESCIDOS_DIVERGENTES",
+		origem: "PRONTIDAO",
+		categoria: "TRIBUTARIO",
+		acaoSugerida:
+			"Edite a venda com a emissão de NF-e ligada para recalcular o ICMS-ST cobrado do cliente, ou revise o tratamento fiscal do produto.",
+		alvo: "VENDA",
+		reenviavel: true,
+		resolvidoAutomaticamente: false,
+	},
 	VENDA_SEM_LANCAMENTO: {
 		codigo: "VENDA_SEM_LANCAMENTO",
 		origem: "PRONTIDAO",
@@ -334,6 +344,7 @@ const MESSAGE_PATTERNS: MessagePattern[] = [
 	},
 	{ pattern: /CPF ou CNPJ v[aá]lido para o destinat[aá]rio/i, code: "CLIENTE_SEM_DOCUMENTO" },
 	{ pattern: /certificado/i, code: "CERTIFICADO_INVALIDO" },
+	{ pattern: /ICMS-ST .*cobrado na venda/i, code: "IMPOSTOS_ACRESCIDOS_DIVERGENTES" },
 	{ pattern: /soma dos pagamentos e maior/i, code: "PAGAMENTOS_EXCEDENTES" },
 	{ pattern: /soma dos pagamentos/i, code: "PAGAMENTOS_INSUFICIENTES" },
 	{ pattern: /Lan[cç]amento cont[aá]bil da venda/i, code: "VENDA_SEM_LANCAMENTO" },

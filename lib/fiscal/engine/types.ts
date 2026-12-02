@@ -4,6 +4,7 @@ import type {
 	TFiscalOperationFinalityEnum,
 	TFiscalPisCofinsCstEnum,
 	TFiscalProductOriginEnum,
+	TFiscalSaleDestinationEnum,
 	TFiscalTaxRuleScopeEnum,
 } from "@/schemas/enums";
 import type { TFiscalTaxGroupEntity, TFiscalTaxGroupRuleEntity } from "@/services/drizzle/schema";
@@ -23,6 +24,8 @@ export type TFiscalTaxScenario = {
 	consumidorFinal: boolean;
 	finalidade: TFiscalOperationFinalityEnum;
 	indicadorDestinatario: TFiscalClientTaxIndicatorEnum;
+	// Destinacao da mercadoria: sempre o espelho de `consumidorFinal`, mas no vocabulario das regras.
+	destinacao: TFiscalSaleDestinationEnum;
 };
 
 // Configuracao tributaria efetiva apos aplicar a regra mais especifica sobre os defaults do grupo.

@@ -1,6 +1,6 @@
 import { paymentCharges } from "./payment-charges";
 import { fiscalSaleDestinationEnum, fiscalCreditDecisionEnum } from "./enums";
-import type { TSaleCapiMetadata, TSaleIntegrationMetadata } from "@/schemas/sales";
+import type { TSaleAddedTaxes, TSaleCapiMetadata, TSaleIntegrationMetadata } from "@/schemas/sales";
 import { relations, sql } from "drizzle-orm";
 import { boolean, check, doublePrecision, index, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { campaignConversions } from "./campaign-conversions";
@@ -38,6 +38,10 @@ export const sales = newTable(
 		// value "modifiers"
 		descontosTotal: doublePrecision("descontos_total"), // sum of everything that reduces the total "expected" value
 		acrescimosTotal: doublePrecision("acrescimos_total"), // sum of everything that increases the total "expected" value
+		// Impostos cobrados do cliente por fora do preço (ICMS-ST/FCP-ST da NF-e com ST). Fora de
+		// `valorTotal`; o valor a receber é valorTotal + impostosAcrescidosTotal (lib/sales/amount-due.ts).
+		impostosAcrescidos: jsonb("impostos_acrescidos").$type<TSaleAddedTaxes>(),
+		impostosAcrescidosTotal: doublePrecision("impostos_acrescidos_total").default(0).notNull(),
 
 		custoTotal: doublePrecision("custo_total").notNull(),
 		vendedorNome: text("vendedor_nome").notNull(),

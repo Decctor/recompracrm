@@ -85,6 +85,8 @@ export const CupomVendaDadosSchema = z.object({
 		descontoGeral: z.number({ invalid_type_error: "Tipo não válido para o desconto geral." }).optional().nullable(),
 		acrescimos: z.number({ invalid_type_error: "Tipo não válido para os acréscimos." }).optional().nullable(),
 		taxaEntrega: z.number({ invalid_type_error: "Tipo não válido para a taxa de entrega." }).optional().nullable(),
+		// ICMS-ST cobrado junto (NF-e com ST): já incluído em `valorFinal`, discriminado na linha própria.
+		impostosAcrescidos: z.number({ invalid_type_error: "Tipo não válido para os impostos acrescidos." }).optional().nullable(),
 		valorFinal: z.number({
 			required_error: "Valor final da venda não informado.",
 			invalid_type_error: "Tipo não válido para o valor final da venda.",
@@ -362,6 +364,7 @@ export function renderCupomVendaHtml(dados: TCupomVendaDados) {
 		${taxaEntrega > 0 ? renderLinha("Taxa de entrega", formatToMoney(taxaEntrega)) : ""}
 		${cupom?.taxaEntregaIsenta ? renderLinha(`Entrega (cupom ${cupom.codigo ?? cupom.titulo ?? ""})`.replace(" )", ")"), "GRÁTIS") : ""}
 		${acrescimos > 0 ? renderLinha("Acréscimo", formatToMoney(acrescimos)) : ""}
+		${(venda.impostosAcrescidos ?? 0) > 0 ? renderLinha("ICMS-ST", formatToMoney(venda.impostosAcrescidos ?? 0)) : ""}
 	</div>
 	<div class="sep fina"></div>
 	<div class="bloco">${renderLinha("TOTAL", formatToMoney(venda.valorFinal), { destaque: true })}${

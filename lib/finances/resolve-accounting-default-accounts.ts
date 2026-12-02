@@ -11,7 +11,10 @@ import createHttpError from "http-errors";
 
 export type TAccountingEntryDefaultsKind = keyof typeof RecompraCRMDefaultAccountingDefaults.lancamentosPadrao;
 
-type TAccountingEntryDefaultsBlock = TOrganizationDefaults["contabilidade"]["lancamentosPadrao"]["vendas"];
+type TAccountingEntryDefaultsBlock = Pick<
+	TOrganizationDefaults["contabilidade"]["lancamentosPadrao"]["vendas"],
+	"debitoContaId" | "debitoContaKey" | "creditoContaId" | "creditoContaKey"
+>;
 
 const KIND_LABELS: Record<TAccountingEntryDefaultsKind, string> = {
 	vendas: "vendas",
@@ -152,4 +155,37 @@ export async function resolveAccountingDefaultAccountIds({
 		);
 
 	return { debitAccountId, creditAccountId };
+}
+
+/**
+ * Conta do segundo crédito da venda: impostos cobrados por fora do preço (ICMS-ST da NF-e com ST),
+ * que são do fisco e não receita da loja. Só é chamada quando a venda tem imposto acrescido.
+ * Configuração → chave (seed `obrigacoes_tributarias`) → código no plano → conta criada a partir do
+ * seed: organizações antigas não têm o campo, e uma venda no PDV não pode falhar por isso.
+ */
+export async function resolveSaleAddedTaxesAccountId({ trx, orgId }: { trx: DBTransaction; orgId: string }): Promise<string> {
+	const organization = await trx.query.organizations.findFirst({
+		where: (fields, { eq }) => eq(fields.id, orgId),
+		columns: { configuracao: true },
+	});
+	if (!organization) throw new createHttpError.NotFound("Organização não encontrada.");
+	const defaults = organization.configuracao.defaults.contabilidade.lancamentosPadrao.vendas as
+		| Partial<TOrganizationDefaults["contabilidade"]["lancamentosPadrao"]["vendas"]>
+		| undefined;
+	if (defaults?.creditoImpostosAcrescidosContaId) return defaults.creditoImpostosAcrescidosContaId;
+
+	const key = defaults?.creditoImpostosAcrescidosContaKey ?? RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.creditoImpostosAcrescidosKey;
+	const code = getDefaultAccountChartCodeByKey(key);
+	const existing = code
+		? await trx.query.accountsCharts.findFirst({
+				where: (fields, { and, eq }) => and(eq(fields.organizacaoId, orgId), eq(fields.codigo, code)),
+				columns: { id: true },
+			})
+		: null;
+	const accountId = existing?.id ?? (await provisionSeedAccountChart({ trx, orgId, key }));
+	if (!accountId)
+		throw new createHttpError.BadRequest(
+			"Conta contábil de impostos acrescidos de vendas não configurada. Defina-a nas configurações da organização.",
+		);
+	return accountId;
 }

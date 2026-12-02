@@ -1,4 +1,5 @@
 import { processSalePreparationTicketAutoPrintIfEligible } from "@/lib/desktop-agent/auto-print";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { db } from "@/services/drizzle";
 import { financialTransactions, saleItems, sales } from "@/services/drizzle/schema";
 import type { TOrganizationEntity } from "@/services/drizzle/schema";
@@ -76,7 +77,7 @@ export async function processSaleAttendanceStatusChange(input: ProcessSaleAttend
 	const coverage = requiresPhysicalOut
 		? resolveDeliveryPaymentCoverage({
 				transactions: sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras),
-				saleTotal: sale.valorTotal,
+				saleTotal: resolveSaleAmountDue(sale),
 			})
 		: null;
 	const needsSettlement = coverage != null && !coverage.isCovered;

@@ -1,5 +1,5 @@
 import { reverseSaleCashback } from "@/lib/cashback/reverse-sale-cashback";
-import { writeDefaultAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
+import { buildReversalAccountingEntryLines, syncAccountingEntryLines, writeDefaultAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
 import { cancelCouponRedemption } from "@/lib/coupons/redemption";
 import { registerRefundCashMovement, resolveCashRefundSession } from "@/lib/sales-sessions";
 import { saleFiscalDocumentsAllowCancellation } from "@/lib/sales/sale-editability";
@@ -243,15 +243,35 @@ export async function processConfirmedSaleCancellation({
 				})
 				.returning({ id: accountingEntries.id });
 
-			if (reversalEntry?.id)
-				await writeDefaultAccountingEntryLines({
-					trx: tx,
-					organizationId,
-					accountingEntryId: reversalEntry.id,
-					entryValue: originalEntry.valor,
-					debitAccountId: originalEntry.idContaCredito,
-					creditAccountId: originalEntry.idContaDebito,
-				});
+			if (reversalEntry?.id) {
+				// Venda com ICMS-ST cobrado junto tem partida composta (receita + obrigações tributárias):
+				// o estorno inverte linha a linha, senão o ST voltaria inteiro contra a receita.
+				const originalLines =
+					(sale.impostosAcrescidosTotal ?? 0) > 0
+						? await tx.query.accountingEntryLines.findMany({
+								where: (fields, { and, eq }) => and(eq(fields.lancamentoContabilId, originalEntry.id), eq(fields.organizacaoId, organizationId)),
+								orderBy: (fields, { asc }) => asc(fields.ordem),
+							})
+						: [];
+				if (originalLines.length > 2) {
+					const reversal = buildReversalAccountingEntryLines({ lines: originalLines });
+					await syncAccountingEntryLines({
+						trx: tx,
+						organizationId,
+						accountingEntryId: reversalEntry.id,
+						entryValue: reversal.entryValue,
+						lines: reversal.lines,
+					});
+				} else
+					await writeDefaultAccountingEntryLines({
+						trx: tx,
+						organizationId,
+						accountingEntryId: reversalEntry.id,
+						entryValue: originalEntry.valor,
+						debitAccountId: originalEntry.idContaCredito,
+						creditAccountId: originalEntry.idContaDebito,
+					});
+			}
 
 			// Saída de dinheiro do caixa na sessão atual, refletindo o estorno na gaveta.
 			for (const charge of charges.filter((row) => row.status === "CONSUMIDA")) {

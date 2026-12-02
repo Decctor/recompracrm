@@ -34,6 +34,18 @@ export function getFiscalCreditChoiceProblems({
 	return problems;
 }
 
+const CSOSN_FAMILIES = {
+	PROPRIO: ["101", "102"],
+	SUBSTITUTO: ["201", "202"],
+} as const;
+type TCsosnFamily = keyof typeof CSOSN_FAMILIES;
+
+function getCsosnFamily(csosn: string | null | undefined): TCsosnFamily | null {
+	if (csosn === "101" || csosn === "102") return "PROPRIO";
+	if (csosn === "201" || csosn === "202") return "SUBSTITUTO";
+	return null;
+}
+
 export function resolveSimplesCreditConfig({
 	config,
 	scenario,
@@ -46,7 +58,7 @@ export function resolveSimplesCreditConfig({
 	config: TEffectiveTaxConfig;
 	scenario: TFiscalTaxScenario;
 	decision: TFiscalSaleChoices["fiscalCreditoIcms"];
-	group: { csosnComCredito?: string | null; csosnSemCredito?: string | null };
+	group: { csosn?: string | null; csosnComCredito?: string | null; csosnSemCredito?: string | null };
 	rate?: { percentual: number } | null;
 	produtoId: string;
 	errors: TFiscalValidationError[];
@@ -61,16 +73,21 @@ export function resolveSimplesCreditConfig({
 	}
 	const withCredit = decision === "COM_CREDITO";
 	const target = withCredit ? group.csosnComCredito : group.csosnSemCredito;
-	const family = ["101", "102"].includes(base) ? ["101", "102"] : ["201", "202"];
+	// O CSOSN com/sem crédito do grupo é escolhido para o enquadramento padrão do grupo. Uma regra
+	// pode trocar a família (ex.: 102 no consumo, 202 com ST na revenda): a decisão de crédito
+	// continua valendo e é aplicada na família que a regra definiu (101↔201, 102↔202).
+	const effectiveFamily = getCsosnFamily(base) ?? "PROPRIO";
+	const groupFamily = getCsosnFamily(group.csosn) ?? effectiveFamily;
 	const allowed = withCredit ? ["101", "201"] : ["102", "202"];
-	if (!target || !family.includes(target) || !allowed.includes(target)) {
+	if (!target || !(CSOSN_FAMILIES[groupFamily] as readonly string[]).includes(target) || !allowed.includes(target)) {
 		error("CREDITO_SN_ENQUADRAMENTO_AUSENTE", `Configure o CSOSN ${withCredit ? "com" : "sem"} crédito do grupo, compatível com o tratamento do item.`);
 		return { ...config, percentualCreditoSn: null };
 	}
+	const resolved = CSOSN_FAMILIES[effectiveFamily][(CSOSN_FAMILIES[groupFamily] as readonly string[]).indexOf(target)];
 	if (withCredit && (!rate || !Number.isFinite(rate.percentual) || rate.percentual <= 0 || rate.percentual > 100))
 		error("CREDITO_SN_COMPETENCIA_AUSENTE", "Cadastre o percentual de crédito do grupo para a competência da emissão.");
 	if (withCredit && scenario.consumidorFinal) error("CREDITO_SN_CONSUMIDOR_FINAL", "Operação com crédito não pode ser destinada a consumo final.");
-	return { ...config, csosn: target as TEffectiveTaxConfig["csosn"], percentualCreditoSn: withCredit ? (rate?.percentual ?? null) : null };
+	return { ...config, csosn: resolved as TEffectiveTaxConfig["csosn"], percentualCreditoSn: withCredit ? (rate?.percentual ?? null) : null };
 }
 
 export function buildSimplesCreditSummary(

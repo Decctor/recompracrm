@@ -1,4 +1,5 @@
 import { appApiHandler } from "@/lib/app-api";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { canExportClients } from "@/lib/permissions/sensitive-data";
 import type { TAuthUserSession } from "@/lib/authentication/types";
@@ -84,6 +85,7 @@ async function getSalesExport({ input, sessionUser }: { input: TGetSalesExportIn
 						statusVenda: true,
 						processamentoOrigem: true,
 						valorTotal: true,
+						impostosAcrescidosTotal: true,
 						descontosTotal: true,
 						acrescimosTotal: true,
 						vendedorNome: true,
@@ -133,7 +135,7 @@ async function getSalesExport({ input, sessionUser }: { input: TGetSalesExportIn
 			const documentoPrincipal = resolvePrimarySaleFiscalDocument(documentos);
 			erp = {
 				financeiro: {
-					status: computeSaleFinancialStatus({ transactions: transacoes, saleTotal: sale.valorTotal, now }),
+					status: computeSaleFinancialStatus({ transactions: transacoes, saleTotal: resolveSaleAmountDue(sale), now }),
 					pagamentosResumo: buildSalePaymentsSummary(pagamentos, trocos),
 					// Líquido: quem soma a coluna quer o que entrou no caixa, não o que passou por ele. O
 					// troco devolvido aparece discriminado em PAGAMENTOS, então a subtração é auditável.

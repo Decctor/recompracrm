@@ -8,12 +8,16 @@ function ruleMatchesScenario(rule: TFiscalTaxGroupRuleEntity, scenario: TFiscalT
 	if (rule.ufDestino && rule.ufDestino.toUpperCase() !== scenario.ufDestino.toUpperCase()) return false;
 	if (rule.indicadorDestinatario && rule.indicadorDestinatario !== scenario.indicadorDestinatario) return false;
 	if (rule.finalidade && rule.finalidade !== scenario.finalidade) return false;
+	if (rule.destinacao && rule.destinacao !== scenario.destinacao) return false;
 	return true;
 }
 
-// Quanto mais dimensoes especificas a regra fixa, maior a prioridade.
+// Quanto mais dimensoes especificas a regra fixa, maior a prioridade. A destinacao pesa mais que
+// todas as outras juntas: ela troca o enquadramento inteiro (ex.: ST so na revenda), enquanto UF,
+// destinatario e finalidade refinam um enquadramento ja escolhido.
 function ruleSpecificityScore(rule: TFiscalTaxGroupRuleEntity): number {
 	let score = 0;
+	if (rule.destinacao) score += 8;
 	if (rule.ufDestino) score += 4;
 	if (rule.indicadorDestinatario) score += 2;
 	if (rule.finalidade) score += 1;

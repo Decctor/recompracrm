@@ -1,4 +1,5 @@
 import { listSessionPaymentTerminalPendencies } from "./payment-terminal-pendencies";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { computeSessionExpectedByMethod } from "./compute-session-expected-by-method";
 import { classifyDrawerMovement } from "./drawer-movements";
 import type { TSessionCashSaleReceipt, TSessionMovement } from "./session-method-lines";
@@ -35,7 +36,7 @@ export async function getSalesSessionDetail({ orgId, sessionId }: { orgId: strin
 			conferidaPorUsuario: { columns: { id: true, nome: true } },
 			conferencias: true,
 			vendas: {
-				columns: { id: true, valorTotal: true, dataVenda: true, vendedorId: true, vendedorNome: true },
+				columns: { id: true, valorTotal: true, impostosAcrescidosTotal: true, dataVenda: true, vendedorId: true, vendedorNome: true },
 				with: { cliente: { columns: { id: true, nome: true } } },
 			},
 		},
@@ -137,7 +138,7 @@ export async function getSalesSessionDetail({ orgId, sessionId }: { orgId: strin
 				valor: financialTransactions.valor,
 				modificadoresMetadata: financialTransactions.modificadoresMetadata,
 				dataVenda: sales.dataVenda,
-				valorVenda: sales.valorTotal,
+				valorVenda: sql<number>`${sales.valorTotal} + ${sales.impostosAcrescidosTotal}`,
 				clienteNome: clients.nome,
 			})
 			.from(financialTransactions)
@@ -212,7 +213,7 @@ export async function getSalesSessionDetail({ orgId, sessionId }: { orgId: strin
 	const partialsBySale = new Map(partialsElsewhere.map((row) => [row.vendaId, Number(row.valor)]));
 	const vendas = found.vendas.map((venda) => {
 		const valorRecebidoOutroCaixa = Math.round((partialsBySale.get(venda.id) ?? 0) * 100) / 100;
-		return { ...venda, valorRecebidoOutroCaixa, valorNoCaixa: Math.round((venda.valorTotal - valorRecebidoOutroCaixa) * 100) / 100 };
+		return { ...venda, valorRecebidoOutroCaixa, valorNoCaixa: Math.round((resolveSaleAmountDue(venda) - valorRecebidoOutroCaixa) * 100) / 100 };
 	});
 
 	return { ...found, vendas, resumoEsperado, pendenciasFiscais, pendenciasMaquininha, movimentos, recebimentosDinheiro };

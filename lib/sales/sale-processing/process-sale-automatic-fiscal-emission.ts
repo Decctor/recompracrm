@@ -1,4 +1,5 @@
 import { getErrorMessage } from "@/lib/errors";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { resolveAutoEmissionSchedule } from "@/lib/fiscal/auto-emission-delay";
 import { isSaleCoveredForFiscalEmission, resolveAutoEmissionException, resolveAutoEmissionPaymentMethods } from "@/lib/fiscal/auto-emission-policy";
 import { sendScheduledAutoEmissionToQueue } from "@/lib/fiscal/auto-emission-queue";
@@ -152,7 +153,7 @@ export async function processSaleAutomaticFiscalEmissionIfEligible({
 	const isManagedSale = sale.processamentoOrigem === "EXTERNO" && isManagedFulfillmentSaleModel(sale.modelo);
 	const isPaidForFiscal =
 		financialState.isFullyPaid ||
-		isSaleCoveredForFiscalEmission({ transactions: financialState.transactions, saleTotal: sale.valorTotal }) ||
+		isSaleCoveredForFiscalEmission({ transactions: financialState.transactions, saleTotal: resolveSaleAmountDue(sale) }) ||
 		(isManagedSale && isManagedSaleCustomerPaid({ financialState, saleTotal: sale.valorTotal }));
 	if (sale.statusVenda !== "CONFIRMADA" || sale.statusAtendimento !== "ENTREGUE" || !isPaidForFiscal) {
 		return { status: "NAO_SOLICITADO" as const, reason: "VENDA_NAO_ELEGIVEL" as const };

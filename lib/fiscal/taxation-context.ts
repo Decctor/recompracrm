@@ -68,20 +68,23 @@ export function buildSaleScenario(context: TFiscalTaxationContext): TFiscalTaxSc
 	const ufDestino = isNfce ? ufOrigem : (readDestinatarioUf(context) ?? ufOrigem);
 	const escopo = ufOrigem && ufDestino && ufOrigem !== ufDestino ? "INTERESTADUAL" : "INTRAESTADUAL";
 
+	const consumidorFinal =
+		context.organizacao.fiscalConfiguracao?.operacoesRevenda?.habilitada &&
+		context.operacao.tipoDocumento === "NFE" &&
+		context.operacao.finalidade === "NORMAL" &&
+		context.venda.fiscalDestinacao
+			? context.venda.fiscalDestinacao === "CONSUMO_FINAL"
+			: context.operacao.consumidorFinal;
+
 	return {
 		regimeTributario: fiscalConfig?.regimeTributario ?? 1,
 		ufOrigem,
 		ufDestino,
 		escopo,
-		consumidorFinal:
-			context.organizacao.fiscalConfiguracao?.operacoesRevenda?.habilitada &&
-			context.operacao.tipoDocumento === "NFE" &&
-			context.operacao.finalidade === "NORMAL" &&
-			context.venda.fiscalDestinacao
-				? context.venda.fiscalDestinacao === "CONSUMO_FINAL"
-				: context.operacao.consumidorFinal,
+		consumidorFinal,
 		finalidade: context.operacao.finalidade,
 		indicadorDestinatario: readDestinatarioIndicador(context),
+		destinacao: consumidorFinal ? "CONSUMO_FINAL" : "REVENDA_INDUSTRIALIZACAO",
 	};
 }
 

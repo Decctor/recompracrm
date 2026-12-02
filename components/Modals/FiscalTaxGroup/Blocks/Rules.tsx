@@ -3,7 +3,13 @@ import SelectInput from "@/components/Inputs/SelectInput";
 import TextInput from "@/components/Inputs/TextInput";
 import { Button } from "@/components/ui/button";
 import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
-import type { TFiscalClientTaxIndicatorEnum, TFiscalIcmsCsosnEnum, TFiscalOperationFinalityEnum, TFiscalTaxRuleScopeEnum } from "@/schemas/enums";
+import type {
+	TFiscalClientTaxIndicatorEnum,
+	TFiscalIcmsCsosnEnum,
+	TFiscalOperationFinalityEnum,
+	TFiscalSaleDestinationEnum,
+	TFiscalTaxRuleScopeEnum,
+} from "@/schemas/enums";
 import type { TUseFiscalTaxGroupState } from "@/state-hooks/use-fiscal-tax-group-state";
 import { Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { CSOSN_OPTIONS } from "./Icms";
@@ -24,6 +30,17 @@ const FINALITY_OPTIONS: { id: TFiscalOperationFinalityEnum; value: TFiscalOperat
 	{ id: "COMPLEMENTAR", value: "COMPLEMENTAR", label: "COMPLEMENTAR" },
 	{ id: "AJUSTE", value: "AJUSTE", label: "AJUSTE" },
 	{ id: "DEVOLUCAO", value: "DEVOLUCAO", label: "DEVOLUÇÃO" },
+];
+
+const DESTINATION_OPTIONS: { id: TFiscalSaleDestinationEnum; value: TFiscalSaleDestinationEnum; label: string }[] = [
+	{ id: "CONSUMO_FINAL", value: "CONSUMO_FINAL", label: "CONSUMO FINAL" },
+	{ id: "REVENDA_INDUSTRIALIZACAO", value: "REVENDA_INDUSTRIALIZACAO", label: "REVENDA OU INDUSTRIALIZAÇÃO" },
+];
+
+type TStOverrideOption = "COM_ST" | "SEM_ST";
+const ST_OPTIONS: { id: TStOverrideOption; value: TStOverrideOption; label: string }[] = [
+	{ id: "COM_ST", value: "COM_ST", label: "COM SUBSTITUIÇÃO TRIBUTÁRIA" },
+	{ id: "SEM_ST", value: "SEM_ST", label: "SEM SUBSTITUIÇÃO TRIBUTÁRIA" },
 ];
 
 type FiscalTaxGroupRulesBlockProps = {
@@ -94,6 +111,15 @@ export default function FiscalTaxGroupRulesBlock({ regras, addRegra, updateRegra
 							</div>
 						</div>
 
+						<SelectInput
+							label="DESTINAÇÃO (OPCIONAL)"
+							value={regra.destinacao ?? null}
+							options={DESTINATION_OPTIONS}
+							resetOptionLabel="QUALQUER"
+							handleChange={(value) => updateRegra({ index, regra: { destinacao: value as TFiscalSaleDestinationEnum } })}
+							onReset={() => updateRegra({ index, regra: { destinacao: null } })}
+						/>
+
 						<div className="w-full flex items-start gap-2 flex-col lg:flex-row">
 							<div className="w-full lg:w-1/2">
 								<SelectInput
@@ -121,6 +147,65 @@ export default function FiscalTaxGroupRulesBlock({ regras, addRegra, updateRegra
 							placeholder="Herdar do grupo se vazio"
 							handleChange={(value) => updateRegra({ index, regra: { aliquotaIcms: value } })}
 						/>
+
+						<SelectInput
+							label="SUBSTITUIÇÃO TRIBUTÁRIA (OPCIONAL)"
+							value={regra.temSubstituicaoTributaria == null ? null : regra.temSubstituicaoTributaria ? "COM_ST" : "SEM_ST"}
+							options={ST_OPTIONS}
+							resetOptionLabel="HERDAR DO GRUPO"
+							handleChange={(value) => updateRegra({ index, regra: { temSubstituicaoTributaria: value === "COM_ST" } })}
+							onReset={() => updateRegra({ index, regra: { temSubstituicaoTributaria: null } })}
+						/>
+
+						{regra.temSubstituicaoTributaria ? (
+							<div className="w-full flex flex-col gap-2">
+								<p className="text-xs font-medium text-muted-foreground">
+									Campos vazios herdam do grupo. O ICMS-ST é calculado sobre o valor da operação com o MVA e somado ao total da nota.
+								</p>
+								<div className="w-full flex items-start gap-2 flex-col lg:flex-row">
+									<div className="w-full lg:w-1/2">
+										<NumberInput
+											label="MVA (%)"
+											value={regra.mvaSt}
+											placeholder="Ex.: 25"
+											handleChange={(value) => updateRegra({ index, regra: { mvaSt: value } })}
+										/>
+									</div>
+									<div className="w-full lg:w-1/2">
+										<NumberInput
+											label="ALÍQUOTA INTERNA DO DESTINO (%)"
+											value={regra.aliquotaInternaDestino}
+											placeholder="Ex.: 18"
+											handleChange={(value) => updateRegra({ index, regra: { aliquotaInternaDestino: value } })}
+										/>
+									</div>
+								</div>
+								<div className="w-full flex items-start gap-2 flex-col lg:flex-row">
+									<div className="w-full lg:w-1/2">
+										<NumberInput
+											label="ALÍQUOTA DE ICMS-ST (%)"
+											value={regra.aliquotaIcmsSt}
+											placeholder="Opcional — usa a interna do destino se vazio"
+											handleChange={(value) => updateRegra({ index, regra: { aliquotaIcmsSt: value } })}
+										/>
+									</div>
+									<div className="w-full lg:w-1/2">
+										<NumberInput
+											label="REDUÇÃO DA BASE DE ST (%)"
+											value={regra.percentualReducaoBcSt}
+											placeholder="Ex.: 0"
+											handleChange={(value) => updateRegra({ index, regra: { percentualReducaoBcSt: value } })}
+										/>
+									</div>
+								</div>
+								<NumberInput
+									label="ALÍQUOTA DE FCP-ST (%)"
+									value={regra.aliquotaFcpSt}
+									placeholder="Ex.: 0 — FCP retido por ST"
+									handleChange={(value) => updateRegra({ index, regra: { aliquotaFcpSt: value } })}
+								/>
+							</div>
+						) : null}
 					</div>
 				);
 			})}
@@ -136,6 +221,7 @@ export default function FiscalTaxGroupRulesBlock({ regras, addRegra, updateRegra
 							ufDestino: null,
 							indicadorDestinatario: null,
 							finalidade: null,
+							destinacao: null,
 							csosn: null,
 							cfop: null,
 							aliquotaIcms: null,

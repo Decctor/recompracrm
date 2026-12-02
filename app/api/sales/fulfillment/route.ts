@@ -38,6 +38,7 @@ const FULFILLMENT_CARD_COLUMNS = {
 	id: true,
 	idExterno: true,
 	valorTotal: true,
+	impostosAcrescidosTotal: true,
 	statusVenda: true,
 	statusAtendimento: true,
 	entregaModalidade: true,

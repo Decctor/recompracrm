@@ -58,6 +58,7 @@ export default function ControlFiscalTaxGroup({ taxGroupId, closeModal, callback
 				ufDestino: regra.ufDestino,
 				indicadorDestinatario: regra.indicadorDestinatario,
 				finalidade: regra.finalidade,
+				destinacao: regra.destinacao,
 				csosn: regra.csosn,
 				cfop: regra.cfop,
 				aliquotaIcms: regra.aliquotaIcms,

@@ -1,4 +1,5 @@
 import { calculateAccumulatedCashbackValue } from "@/lib/cashback/accumulation";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { getManagedChannelIntegrationMetadata } from "@/lib/sales/fulfillment-channels/policy";
 import { getSaleChangeTotal } from "@/lib/sales/sale-change";
 import { formatModifierGroupName } from "@/lib/sales/sale-item-modifier-groups";
@@ -77,6 +78,7 @@ export async function buildCupomVendaDados({
 				dataVenda: true,
 				statusVenda: true,
 				valorTotal: true,
+				impostosAcrescidosTotal: true,
 				descontosTotal: true,
 				acrescimosTotal: true,
 				clienteId: true,
@@ -161,6 +163,8 @@ export async function buildCupomVendaDados({
 	const saleTotal = draftAdjustments
 		? Math.round((Math.max(0, sale.valorTotal - draftAdjustments.descontoGeral) + draftAdjustments.acrescimoGeral) * 100) / 100
 		: sale.valorTotal;
+	// O que o cliente paga: o total comercial (base do subtotal e do cashback) + ICMS-ST cobrado junto.
+	const amountDue = draftAdjustments ? saleTotal : resolveSaleAmountDue(sale);
 
 	const clienteId = sale.clienteId;
 	const [logoDataUrl, cupomResgatado, program, totalCompras] = await Promise.all([
@@ -333,11 +337,12 @@ export async function buildCupomVendaDados({
 			descontoGeral,
 			acrescimos: acrescimosGenericos,
 			taxaEntrega,
-			valorFinal: saleTotal,
+			impostosAcrescidos: draftAdjustments ? null : sale.impostosAcrescidosTotal || null,
+			valorFinal: amountDue,
 			pagamentos: pagamentosCupom,
 			troco: pagamentosCanal.length === 0 && trocoTotal > 0 ? trocoTotal : null,
 			valorJaPago: valorJaPagoConta > 0 ? valorJaPagoConta : null,
-			valorRestante: valorJaPagoConta > 0 ? Math.max(0, Math.round((saleTotal - valorJaPagoConta) * 100) / 100) : null,
+			valorRestante: valorJaPagoConta > 0 ? Math.max(0, Math.round((amountDue - valorJaPagoConta) * 100) / 100) : null,
 		},
 		cliente: sale.cliente ? { nome: sale.cliente.nome, telefone: sale.cliente.telefone, totalCompras } : null,
 		cupom: cupomResgatado

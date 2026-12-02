@@ -18,6 +18,11 @@ function round2(value: number): number {
 	return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+// CSOSNs de operacao com substituicao tributaria: substituto (201/202/203) ou ja retido (500).
+export function isCsosnSt(csosn: string | null | undefined): boolean {
+	return csosn === "201" || csosn === "202" || csosn === "203" || csosn === "500";
+}
+
 // CSTs de PIS/COFINS tributados ad valorem (aliquota sobre a base). CST 03 e por quantidade
 // (nao suportado); 04-09 sao nao tributados; 49/99 sao "outras operacoes" sem debito
 // (no Simples Nacional o padrao e CST 49 com valor zero, recolhimento no DAS).
@@ -72,6 +77,7 @@ function computeIcms({
 	origemMercadoria,
 	produtoId,
 	cest,
+	stPorCenario,
 	erros,
 }: {
 	config: TEffectiveTaxConfig;
@@ -81,6 +87,8 @@ function computeIcms({
 	origemMercadoria: TFiscalProductOriginEnum;
 	produtoId: string;
 	cest: string | null;
+	// O grupo aplica ST em outro cenario (ex.: so na revenda): CEST sem ST neste cenario e esperado.
+	stPorCenario: boolean;
 	erros: TFiscalValidationError[];
 }): TIcmsTaxResult {
 	let vBC = 0;
@@ -114,7 +122,7 @@ function computeIcms({
 	}
 
 	// Coerencia entre CSOSN de substituicao tributaria e a flag de ST do grupo.
-	const csosnIndicaSt = config.csosn === "201" || config.csosn === "202" || config.csosn === "203" || config.csosn === "500";
+	const csosnIndicaSt = isCsosnSt(config.csosn);
 	if (csosnIndicaSt && !config.temSubstituicaoTributaria) {
 		erros.push({
 			codigo: "CSOSN_ST_INCOERENTE",
@@ -124,9 +132,20 @@ function computeIcms({
 		});
 	}
 
+	// Operacao com ST exige o CEST do item (rejeicao 806 na SEFAZ).
+	const temCest = !!cest && cest.replace(/\D/g, "").length > 0;
+	if (csosnIndicaSt && !temCest) {
+		erros.push({
+			codigo: "CEST_AUSENTE_ST",
+			severidade: "ERRO",
+			mensagem: `CSOSN ${config.csosn} e operacao com substituicao tributaria e exige o CEST do produto. Informe o CEST no perfil fiscal.`,
+			produtoId,
+		});
+	}
+
 	// CEST presente (indicativo de ST) mas CSOSN nao e de ST: provavel enquadramento errado.
 	// Ex.: sorvetes (CEST 23.xxx) revendidos no varejo costumam sair com CSOSN 500, nao 102.
-	if (cest && cest.replace(/\D/g, "").length > 0 && !csosnIndicaSt) {
+	if (temCest && !csosnIndicaSt && !stPorCenario) {
 		erros.push({
 			codigo: "CEST_SEM_CSOSN_ST",
 			severidade: "AVISO",
@@ -216,6 +235,7 @@ export function computeItemTaxation({ scenario, item, group, vTotTrib, configOve
 		origemMercadoria: item.origemMercadoria,
 		produtoId: item.produtoId,
 		cest: item.cest ?? null,
+		stPorCenario: (group.regras ?? []).some((rule) => rule.ativo && (rule.temSubstituicaoTributaria || isCsosnSt(rule.csosn))),
 		erros,
 	});
 	const pis = computeContribuicao({

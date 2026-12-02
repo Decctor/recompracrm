@@ -280,3 +280,40 @@ export async function syncAccountingEntryLines({
 		})),
 	);
 }
+
+/**
+ * Linhas do lançamento VENDA. Sem imposto acrescido é o par padrão (débito a receber, crédito
+ * receita). Com ICMS-ST cobrado junto, o cliente deve `valorTotal + ST`, mas só `valorTotal` é
+ * receita: o ST vira um segundo crédito, na conta de obrigações tributárias.
+ */
+export function buildSaleAccountingEntryLines({
+	debitAccountId,
+	creditAccountId,
+	saleValue,
+	addedTaxes,
+}: {
+	debitAccountId: string;
+	creditAccountId: string;
+	saleValue: number;
+	addedTaxes?: { value: number; accountId: string } | null;
+}): { entryValue: number; lines: TAccountingEntryLineInput[] } {
+	const addedCents = addedTaxes ? moneyToCents(addedTaxes.value) : 0;
+	if (addedCents < 0) throw new Error("Impostos acrescidos da venda não podem ser negativos.");
+	if (!addedTaxes || addedCents === 0)
+		return { entryValue: saleValue, lines: buildDefaultAccountingEntryLines({ debitAccountId, creditAccountId, value: saleValue }) };
+	const entryValue = centsToMoney(moneyToCents(saleValue) + addedCents);
+	const lines: TAccountingEntryLineInput[] = [
+		{ contaContabilId: debitAccountId, natureza: "DEBITO", valor: entryValue, ordem: 0 },
+		{ contaContabilId: creditAccountId, natureza: "CREDITO", valor: saleValue, descricao: "Receita da venda", ordem: 1 },
+		{
+			contaContabilId: addedTaxes.accountId,
+			natureza: "CREDITO",
+			valor: centsToMoney(addedCents),
+			descricao: "Impostos cobrados por fora (ICMS-ST)",
+			ordem: 2,
+			metadados: { origem: "VENDA", tratamento: "IMPOSTOS_ACRESCIDOS" },
+		},
+	];
+	assertAccountingEntryLinesBalanced({ entryValue, lines });
+	return { entryValue, lines };
+}

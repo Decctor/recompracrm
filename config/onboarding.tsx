@@ -156,7 +156,7 @@ export const RecompraCRMDefaultAccountCharts: TOnboardingAccountChartNode[] = [
 
 export const RecompraCRMDefaultAccountingDefaults: {
 	lancamentosPadrao: {
-		vendas: { debitoKey: string; creditoKey: string };
+		vendas: { debitoKey: string; creditoKey: string; creditoImpostosAcrescidosKey: string };
 		compras: { debitoKey: string; creditoKey: string; debitoCreditoTributarioKey: string; debitoDespesaPeriodoKey: string };
 		transferencias: { debitoKey: string; creditoKey: string };
 		perdasEstoque: { debitoKey: string; creditoKey: string };
@@ -165,7 +165,7 @@ export const RecompraCRMDefaultAccountingDefaults: {
 	};
 } = {
 	lancamentosPadrao: {
-		vendas: { debitoKey: "contas_receber", creditoKey: "receitas_operacionais" },
+		vendas: { debitoKey: "contas_receber", creditoKey: "receitas_operacionais", creditoImpostosAcrescidosKey: "obrigacoes_tributarias" },
 		compras: {
 			debitoKey: "estoques",
 			creditoKey: "fornecedores",
@@ -324,6 +324,9 @@ export function buildOrganizationAccountingDefaults(accountIdsByKey: Map<string,
 				debitoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.debitoKey,
 				creditoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.creditoKey) ?? null,
 				creditoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.creditoKey,
+				creditoImpostosAcrescidosContaId:
+					accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.creditoImpostosAcrescidosKey) ?? null,
+				creditoImpostosAcrescidosContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.vendas.creditoImpostosAcrescidosKey,
 			},
 			compras: {
 				debitoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.compras.debitoKey) ?? null,

@@ -106,6 +106,7 @@ async function getSaleForEdit({ input, session }: { input: TGetSaleForEditInput;
 			id: true,
 			idExterno: true,
 			valorTotal: true,
+			impostosAcrescidosTotal: true,
 			descontosTotal: true,
 			acrescimosTotal: true,
 			statusVenda: true,
@@ -192,6 +193,7 @@ async function getSaleForEdit({ input, session }: { input: TGetSaleForEditInput;
 		processamentoOrigem: sale.processamentoOrigem,
 		tabId: sale.tabId,
 		valorTotal: sale.valorTotal,
+		impostosAcrescidosTotal: sale.impostosAcrescidosTotal,
 		documentosFiscais: sale.documentosFiscais,
 		transacoes: rawTransactions,
 	});

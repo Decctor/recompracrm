@@ -1,4 +1,5 @@
 import { ACCOUNTING_ENTRY_BALANCE_TOLERANCE } from "@/lib/finances/accounting-entry-balance";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { getSaleChangeTotal } from "@/lib/sales/sale-change";
 import type { TSaleAttendanceStatusEnum } from "@/schemas/enums";
 
@@ -21,6 +22,8 @@ export type TSaleEditabilityRow = {
 	processamentoOrigem: string | null;
 	tabId?: string | null;
 	valorTotal: number;
+	// ICMS-ST cobrado junto: "recebida" compara o já recebido com o valor a receber, não só o total.
+	impostosAcrescidosTotal?: number | null;
 	// `id`/`documentoOrigemId` alimentam a regra de cancelamento (devolucao autorizada libera a
 	// original); chamadores que nao os carregam continuam validos — sem eles, so os mortos liberam.
 	documentosFiscais: { id?: string; statusInterno: string | null; documentoOrigemId?: string | null }[];
@@ -129,7 +132,7 @@ export function resolveSaleEditability(sale: TSaleEditabilityRow): TSaleEditabil
 
 	if (fiscalBloqueia) {
 		const entregueERecebida =
-			DELIVERED_ATTENDANCE_STATUSES.has(sale.statusAtendimento) && valorMinimoEdicao >= sale.valorTotal - ACCOUNTING_ENTRY_BALANCE_TOLERANCE;
+			DELIVERED_ATTENDANCE_STATUSES.has(sale.statusAtendimento) && valorMinimoEdicao >= resolveSaleAmountDue(sale) - ACCOUNTING_ENTRY_BALANCE_TOLERANCE;
 		if (entregueERecebida) {
 			return { ...base, nivel: "CANCELAMENTO", motivos: ["Venda entregue, recebida e com nota emitida: somente cancelamento com estorno."] };
 		}

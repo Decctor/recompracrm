@@ -1,5 +1,6 @@
 "use client";
 
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import type { TGetSalesFulfillmentOutputDefault, TPatchSalesFulfillmentInput, TSalesFulfillmentCard } from "@/app/api/sales/fulfillment/route";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import { Button } from "@/components/ui/button";
@@ -322,7 +323,7 @@ export default function FulfillmentBoard({ organizationId, organizationConfig, c
 
 	async function handleConfirmDelivery(card: TSalesFulfillmentCard, salesSessionId: string | null) {
 		if (!pendingTransition) return;
-		const settlePendingPayment = !resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: card.valorTotal }).isCovered;
+		const settlePendingPayment = !resolveDeliveryPaymentCoverage({ transactions: card.pagamentos, saleTotal: resolveSaleAmountDue(card) }).isCovered;
 		await commitMove(card, pendingTransition.targetStatus, pendingTransition.previousStatus, {
 			// Fiado em aberto já cobre a entrega: só pede efetivação quando falta pagamento de fato.
 			settlePendingPayment,

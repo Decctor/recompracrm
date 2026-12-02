@@ -58,10 +58,12 @@ function getFinancialStatusCondition({ orgId, statuses, now }: { orgId: string; 
 		lt(financialTransactions.dataPrevisao, now),
 	);
 	const overdueCount = sql<number>`coalesce(sum(case when ${overdueCondition} then 1 else 0 end), 0)`;
+	// Recebida = efetivado cobre o valor a receber (total + ICMS-ST cobrado junto), não só o total.
+	const amountDue = sql<number>`(${sales.valorTotal} + ${sales.impostosAcrescidosTotal})`;
 	const derivedStatus = sql<TSaleFinancialDerivedStatusEnum>`case
-		when ${sales.valorTotal} <= 0 then 'RECEBIDA'
+		when ${amountDue} <= 0 then 'RECEBIDA'
 		when ${receiptCount} = 0 then 'NAO_GERADO'
-		when ${settledTotal} >= ${sales.valorTotal} then 'RECEBIDA'
+		when ${settledTotal} >= ${amountDue} then 'RECEBIDA'
 		when ${settledTotal} > 0 then 'PARCIALMENTE_RECEBIDA'
 		when ${overdueCount} > 0 then 'EM_ATRASO'
 		else 'PENDENTE'

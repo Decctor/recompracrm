@@ -11,6 +11,7 @@ const STUDIO_SALE = {
 	idExterno: "1942",
 	documento: "PED-1942",
 	valorTotal: 289.7,
+	impostosAcrescidosTotal: 0,
 	descontosTotal: 18.5,
 	acrescimosTotal: 12,
 	statusVenda: "CONFIRMADA",

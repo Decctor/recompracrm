@@ -199,7 +199,7 @@ test("NFC-e e devolução não passam pelo fluxo de concessão de crédito por o
 test("itens com ICMS já retido mantêm CSOSN 500 sem contaminar o crédito dos demais", () => {
 	const ctx = context();
 	ctx.venda.itens.push({ ...ctx.venda.itens[0], id: "st", produtoId: "st" });
-	ctx.perfisProdutos.push({ ...ctx.perfisProdutos[0], produtoId: "st", grupoTributarioId: "st" });
+	ctx.perfisProdutos.push({ ...ctx.perfisProdutos[0], produtoId: "st", grupoTributarioId: "st", cest: "0300700" });
 	ctx.gruposTributarios.push({ ...ctx.gruposTributarios[0], id: "st", csosn: "500", temSubstituicaoTributaria: true });
 	const result = computeSaleTaxation(ctx);
 	assert.deepEqual(result.erros, []);
@@ -269,6 +269,7 @@ test("nota sem itens elegíveis exige revisão em vez de emitir texto com crédi
 	const ctx = context();
 	ctx.gruposTributarios[0].csosn = "500";
 	ctx.gruposTributarios[0].temSubstituicaoTributaria = true;
+	ctx.perfisProdutos[0].cest = "0300700";
 	assert.ok(computeSaleTaxation(ctx).erros.some((e) => e.codigo === "CREDITO_SN_SEM_ITENS"));
 });
 
@@ -303,7 +304,7 @@ test("a variante usa seu grupo fiscal, inclusive quando não permite crédito", 
 	const ctx = context();
 	ctx.venda.itens[0].produtoVarianteId = "variant";
 	ctx.perfisProdutos.unshift({ ...ctx.perfisProdutos[0], produtoVarianteId: "unrelated", grupoTributarioId: "group" });
-	ctx.perfisProdutos.push({ ...ctx.perfisProdutos[1], produtoVarianteId: "variant", grupoTributarioId: "st" });
+	ctx.perfisProdutos.push({ ...ctx.perfisProdutos[1], produtoVarianteId: "variant", grupoTributarioId: "st", cest: "0300700" });
 	ctx.gruposTributarios.push({ ...ctx.gruposTributarios[0], id: "st", csosn: "500", temSubstituicaoTributaria: true });
 	assert.equal(computeSaleTaxation(ctx).itens[0].result.icms.csosn, "500");
 	ctx.venda.fiscalCreditoIcms = "SEM_CREDITO";

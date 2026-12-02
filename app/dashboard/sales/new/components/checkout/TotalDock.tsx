@@ -53,7 +53,7 @@ export default function TotalDock({
 	// Restante só aparece quando diz algo que o total já não diz: sem nenhum pagamento lançado ele é
 	// o próprio total, e repetir o mesmo número a dois centímetros de distância é o que diluía a
 	// hierarquia do Resumo.
-	const showRestante = saleState.troco <= 0 && saleState.valorRestante > 0.01 && Math.abs(saleState.valorRestante - saleState.valorFinal) > 0.01;
+	const showRestante = saleState.troco <= 0 && saleState.valorRestante > 0.01 && Math.abs(saleState.valorRestante - saleState.valorAReceber) > 0.01;
 
 	// Linha única e rasa, acima do par valor/CTA: empilhar cada uma sob o número devolveria ao dock a
 	// altura que o layout horizontal existe para economizar.
@@ -168,7 +168,7 @@ export default function TotalDock({
 							isEmpty ? "text-muted-foreground" : "text-foreground",
 						)}
 					>
-						{formatToMoney(saleState.valorFinal)}
+						{formatToMoney(saleState.valorAReceber)}
 					</span>
 				</div>
 

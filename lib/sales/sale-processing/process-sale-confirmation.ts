@@ -3,7 +3,10 @@ import { enforceStoreCreditRelease } from "@/lib/finances/store-credit/authoriza
 import { accumulateCashbackForClient } from "@/lib/cashback/accumulation";
 import { hasCashbackPaymentAccrualRules, resolveSaleAccrual } from "@/lib/cashback/payment-accrual";
 import { loadSaleAccrualPayments } from "@/lib/cashback/sale-accrual-payments";
-import { assertPOSFiscalEmissionReady } from "@/lib/fiscal/document-preview";
+import { assertPOSFiscalEmissionReady, resolvePOSSaleAddedTaxes } from "@/lib/fiscal/document-preview";
+import { resolveSaleAddedTaxesAccountId } from "@/lib/finances/resolve-accounting-default-accounts";
+import { buildSaleAccountingEntryLines, syncAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { captureSaleCampaignEvent } from "@/lib/campaigns/events/handlers/sale-capture";
 import { processConversionAttribution } from "@/lib/conversions/attribution";
 import { publishPendingCampaignEventsSafely } from "@/lib/campaigns/events/queue";
@@ -25,7 +28,6 @@ import { type TResolvedPaymentSplit, LocalPaymentProvider } from "@/lib/payments
 import { buildSaleEntryTitle } from "@/lib/sales/entry-titles";
 import { SALE_CHANGE_TOLERANCE } from "@/lib/sales/sale-change";
 import { validateSalesSessionSeller } from "@/lib/sales-sessions";
-import { writeDefaultAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
 import { db, type DBTransaction } from "@/services/drizzle";
 import {
 	accountingEntries,
@@ -139,12 +141,19 @@ async function reuseAccountingEntry(
 		idContaDebito: string;
 		idContaCredito: string;
 		dataCompetencia: Date;
+		impostosAcrescidos?: { value: number; accountId: string } | null;
 	},
 ) {
+	const { entryValue, lines } = buildSaleAccountingEntryLines({
+		debitAccountId: params.idContaDebito,
+		creditAccountId: params.idContaCredito,
+		saleValue: params.valor,
+		addedTaxes: params.impostosAcrescidos,
+	});
 	const [entry] = await tx
 		.update(accountingEntries)
 		.set({
-			valor: params.valor,
+			valor: entryValue,
 			titulo: params.titulo,
 			dataCompetencia: params.dataCompetencia,
 			idContaDebito: params.idContaDebito,
@@ -161,14 +170,7 @@ async function reuseAccountingEntry(
 		.returning({ id: accountingEntries.id });
 	if (!entry) throw new createHttpError.Conflict("O lançamento contábil da conta não foi encontrado. Atualize e tente novamente.");
 
-	await writeDefaultAccountingEntryLines({
-		trx: tx,
-		organizationId: params.organizacaoId,
-		accountingEntryId: entry.id,
-		entryValue: params.valor,
-		debitAccountId: params.idContaDebito,
-		creditAccountId: params.idContaCredito,
-	});
+	await syncAccountingEntryLines({ trx: tx, organizationId: params.organizacaoId, accountingEntryId: entry.id, entryValue, lines });
 
 	return entry;
 }
@@ -199,9 +201,14 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	if (!sale) {
 		throw new createHttpError.NotFound("Venda nao encontrada.");
 	}
+	// PDV: a venda que vai emitir NF-e com ST cobra o ICMS-ST junto, por fora de `valorTotal`. O valor
+	// sai do motor fiscal sobre os itens já gravados — nunca do cliente. Fora do PDV (conta, loja) a
+	// venda não acrescenta imposto; uma NF-e com ST emitida depois é barrada pela divergência.
+	let addedTaxes: ReturnType<typeof resolvePOSSaleAddedTaxes> | null = null;
 	if (input.validatePOSFiscalEmission) {
-		await assertPOSFiscalEmissionReady(
+		const fiscalPreview = await assertPOSFiscalEmissionReady(
 			{
+				saleId: input.saleId,
 				organization: input.organization,
 				organizationId: input.organization.id,
 				clienteId: input.saleClientId ?? sale.clienteId,
@@ -214,7 +221,19 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 			},
 			tx,
 		);
+		addedTaxes = resolvePOSSaleAddedTaxes(fiscalPreview);
+		// O ST é calculado sobre os itens gravados, e o brinde do cupom só é alocado no item lá embaixo
+		// (antes disso o desconto está no cabeçalho, rateado por todos os itens). Com produtos de
+		// tratamentos diferentes o ST mudaria depois da alocação; a combinação é recusada em vez de
+		// cobrar um valor que a nota não vai fechar.
+		if (addedTaxes.total > 0 && input.saleCouponGift)
+			throw new createHttpError.BadRequest("Cupom de brinde não pode ser usado em venda com ICMS-ST. Remova o cupom para finalizar.");
 	}
+	const impostosAcrescidosTotal = addedTaxes ? addedTaxes.total : (sale.impostosAcrescidosTotal ?? 0);
+	const amountDue = resolveSaleAmountDue({ valorTotal: sale.valorTotal, impostosAcrescidosTotal });
+	const addedTaxesAccountId =
+		impostosAcrescidosTotal > 0 ? await resolveSaleAddedTaxesAccountId({ trx: tx, orgId: input.organization.id }) : null;
+	const accountingAddedTaxes = addedTaxesAccountId ? { value: impostosAcrescidosTotal, accountId: addedTaxesAccountId } : null;
 
 	if (sale.statusVenda !== "ORCAMENTO") {
 		throw new createHttpError.BadRequest(`Venda nao pode ser confirmada no status atual: ${sale.statusVenda}`);
@@ -248,6 +267,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 			natureza: "SN01",
 			dataVenda: confirmedAt,
 			sessaoVendaId: input.sessaoVendaId ?? null,
+			...(addedTaxes ? { impostosAcrescidos: addedTaxes.total > 0 ? addedTaxes.valores : null, impostosAcrescidosTotal: addedTaxes.total } : {}),
 		})
 		.where(and(eq(sales.id, input.saleId), eq(sales.statusVenda, "ORCAMENTO")))
 		.returning({ id: sales.id });
@@ -256,7 +276,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 		throw new createHttpError.Conflict("A venda ja foi confirmada ou alterada por outra operacao. Atualize e tente novamente.");
 	}
 
-	const saleLabel = buildSaleEntryTitle({ clientName: sale.cliente?.nome, totalValue: sale.valorTotal, occurredAt: confirmedAt });
+	const saleLabel = buildSaleEntryTitle({ clientName: sale.cliente?.nome, totalValue: amountDue, occurredAt: confirmedAt });
 	const entry = input.existingAccountingEntryId
 		? await reuseAccountingEntry(tx, {
 				organizacaoId: input.organization.id,
@@ -267,6 +287,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 				idContaDebito: input.accountingEntryDebitAccountId,
 				idContaCredito: input.accountingEntryCreditAccountId,
 				dataCompetencia: confirmedAt,
+				impostosAcrescidos: accountingAddedTaxes,
 			})
 		: await createAccountingEntry(tx, {
 				organizacaoId: input.organization.id,
@@ -276,6 +297,7 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 				idContaDebito: input.accountingEntryDebitAccountId,
 				idContaCredito: input.accountingEntryCreditAccountId,
 				autorId: input.saleAuthorId,
+				impostosAcrescidos: accountingAddedTaxes,
 			});
 
 	// A confirmacao NAO baixa estoque obrigatoriamente. A baixa fisica acontece na entrega.
@@ -293,7 +315,8 @@ export async function processSaleConfirmationInTransaction({ tx, input }: { tx: 
 	// cobrindo o total" antes de qualquer efeito e normaliza o split como pendente.
 	// Com recebimentos parciais (conta de atendimento), os pagamentos desta confirmação cobrem só o
 	// restante: a perna de cartão na maquininha e o troco são conferidos contra ele.
-	const remainingSaleTotal = Math.max(0, sale.valorTotal - (input.prepaidAmount ?? 0));
+	// O que o cliente paga é o valor a receber (total + ICMS-ST cobrado junto), não só o total comercial.
+	const remainingSaleTotal = Math.max(0, amountDue - (input.prepaidAmount ?? 0));
 	// Same one-cent tolerance the tab close accepts (TAB_PAYMENT_TOLERANCE): a split rounded to cents
 	// can fall one cent short of the total, and the client already let it through.
 	const paymentsTotalCents = input.salePayments.reduce((sum, payment) => sum + Math.round(payment.valor * 100), 0);

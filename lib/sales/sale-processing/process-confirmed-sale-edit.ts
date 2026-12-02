@@ -4,7 +4,11 @@ import type { TFiscalSaleChoices } from "@/schemas/fiscal";
 import { normalizeCouponGiftItem, roundCouponGiftCurrency } from "@/lib/coupons/gift-pricing";
 import { enforceStoreCreditRelease } from "@/lib/finances/store-credit/authorization";
 import { resolveSaleFiscalDocumentPreference, type TSaleFiscalDocument } from "@/lib/fiscal/emission-document-policy";
-import { assertPOSFiscalEmissionReady } from "@/lib/fiscal/document-preview";
+import { assertPOSFiscalEmissionReady, getFiscalDocumentPreview, resolvePOSSaleAddedTaxes } from "@/lib/fiscal/document-preview";
+import { NO_SALE_ADDED_TAXES } from "@/lib/fiscal/sale-added-taxes";
+import { buildSaleAccountingEntryLines, syncAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
+import { resolveSaleAddedTaxesAccountId } from "@/lib/finances/resolve-accounting-default-accounts";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { resyncSaleCashbackAccumulation } from "@/lib/cashback/resync-sale-accumulation";
 import { type TCouponCartItem, evaluateCouponAgainstCart } from "@/lib/coupons/engine";
 import { isFreeShippingRedemption, readCouponRedemptionItemDiscount, readCouponRedemptionWaivedDeliveryFee } from "@/lib/coupons/free-shipping";
@@ -191,7 +195,7 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 			itens: { with: { adicionais: true } },
 			documentosFiscais: { columns: { id: true, statusInterno: true } },
 			lancamentosContabeis: {
-				columns: { id: true, origemTipo: true, valor: true, titulo: true },
+				columns: { id: true, origemTipo: true, valor: true, titulo: true, idContaDebito: true, idContaCredito: true },
 				with: { transacoesFinanceiras: true },
 			},
 		},
@@ -213,23 +217,21 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 		canEmit: input.canChooseFiscalDocument ?? false,
 		documents: sale.documentosFiscais,
 	});
-	await assertPOSFiscalEmissionReady(
-		{
-			organization: input.organization,
-			organizationId,
-			clienteId: sale.clienteId,
-			entregaModalidade: input.entregaModalidade ?? sale.entregaModalidade ?? "PRESENCIAL",
-			entregaLocalizacaoId:
-				(input.entregaModalidade ?? sale.entregaModalidade) === "ENTREGA" ? (input.entregaLocalizacaoId ?? sale.entregaLocalizacaoId) : null,
-			canal: sale.canal,
-			fiscalDestinacao: input.fiscalDestinacao,
-			fiscalCreditoIcms: input.fiscalCreditoIcms,
-			emissaoFiscalDocumento,
-			emissaoFiscalAutomatica: input.emissaoFiscalAutomatica,
-			metodos: input.pagamentos.filter((payment) => payment.valor > 0).map((payment) => payment.metodo),
-		},
-		tx,
-	);
+	const fiscalPreviewInput = {
+		organization: input.organization,
+		organizationId,
+		clienteId: sale.clienteId,
+		entregaModalidade: input.entregaModalidade ?? sale.entregaModalidade ?? "PRESENCIAL",
+		entregaLocalizacaoId:
+			(input.entregaModalidade ?? sale.entregaModalidade) === "ENTREGA" ? (input.entregaLocalizacaoId ?? sale.entregaLocalizacaoId) : null,
+		canal: sale.canal,
+		fiscalDestinacao: input.fiscalDestinacao,
+		fiscalCreditoIcms: input.fiscalCreditoIcms,
+		emissaoFiscalDocumento,
+		emissaoFiscalAutomatica: input.emissaoFiscalAutomatica,
+		metodos: input.pagamentos.filter((payment) => payment.valor > 0).map((payment) => payment.metodo),
+	};
+	const fiscalPreview = await assertPOSFiscalEmissionReady(fiscalPreviewInput, tx);
 
 	// Re-checagem autoritativa da política DENTRO da transação: a editabilidade vista pelo cliente
 	// pode ter mudado (nota emitida, entrega concluída, cancelamento) entre o GET e o PUT.
@@ -251,6 +253,7 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 		processamentoOrigem: sale.processamentoOrigem,
 		tabId: sale.tabId,
 		valorTotal: sale.valorTotal,
+		impostosAcrescidosTotal: sale.impostosAcrescidosTotal,
 		documentosFiscais: sale.documentosFiscais,
 		transacoes: saleTransactions,
 	});
@@ -521,11 +524,6 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 	}
 	const computedTotal = Math.max(0, valorBaseItens - descontosVenda) + acrescimosGerais;
 	const valorTotal = giftAllocation ? roundCouponGiftCurrency(computedTotal) : computedTotal;
-	if (valorTotal < editability.valorMinimoEdicao - ACCOUNTING_ENTRY_BALANCE_TOLERANCE) {
-		throw new createHttpError.BadRequest(
-			`O novo total (R$ ${valorTotal.toFixed(2)}) é menor que o valor já recebido (R$ ${editability.valorMinimoEdicao.toFixed(2)}). Para estornar recebimentos, cancele a venda.`,
-		);
-	}
 	const descontosTotalItens = activeItems.reduce((sum, item) => sum + item.valorDesconto, 0);
 	const descontosTotalPersistido = (descontosVenda > 0 ? descontosVenda : descontosTotalItens) + rewardDescontoTotal;
 
@@ -793,6 +791,27 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 		})
 		.where(and(eq(sales.id, input.saleId), eq(sales.organizacaoId, organizationId)));
 
+	// ICMS-ST cobrado junto: recalculado sobre os itens e totais já regravados (o motor deriva
+	// desconto e outras despesas da nota a partir do cabeçalho). Só para quem vai emitir NF-e com ST;
+	// os demais seguem sem nenhuma consulta extra e com zero.
+	const addedTaxes =
+		fiscalPreview?.tipo === "NFE" && fiscalPreview.impostosAcrescidos.aplicavel
+			? resolvePOSSaleAddedTaxes(await getFiscalDocumentPreview({ ...fiscalPreviewInput, saleId: input.saleId }, tx))
+			: NO_SALE_ADDED_TAXES;
+	if (addedTaxes.total > 0 || (sale.impostosAcrescidosTotal ?? 0) > 0)
+		await tx
+			.update(sales)
+			.set({ impostosAcrescidos: addedTaxes.total > 0 ? addedTaxes.valores : null, impostosAcrescidosTotal: addedTaxes.total })
+			.where(and(eq(sales.id, input.saleId), eq(sales.organizacaoId, organizationId)));
+	const amountDue = resolveSaleAmountDue({ valorTotal, impostosAcrescidosTotal: addedTaxes.total });
+	// Piso da edição: o já recebido inclui o ICMS-ST pago, então compara com o novo valor a receber
+	// (recalculado acima), nunca com o total comercial. Depois das escritas, mas na mesma transação.
+	if (amountDue < editability.valorMinimoEdicao - ACCOUNTING_ENTRY_BALANCE_TOLERANCE) {
+		throw new createHttpError.BadRequest(
+			`O novo total (R$ ${amountDue.toFixed(2)}) é menor que o valor já recebido (R$ ${editability.valorMinimoEdicao.toFixed(2)}). Para estornar recebimentos, cancele a venda.`,
+		);
+	}
+
 	// ------------------------------------------------------------------
 	// Contábil em place + regeneração das transações pendentes + validação de balanço.
 	// ------------------------------------------------------------------
@@ -803,8 +822,16 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 
 	await tx
 		.update(accountingEntries)
-		.set({ valor: valorTotal })
+		.set({ valor: amountDue })
 		.where(and(eq(accountingEntries.id, vendaEntry.id), eq(accountingEntries.organizacaoId, organizationId)));
+	// As linhas acompanham o novo valor (e o crédito do ICMS-ST, quando houver).
+	const entryLines = buildSaleAccountingEntryLines({
+		debitAccountId: vendaEntry.idContaDebito,
+		creditAccountId: vendaEntry.idContaCredito,
+		saleValue: valorTotal,
+		addedTaxes: addedTaxes.total > 0 ? { value: addedTaxes.total, accountId: await resolveSaleAddedTaxesAccountId({ trx: tx, orgId: organizationId }) } : null,
+	});
+	await syncAccountingEntryLines({ trx: tx, organizationId, accountingEntryId: vendaEntry.id, entryValue: entryLines.entryValue, lines: entryLines.lines });
 
 	// Apaga só a agenda PENDENTE (não efetivada, não cancelada/estornada, não-CASHBACK) e regenera
 	// a partir dos novos splits. Efetivadas nunca são tocadas; a trilha da edição vive no log acima.
@@ -866,7 +893,7 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 					organization: input.organization,
 					lancamentoContabilId: vendaEntry.id,
 					salePayments: resolvedPayments,
-					saleTotal: Math.max(0, valorTotal - keptNetTotal),
+					saleTotal: Math.max(0, amountDue - keptNetTotal),
 					sessaoVendaId: input.sessaoVendaId ?? null,
 					autorId: input.saleAuthorId,
 				})
@@ -875,7 +902,7 @@ export async function processConfirmedSaleEditInTransaction({ tx, input }: { tx:
 	// Pedra angular da atomicidade: efetivadas mantidas − troco + splits novos − troco novo precisam
 	// fechar com o novo valor do lançamento. Divergência = rollback de tudo (itens, estoque, contábil, pagamentos).
 	const balanceError = getAccountingEntryBalanceError({
-		entryValue: valorTotal,
+		entryValue: amountDue,
 		transactions: [
 			...keptTransactions.map((transaction) => ({ valor: transaction.valor })),
 			...(existingChangeTotal > 0 ? [{ valor: -existingChangeTotal }] : []),

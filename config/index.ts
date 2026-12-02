@@ -320,6 +320,8 @@ export const DEFAULT_ORGANIZATION_CONFIGURATION_DEFAULTS: TOrganizationDefaults 
 				debitoContaKey: null,
 				creditoContaId: null,
 				creditoContaKey: null,
+				creditoImpostosAcrescidosContaId: null,
+				creditoImpostosAcrescidosContaKey: null,
 			},
 			compras: {
 				debitoContaId: null,

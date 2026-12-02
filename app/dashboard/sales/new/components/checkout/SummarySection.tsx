@@ -258,6 +258,19 @@ export default function SummarySection({ saleState, organizationCashbackProgram,
 				<span className="text-muted-foreground">Total final</span>
 				<span className="tabular-nums">{formatToMoney(saleState.valorFinal)}</span>
 			</div>
+			{/* Só com NF-e com ST: o imposto vai destacado na nota e é cobrado junto, fora do total. */}
+			{saleState.impostosAcrescidosTotal > 0 ? (
+				<>
+					<div className="flex items-center justify-between text-sm text-muted-foreground">
+						<span>ICMS-ST (destacado na nota)</span>
+						<span className="tabular-nums">+{formatToMoney(saleState.impostosAcrescidosTotal)}</span>
+					</div>
+					<div className="flex items-center justify-between text-sm">
+						<span className="text-muted-foreground">Total a receber</span>
+						<span className="tabular-nums">{formatToMoney(saleState.valorAReceber)}</span>
+					</div>
+				</>
+			) : null}
 			{saleState.state.pagamentosEfetivadosTotal > 0 ? (
 				<div className="flex items-center justify-between text-xs font-semibold text-green-700 dark:text-green-400">
 					<span>JÁ RECEBIDO</span>

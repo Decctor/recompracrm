@@ -591,6 +591,7 @@ export const FiscalTaxGroupRuleSchema = z.object({
 	ufDestino: z.string({ invalid_type_error: "Tipo não valido para a UF de destino." }).length(2).optional().nullable(),
 	indicadorDestinatario: FiscalClientTaxIndicatorEnum.optional().nullable(),
 	finalidade: FiscalOperationFinalityEnum.optional().nullable(),
+	destinacao: FiscalSaleDestinationEnum.optional().nullable(),
 	csosn: FiscalIcmsCsosnEnum.optional().nullable(),
 	cfop: z.string({ invalid_type_error: "Tipo não valido para o CFOP da regra." }).optional().nullable(),
 	aliquotaIcms: z

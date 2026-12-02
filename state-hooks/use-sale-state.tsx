@@ -323,10 +323,17 @@ export const useSaleState = ({ initialState, organizationConfig, contasFinanceir
 		const total = Math.max(0, valorAntesCashback - adjustedState.cashbackResgate) + acrescimosTotal;
 		return giftSelection ? roundCouponGiftCurrency(total) : total;
 	}, [valorAntesCashback, adjustedState.cashbackResgate, acrescimosTotal, giftSelection]);
+	// ICMS-ST cobrado junto (NF-e com ST): vem da prévia fiscal do servidor, que é quem calcula; fica
+	// fora de `valorFinal` (o valor comercial) e entra no que o cliente paga. 0 para quem não tem ST.
+	const [impostosAcrescidosTotal, setImpostosAcrescidosTotal] = useState(0);
+	const valorAReceber = useMemo(
+		() => (impostosAcrescidosTotal > 0 ? Math.round((valorFinal + impostosAcrescidosTotal) * 100) / 100 : valorFinal),
+		[valorFinal, impostosAcrescidosTotal],
+	);
 	// Modo edição: os splits editáveis só precisam cobrir o que ainda não foi recebido.
 	const valorAposEfetivados = useMemo(
-		() => Math.max(0, valorFinal - adjustedState.pagamentosEfetivadosTotal),
-		[valorFinal, adjustedState.pagamentosEfetivadosTotal],
+		() => Math.max(0, valorAReceber - adjustedState.pagamentosEfetivadosTotal),
+		[valorAReceber, adjustedState.pagamentosEfetivadosTotal],
 	);
 	// O total a cobrar não depende dos pagamentos, então não há ciclo: o RESTANTE é derivado dele.
 	const resolvedPayments = useMemo(
@@ -821,6 +828,7 @@ export const useSaleState = ({ initialState, organizationConfig, contasFinanceir
 
 	const resetState = useCallback((newState?: Partial<TSaleState>) => {
 		setState(getDefaultSaleState(newState));
+		setImpostosAcrescidosTotal(0);
 	}, []);
 
 	return {
@@ -878,6 +886,9 @@ export const useSaleState = ({ initialState, organizationConfig, contasFinanceir
 		valorAntesCashback,
 		acrescimosTotal,
 		valorFinal,
+		impostosAcrescidosTotal,
+		setImpostosAcrescidosTotal,
+		valorAReceber,
 		totalPagamentos,
 		paymentsToCharge,
 		valorAposEfetivados,

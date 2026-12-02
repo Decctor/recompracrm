@@ -1,4 +1,5 @@
 import { getCashbackRedemptionRuleViolation } from "@/lib/cashback/client-position";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { appApiHandler } from "@/lib/app-api";
 import { runPagesRouteHandler, type PagesRouteHandler } from "@/lib/pages-route-compat";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
@@ -126,7 +127,7 @@ async function getSalesErpSummaries({
 
 		summaries.set(sale.id, {
 			financeiro: {
-				status: computeSaleFinancialStatus({ transactions, saleTotal: sale.valorTotal, now }),
+				status: computeSaleFinancialStatus({ transactions, saleTotal: resolveSaleAmountDue(sale), now }),
 				metodos,
 				maxParcelas,
 			},
@@ -226,7 +227,7 @@ function buildSaleErpDetail({
 					dataPrevisao: pagamento.dataPrevisao,
 					provedorStatus: pagamento.provedorStatus,
 				})),
-				saleTotal: sale.valorTotal,
+				saleTotal: resolveSaleAmountDue(sale),
 				now,
 			}),
 			pagamentos,
@@ -466,6 +467,7 @@ async function getSales({ input, sessionUser }: { input: TGetSalesInput; session
 			processamentoOrigem: sale.processamentoOrigem,
 			tabId: sale.tabId,
 			valorTotal: sale.valorTotal,
+			impostosAcrescidosTotal: sale.impostosAcrescidosTotal,
 			documentosFiscais: sale.documentosFiscais,
 			transacoes,
 		});
@@ -543,6 +545,7 @@ async function getSales({ input, sessionUser }: { input: TGetSalesInput; session
 						id: true,
 						dataVenda: true,
 						valorTotal: true,
+						impostosAcrescidosTotal: true,
 						natureza: true,
 						statusVenda: true,
 						processamentoOrigem: true,

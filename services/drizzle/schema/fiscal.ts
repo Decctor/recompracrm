@@ -14,6 +14,7 @@ import {
 	fiscalPisCofinsCstEnum,
 	fiscalProductOriginEnum,
 	fiscalProviderEnum,
+	fiscalSaleDestinationEnum,
 	fiscalTaxRuleScopeEnum,
 } from "./enums";
 import { fiscalOutboundDocuments } from "./financial";
@@ -163,6 +164,9 @@ export const fiscalTaxGroupRules = newTable(
 		ufDestino: varchar("uf_destino", { length: 2 }),
 		indicadorDestinatario: fiscalClientTaxIndicatorEnum("indicador_destinatario"),
 		finalidade: fiscalOperationFinalityEnum("finalidade"),
+		// Destinacao da mercadoria (consumo final x revenda/industrializacao). Decide o enquadramento
+		// inteiro quando o mesmo produto tem ST so na revenda (ex.: industria substituta tributaria).
+		destinacao: fiscalSaleDestinationEnum("destinacao"),
 		// Overrides (anulaveis = mantem o default do grupo)
 		csosn: fiscalIcmsCsosnEnum("csosn"),
 		cfop: varchar("cfop", { length: 10 }),

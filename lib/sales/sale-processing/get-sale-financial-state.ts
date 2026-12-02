@@ -1,4 +1,5 @@
 import { computeSaleFinancialStatus } from "@/lib/sales/utils";
+import { resolveSaleAmountDue } from "@/lib/sales/amount-due";
 import { type DBTransaction, db } from "@/services/drizzle";
 import createHttpError from "http-errors";
 
@@ -21,6 +22,7 @@ export async function getSaleFinancialState({
 		columns: {
 			id: true,
 			valorTotal: true,
+			impostosAcrescidosTotal: true,
 		},
 		with: {
 			lancamentosContabeis: {
@@ -47,7 +49,7 @@ export async function getSaleFinancialState({
 	if (!sale) throw new createHttpError.NotFound("Venda não encontrada.");
 
 	const transactions = sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras);
-	const status = computeSaleFinancialStatus({ transactions, saleTotal: sale.valorTotal });
+	const status = computeSaleFinancialStatus({ transactions, saleTotal: resolveSaleAmountDue(sale) });
 
 	return {
 		saleId: sale.id,

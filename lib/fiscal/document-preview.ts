@@ -15,6 +15,7 @@ import { resolveOperationProfileForSale } from "./operation-profile";
 import { resolveAutoDocumentType } from "./sale-fiscal-signals";
 import { findActiveFiscalSeries, loadFiscalOrganization, type TFiscalReadDatabase } from "./settings";
 import { resolveAutoEmissionException } from "./auto-emission-policy";
+import { NO_SALE_ADDED_TAXES, organizationHasForwardSt, resolveSaleAddedTaxes, type TSaleAddedTaxesResult } from "./sale-added-taxes";
 import type { TOrganizationEntity } from "@/services/drizzle/schema";
 import type { TPaymentMethodEnum } from "@/schemas/enums";
 
@@ -152,10 +153,17 @@ export async function getFiscalDocumentPreview(input: TFiscalPreviewInput, datab
 		cpfCnpj: client?.cpfCnpj,
 		indicador: client?.indicadorInscricaoEstadual,
 	});
-	const percentuais = creditoHabilitado ? await loadCurrentFiscalCreditRates(input.organizationId, competencia) : [];
+	// ST adiante (substituto) só existe na NF-e; o EXISTS roda só nela, e só para quem tem um
+	// enquadramento com ST calculado. Para os demais a prévia segue sem calcular tributação.
+	const [percentuais, stAplicavel] = await Promise.all([
+		creditoHabilitado ? loadCurrentFiscalCreditRates(input.organizationId, competencia) : [],
+		tipo === "NFE" ? organizationHasForwardSt(organization.id, database) : false,
+	]);
 	let calculo: TSaleTaxation["credito"] | null = null;
 	let itensCredito: { produtoId: string; csosn: string; percentual: number | null; valor: number | null }[] = [];
-	if (creditoHabilitado && (input.cart || sale)) {
+	let impostosAcrescidos: TSaleAddedTaxesResult = NO_SALE_ADDED_TAXES;
+	const problemasCalculo: string[] = [];
+	if ((creditoHabilitado || stAplicavel) && (input.cart || sale)) {
 		try {
 			const operation = await resolveOperationProfileForSale({
 				organizacaoId: organization.id,
@@ -208,11 +216,8 @@ export async function getFiscalDocumentPreview(input: TFiscalPreviewInput, datab
 					...escolhas,
 				},
 			});
-			problemasCredito.splice(
-				0,
-				problemasCredito.length,
-				...new Set([...problemasCredito, ...taxation.erros.filter((e) => e.severidade === "ERRO").map((e) => e.mensagem)]),
-			);
+			problemasCalculo.push(...new Set(taxation.erros.filter((e) => e.severidade === "ERRO").map((e) => e.mensagem)));
+			impostosAcrescidos = resolveSaleAddedTaxes(taxation.totais);
 			calculo = taxation.credito;
 			itensCredito = taxation.itens.map(({ result }) => ({
 				produtoId: result.produtoId,
@@ -222,9 +227,10 @@ export async function getFiscalDocumentPreview(input: TFiscalPreviewInput, datab
 			}));
 		} catch (error) {
 			if (!createHttpError.isHttpError(error)) throw error;
-			problemasCredito.push(error.message);
+			problemasCalculo.push(error.message);
 		}
 	}
+	if (creditoHabilitado) problemasCredito.splice(0, problemasCredito.length, ...new Set([...problemasCredito, ...problemasCalculo]));
 
 	return {
 		creditoIcms: {
@@ -236,6 +242,14 @@ export async function getFiscalDocumentPreview(input: TFiscalPreviewInput, datab
 			itens: itensCredito,
 			percentuais: percentuais.map((p) => ({ grupoTributarioId: p.grupoTributarioId, percentual: p.percentual })),
 			problemas: problemasCredito,
+		},
+		// ICMS-ST/FCP-ST que a NF-e destaca por fora dos itens: a venda cobra junto, além do total.
+		// `aplicavel` = a organização tem ST adiante e o modelo é NF-e; o PDV só manda o carrinho (e
+		// só então há cálculo) quando isto ou o crédito estão ligados.
+		impostosAcrescidos: {
+			aplicavel: stAplicavel,
+			...impostosAcrescidos,
+			problemas: stAplicavel ? problemasCalculo : [],
 		},
 		tipo,
 		serie: selected.serie,
@@ -272,11 +286,23 @@ export async function assertPOSFiscalEmissionReady(
 	database: TFiscalReadDatabase = db,
 ) {
 	const enabled = input.emissaoFiscalAutomatica ?? input.organization.fiscalEmissaoAutomatica;
-	if (!enabled) return;
+	if (!enabled) return null;
 	if (
 		input.emissaoFiscalAutomatica === null &&
 		resolveAutoEmissionException({ metodos: input.metodos, excecoes: input.organization.fiscalConfiguracao?.emissaoAutomatica?.excecoes })
 	)
-		return;
-	await assertSaleFiscalDocumentReady(input, database);
+		return null;
+	return assertSaleFiscalDocumentReady(input, database);
+}
+
+/**
+ * Impostos acrescidos de uma venda que vai emitir NF-e no PDV (prévia de `assertPOSFiscalEmissionReady`).
+ * Sem emissão, ou sem ST aplicável, nada se acrescenta. Com ST aplicável, um cálculo que não fecha
+ * bloqueia: cobrar um ST errado (ou nenhum) e descobrir só na emissão é pior do que corrigir antes.
+ */
+export function resolvePOSSaleAddedTaxes(preview: Awaited<ReturnType<typeof getFiscalDocumentPreview>> | null): TSaleAddedTaxesResult {
+	if (!preview || preview.tipo !== "NFE" || !preview.impostosAcrescidos.aplicavel) return NO_SALE_ADDED_TAXES;
+	if (preview.impostosAcrescidos.problemas.length > 0)
+		throw new createHttpError.BadRequest(`Não foi possível calcular o ICMS-ST da nota: ${preview.impostosAcrescidos.problemas.join(" ")}`);
+	return { valores: preview.impostosAcrescidos.valores, total: preview.impostosAcrescidos.total };
 }

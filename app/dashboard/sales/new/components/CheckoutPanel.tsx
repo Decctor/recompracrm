@@ -121,12 +121,16 @@ export default function CheckoutPanel({
 		organizationAutoFiscalEmission ||
 		saleState.state.emissaoFiscalAutomatica === true ||
 		saleState.state.emissaoFiscalDocumento !== null;
+	// A prévia só calcula a tributação com o carrinho, e o carrinho só vai quando há o que calcular:
+	// crédito por operação ou ST adiante (a prévia sem carrinho já diz se o ST se aplica). Para quem
+	// não tem nenhum dos dois, a consulta segue a mesma de antes.
+	const [addedTaxesApplicable, setAddedTaxesApplicable] = useState(false);
 	const fiscalPreview = useFiscalPreview(
 		{
 			saleId: fiscalSaleId,
 			canal: fiscalChannel,
 			cart:
-				saleState.state.fiscalDestinacao || saleState.state.fiscalCreditoIcms
+				saleState.state.fiscalDestinacao || saleState.state.fiscalCreditoIcms || addedTaxesApplicable
 					? {
 							itens: saleState.state.itens.map((item) => ({
 								produtoId: item.produtoId,
@@ -151,6 +155,11 @@ export default function CheckoutPanel({
 		},
 		fiscalControlsVisible && fiscalEnabled,
 	);
+	const previewAddedTaxes = fiscalPreview.data?.impostosAcrescidos;
+	// ICMS-ST entra no valor a cobrar só quando a venda vai emitir NF-e; desligar a emissão zera.
+	const addedTaxesTotal = fiscalEnabled && fiscalControlsVisible && fiscalPreview.data?.tipo === "NFE" ? (previewAddedTaxes?.total ?? 0) : 0;
+	// O ST aplicado aos pagamentos chega por efeito: até ele igualar o da prévia, finalizar cobraria
+	// o valor anterior (o servidor recusaria).
 	const fiscalBlockedReason =
 		fiscalEnabled && fiscalControlsVisible
 			? fiscalPreview.isPending || fiscalPreview.isFetching
@@ -159,8 +168,22 @@ export default function CheckoutPanel({
 					? "Não foi possível verificar a emissão fiscal. Tente novamente."
 					: !fiscalPreview.data?.disponivel
 						? (fiscalPreview.data?.problemas[0] ?? "Revise a configuração fiscal.")
-						: null
+						: (fiscalPreview.data.tipo === "NFE" && fiscalPreview.data.impostosAcrescidos.aplicavel && !addedTaxesApplicable) ||
+							  saleState.impostosAcrescidosTotal !== addedTaxesTotal
+							? "Calculando o ICMS-ST da nota."
+							: fiscalPreview.data.tipo === "NFE" && fiscalPreview.data.impostosAcrescidos.problemas.length > 0
+								? `ICMS-ST: ${fiscalPreview.data.impostosAcrescidos.problemas[0]}`
+								: addedTaxesTotal > 0 && saleState.state.cupomResgate?.brinde
+									? "Cupom de brinde não pode ser usado em venda com ICMS-ST. Remova o cupom para finalizar."
+									: null
 			: null;
+	useEffect(() => {
+		if (previewAddedTaxes) setAddedTaxesApplicable(previewAddedTaxes.aplicavel);
+	}, [previewAddedTaxes]);
+	const { setImpostosAcrescidosTotal } = saleState;
+	useEffect(() => {
+		setImpostosAcrescidosTotal(addedTaxesTotal);
+	}, [addedTaxesTotal, setImpostosAcrescidosTotal]);
 	const { data: sellers } = useSellersSimplified();
 	const { data: clientLocations = [], refetch: refetchClientLocations } = useClientLocations({ clienteId: saleState.state.cliente?.id ?? null });
 

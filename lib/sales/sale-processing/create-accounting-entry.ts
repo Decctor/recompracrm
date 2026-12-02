@@ -1,4 +1,4 @@
-import { writeDefaultAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
+import { buildSaleAccountingEntryLines, syncAccountingEntryLines } from "@/lib/finances/accounting-entry-lines";
 import { accountingEntries } from "@/services/drizzle/schema";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
 import type { PgTransaction } from "drizzle-orm/pg-core";
@@ -15,6 +15,9 @@ type CreateAccountingEntryParams = {
 	idContaDebito: string;
 	idContaCredito: string;
 	autorId: string | null;
+	// Impostos cobrados por fora do preço (ICMS-ST): entram no valor do lançamento (o que o cliente
+	// deve) e viram um segundo crédito na conta informada. `valor` continua sendo o da venda.
+	impostosAcrescidos?: { value: number; accountId: string } | null;
 };
 
 /**
@@ -22,6 +25,12 @@ type CreateAccountingEntryParams = {
  * This is the anchor record that financial transactions are linked to.
  */
 export async function createAccountingEntry(tx: TransactionClient, params: CreateAccountingEntryParams) {
+	const { entryValue, lines } = buildSaleAccountingEntryLines({
+		debitAccountId: params.idContaDebito,
+		creditAccountId: params.idContaCredito,
+		saleValue: params.valor,
+		addedTaxes: params.impostosAcrescidos,
+	});
 	const [entry] = await tx
 		.insert(accountingEntries)
 		.values({
@@ -31,21 +40,13 @@ export async function createAccountingEntry(tx: TransactionClient, params: Creat
 			titulo: params.titulo,
 			idContaDebito: params.idContaDebito,
 			idContaCredito: params.idContaCredito,
-			valor: params.valor,
+			valor: entryValue,
 			dataCompetencia: new Date(),
 			autorId: params.autorId,
 		})
 		.returning({ id: accountingEntries.id });
 
-	if (entry?.id)
-		await writeDefaultAccountingEntryLines({
-			trx: tx,
-			organizationId: params.organizacaoId,
-			accountingEntryId: entry.id,
-			entryValue: params.valor,
-			debitAccountId: params.idContaDebito,
-			creditAccountId: params.idContaCredito,
-		});
+	if (entry?.id) await syncAccountingEntryLines({ trx: tx, organizationId: params.organizacaoId, accountingEntryId: entry.id, entryValue, lines });
 
 	return entry;
 }

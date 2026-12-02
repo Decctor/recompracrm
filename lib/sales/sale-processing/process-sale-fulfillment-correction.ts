@@ -45,6 +45,7 @@ async function loadCorrectableSale(organizationId: string, saleId: string) {
 			id: true,
 			idExterno: true,
 			valorTotal: true,
+			impostosAcrescidosTotal: true,
 			statusVenda: true,
 			statusAtendimento: true,
 			entregaModalidade: true,

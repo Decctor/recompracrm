@@ -241,3 +241,14 @@ test("não imprime troco quando o pagamento não tem nota maior que o valor", ()
 	const html = renderCupomVendaHtml(buildData([{ metodo: "DINHEIRO", valor: 86, pago: false, situacao: "COBRAR", trocoPara: null }]));
 	assert.doesNotMatch(html, /LEVAR TROCO/);
 });
+
+test("venda com ICMS-ST cobrado junto: discrimina o ST e o TOTAL é o valor pago", () => {
+	const dados = buildData([{ metodo: "PIX", valor: 104.5, pago: true }]);
+	dados.venda.subtotal = 100;
+	dados.venda.impostosAcrescidos = 4.5;
+	dados.venda.valorFinal = 104.5;
+	const text = toPlainText(renderCupomVendaHtml(dados));
+	assert.match(text, /ICMS-ST R\$\s*4,50/);
+	assert.match(text, /TOTAL R\$\s*104,50/);
+	assert.doesNotMatch(toPlainText(renderCupomVendaHtml(buildData([]))), /ICMS-ST/);
+});
