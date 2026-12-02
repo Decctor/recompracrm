@@ -174,6 +174,18 @@ export function buildProductFilterConditions(input: TGetProductsDefaultInput, us
 	return conditions;
 }
 
+/** Vendas que entram nas estatísticas por produto: confirmadas, no período e nos filtros de venda. */
+export function buildProductSalesStatsConditions(input: TGetProductsDefaultInput, userOrgId: string) {
+	const statsConditions = [eq(sales.organizacaoId, userOrgId), eq(sales.statusVenda, "CONFIRMADA")];
+	if (input.statsPeriodBefore) statsConditions.push(lte(sales.dataVenda, input.statsPeriodBefore));
+	if (input.statsPeriodAfter) statsConditions.push(gte(sales.dataVenda, input.statsPeriodAfter));
+	const integrationCondition = getSalesIntegrationCondition(input.statsIntegrationsIds);
+	if (integrationCondition) statsConditions.push(integrationCondition);
+	if (input.statsExcludedSalesIds && input.statsExcludedSalesIds.length > 0) statsConditions.push(notInArray(sales.id, input.statsExcludedSalesIds));
+	if (input.statsSellerIds && input.statsSellerIds.length > 0) statsConditions.push(inArray(sales.vendedorId, input.statsSellerIds));
+	return statsConditions;
+}
+
 // `canViewCosts` (dadosSensiveis.visualizarCustos): sem ela, custo de cadastro e custo das vendas
 // saem como `null` — a margem do período é derivada deles, então some junto na tela.
 export async function queryProductsList(
@@ -182,13 +194,7 @@ export async function queryProductsList(
 ) {
 	const productQueryConditions = buildProductFilterConditions(input, userOrgId);
 
-	const statsConditions = [eq(sales.organizacaoId, userOrgId), eq(sales.statusVenda, "CONFIRMADA")];
-	if (input.statsPeriodBefore) statsConditions.push(lte(sales.dataVenda, input.statsPeriodBefore));
-	if (input.statsPeriodAfter) statsConditions.push(gte(sales.dataVenda, input.statsPeriodAfter));
-	const integrationCondition = getSalesIntegrationCondition(input.statsIntegrationsIds);
-	if (integrationCondition) statsConditions.push(integrationCondition);
-	if (input.statsExcludedSalesIds && input.statsExcludedSalesIds.length > 0) statsConditions.push(notInArray(sales.id, input.statsExcludedSalesIds));
-	if (input.statsSellerIds && input.statsSellerIds.length > 0) statsConditions.push(inArray(sales.vendedorId, input.statsSellerIds));
+	const statsConditions = buildProductSalesStatsConditions(input, userOrgId);
 	// Filtros sobre o total das vendas por produto (uma parcela por item, como o HAVING anterior).
 	const statsTotalConditions: SQL[] = [];
 

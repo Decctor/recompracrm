@@ -44,7 +44,7 @@ const VALUE_DELTA = sql`(coalesce(t.saldo_posterior, 0) * coalesce(t.custo_unita
 /** Custo unitário de uma saída: o movimentado ou, na falta dele, o custo médio vigente. */
 const OUTFLOW_UNIT_COST = sql`coalesce(t.custo_unitario_movimentado, t.custo_unitario_anterior, t.custo_unitario_posterior, 0)`;
 
-export { naiveUtc, epochMs };
+export { naiveUtc, epochMs, inList, CONSUMPTION_CONDITION, DELTA };
 
 // ---------------------------------------------------------------------------------------------
 // Posição atual

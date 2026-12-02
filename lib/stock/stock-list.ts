@@ -6,35 +6,23 @@ import type { TStockListFilters } from "@/lib/stock/stock-list-filters";
 import { productStockLots, productStockTransactions, productVariants, products } from "@/services/drizzle/schema";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or, type SQL, sql } from "drizzle-orm";
 
-const STOCK_INBOUND_MOVEMENT_TYPES = ["ENTRADA_AQUISICAO", "ENTRADA_DEVOLUCAO", "ENTRADA_PRODUCAO"] as const;
-const STOCK_OUTBOUND_MOVEMENT_TYPES = ["SAIDA", "SAIDA_PRODUCAO", "DESCARTE"] as const;
+export const STOCK_INBOUND_MOVEMENT_TYPES = ["ENTRADA_AQUISICAO", "ENTRADA_DEVOLUCAO", "ENTRADA_PRODUCAO"] as const;
+export const STOCK_OUTBOUND_MOVEMENT_TYPES = ["SAIDA", "SAIDA_PRODUCAO", "DESCARTE"] as const;
 
 const DAY_MS = 86_400_000;
 
+type TStockListQueryParams = { input: TGetProductsDefaultInput; stockFilters: TStockListFilters; userOrgId: string; canViewCost: boolean };
+
 /**
- * Visão operacional de estoque (`GET /api/products?mode=stock`): por produto, saldo, preço, custo,
- * movimentação no período e lote ativo prioritário (FEFO), com o resumo do conjunto filtrado.
+ * Recorte e ordem da listagem de estoque, sem buscar nada: os filtros comuns e os próprios do
+ * estoque viram `where`, a ordenação da tela vira `orderBy`. A listagem e a exportação da aba
+ * Estoque leem o mesmo conjunto, na mesma ordem.
  *
- * **Saldo efetivo.** O estoque de um produto com variantes vive nas variantes: o saldo do produto
- * fica em zero e cada variante rastreada carrega o seu. O saldo exibido e filtrado é a soma do saldo
- * do produto (quando ele mesmo é rastreado) com o das variantes ativas rastreadas — sem isso, um
- * produto com grade aparecia "sem estoque" com as variantes cheias.
- *
- * **Rastreado** = o produto ou alguma variante ativa com rastreamento. Produto sem rastreamento tem
- * saldo `NULL` aqui: não entra em faixa de saldo, situação nem valor em estoque, e a tela mostra "—".
+ * Toda consulta que usar `where`, `balanceSql` ou `stockValueSql` precisa do
+ * `leftJoin(variantStock, eq(variantStock.produtoId, products.id))`.
  */
-export async function getProductsStockView(
-	{
-		input,
-		stockFilters,
-		userOrgId,
-		canViewCost,
-	}: { input: TGetProductsDefaultInput; stockFilters: TStockListFilters; userOrgId: string; canViewCost: boolean },
-	db: ProductSearchDatabase,
-) {
+export function buildStockListQuery({ input, stockFilters, userOrgId, canViewCost }: TStockListQueryParams, db: ProductSearchDatabase) {
 	const now = new Date();
-	const PAGE_SIZE = input.pageSize ?? DEFAULT_PAGE_SIZE;
-	const skip = PAGE_SIZE * (input.page - 1);
 
 	// Saldo e custo das variantes ativas rastreadas, pré-agregados por produto (um hash join, não um
 	// subselect por linha). Variante sem custo próprio usa o custo do produto no valor em estoque.
@@ -151,6 +139,28 @@ export async function getProductsStockView(
 	})();
 
 	const where = and(...conditions);
+	const orderBy = [...(input.search.length ? [desc(buildProductSearch(input.search, products).relevance)] : []), orderByClause, asc(products.id)];
+
+	return { variantStock, trackedSql, balanceSql, stockValueSql, where, orderBy };
+}
+
+/**
+ * Visão operacional de estoque (`GET /api/products?mode=stock`): por produto, saldo, preço, custo,
+ * movimentação no período e lote ativo prioritário (FEFO), com o resumo do conjunto filtrado.
+ *
+ * **Saldo efetivo.** O estoque de um produto com variantes vive nas variantes: o saldo do produto
+ * fica em zero e cada variante rastreada carrega o seu. O saldo exibido e filtrado é a soma do saldo
+ * do produto (quando ele mesmo é rastreado) com o das variantes ativas rastreadas — sem isso, um
+ * produto com grade aparecia "sem estoque" com as variantes cheias.
+ *
+ * **Rastreado** = o produto ou alguma variante ativa com rastreamento. Produto sem rastreamento tem
+ * saldo `NULL` aqui: não entra em faixa de saldo, situação nem valor em estoque, e a tela mostra "—".
+ */
+export async function getProductsStockView({ input, stockFilters, userOrgId, canViewCost }: TStockListQueryParams, db: ProductSearchDatabase) {
+	const now = new Date();
+	const PAGE_SIZE = input.pageSize ?? DEFAULT_PAGE_SIZE;
+	const skip = PAGE_SIZE * (input.page - 1);
+	const { variantStock, trackedSql, balanceSql, stockValueSql, where, orderBy } = buildStockListQuery({ input, stockFilters, userOrgId, canViewCost }, db);
 
 	// 1. Página + resumo do conjunto filtrado inteiro (a contagem sai do resumo: uma ida a menos).
 	const [productRows, summaryRows] = await Promise.all([
@@ -173,7 +183,7 @@ export async function getProductsStockView(
 			.from(products)
 			.leftJoin(variantStock, eq(variantStock.produtoId, products.id))
 			.where(where)
-			.orderBy(...(input.search.length ? [desc(buildProductSearch(input.search, products).relevance)] : []), orderByClause, asc(products.id))
+			.orderBy(...orderBy)
 			.offset(skip)
 			.limit(PAGE_SIZE),
 		db

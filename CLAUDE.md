@@ -318,6 +318,17 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - "Today" comes from `useDayKey()` plus `resolveTodayRange()`, never from module-level date constants: the page stays open all day on a counter tablet.
 - The band paints the organization's own primary, darkened until white text passes 4.5:1 (`darkenUntilReadableWithWhite`). Org colors come from the database with no contrast guarantee and the band's caption line is 13px — without the adjustment a light brand color makes it unreadable.
 
+## Spreadsheet Export Conventions
+
+**Location**: `lib/exportations/` (generic), `lib/products/export-{fields,data,metrics,sheets}.ts` + `app/api/products/export/route.ts` (reference implementation, tested by `npm run test:product-export`), `components/Modals/Exportation/ExportFieldPicker.tsx`.
+
+- **The user picks the columns.** An entity declares one field catalog (label = column header, group, `requires` permission, `periodic`, `sources`); each screen only names a preset of keys. Never build a second export of the same entity per screen: the Produtos and Estoque tabs share catalog, route and modal, and differ only in preset, filters and row shape (`scope`).
+- **The selection reaches the server.** Each field declares the `sources` it needs and the route computes only those. Filtering columns on the client would still pay for every join on every page.
+- **Columns follow catalog order, never click order**, and identity columns (ID, code, name) are always in, locked. People build PROCV on top of these files.
+- **A field without permission is absent** — not in the picker, not computed, not in the payload. The route normalizes requested keys against permissions and ignores the rest (the browser-stored selection may come from another access level).
+- **A section not requested is absent; a section that doesn't apply is `null`; a cell with no data is empty, never 0.** Stock value with an unknown cost is empty, not undercounted.
+- The last selection is remembered per screen in `localStorage` (`field-selection-storage.ts`) with a "padrão da aba" reset; it's a convenience, never trusted.
+
 ## WhatsApp Connection Activation Conventions
 
 **Location**: `lib/whatsapp/meta-connect.ts`, `lib/whatsapp/channel-activation.ts` (both pure, tested), `lib/whatsapp/channel-status.ts`, `lib/whatsapp/connection-test.ts`, `components/WhatsappConnections/`. Design: `docs/onboarding/whatsapp-connection-activation.md`.

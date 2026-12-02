@@ -2,6 +2,7 @@
 import { canCreateProducts } from "@/lib/permissions/products";
 import { canViewCosts } from "@/lib/permissions/sensitive-data";
 import { canAdjustInventory } from "@/lib/permissions/inventory";
+import { resolveProductExportPermissions } from "@/lib/products/export-fields";
 import dynamic from "next/dynamic";
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
@@ -260,7 +261,14 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 					<p className="w-full tracking-tight text-center">Nenhum produto encontrado.</p>
 				)
 			) : null}
-			{exportModalIsOpen ? <ExportProducts filters={filters} closeModal={() => setExportModalIsOpen(false)} /> : null}
+			{exportModalIsOpen ? (
+				<ExportProducts
+					scope="PRODUTOS"
+					filters={filters}
+					permissions={resolveProductExportPermissions({ permissoes: userMembership.permissoes, erp: !!organization.configuracao.recursos.erp.acesso })}
+					closeModal={() => setExportModalIsOpen(false)}
+				/>
+			) : null}
 			{newProductModalIsOpen ? (
 				<NewProduct
 					user={user}

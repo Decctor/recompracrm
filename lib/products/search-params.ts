@@ -1,6 +1,5 @@
-import type { TGetProductsDefaultInput } from "@/app/api/products/route";
-
-export function buildProductsSearchParams(input: TGetProductsDefaultInput) {
+/** Filtros da listagem (e os do estoque) como query string: sem vazios, listas por vírgula, datas em ISO. */
+export function buildProductsSearchParams(input: object) {
 	const params = new URLSearchParams();
 	for (const [key, value] of Object.entries(input)) {
 		if (value === null || value === undefined || value === false) continue;

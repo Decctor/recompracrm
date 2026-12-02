@@ -9,6 +9,8 @@ import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import EnableStockTracking from "@/components/Modals/Inventory/EnableStockTracking";
 import RecountProduct from "@/components/Modals/Internal/StockRecount/RecountProduct";
 import NewStockTransaction from "@/components/Modals/StockTransactions/NewStockTransaction";
+import type { TProductExportPermissions } from "@/lib/products/export-fields";
+import dynamic from "next/dynamic";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { ActionToolbar } from "@/components/ui/action-toolbar";
 import { Button } from "@/components/ui/button";
@@ -35,6 +37,7 @@ import {
 	BadgeDollarSign,
 	CalendarClock,
 	ChartNoAxesColumnIncreasing,
+	FileSpreadsheet,
 	ClipboardList,
 	Code,
 	Diamond,
@@ -51,6 +54,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+const ExportProducts = dynamic(() => import("@/components/Modals/Products/ExportProducts"));
+
 type StockProduct = TGetProductsOutputStock["products"][number];
 
 type StocksPageProps = {
@@ -61,6 +66,7 @@ type StocksPageProps = {
 	// `produtos.editar`: ativar o rastreamento muda o cadastro do produto.
 	canEditProducts: boolean;
 	canViewPurchases: boolean;
+	exportPermissions: TProductExportPermissions;
 };
 
 export default function StocksPage(props: StocksPageProps) {
@@ -83,11 +89,13 @@ function StocksList({
 	canViewCosts,
 	canEditProducts,
 	canViewPurchases,
+	exportPermissions,
 	storageKey,
 	storedFilters,
 }: StocksPageProps & { storageKey: string; storedFilters: Partial<TPersistedStockFilters> }) {
 	const queryClient = useQueryClient();
 	const [action, setAction] = useState<StockAction | null>(null);
+	const [exportModalIsOpen, setExportModalIsOpen] = useState(false);
 	const {
 		data: stock,
 		isLoading,
@@ -140,6 +148,9 @@ function StocksList({
 					<ActionToolbar.Action icon={ArrowLeftRight} variant="outline" asChild>
 						<Link href={appRoutes.inventory.movements()}>TRANSAÇÕES</Link>
 					</ActionToolbar.Action>
+					<ActionToolbar.Action icon={FileSpreadsheet} variant="outline" onClick={() => setExportModalIsOpen(true)}>
+						EXPORTAR
+					</ActionToolbar.Action>
 				</ActionToolbar>
 			</div>
 			<StockInlineFilters
@@ -190,6 +201,9 @@ function StocksList({
 					)
 				: null}
 
+			{exportModalIsOpen ? (
+				<ExportProducts scope="ESTOQUE" filters={filters} permissions={exportPermissions} closeModal={() => setExportModalIsOpen(false)} />
+			) : null}
 			{action?.kind === "recount" ? (
 				<RecountProduct productId={action.product.id} closeModal={closeAction} callbacks={{ onSuccess: invalidateStock }} />
 			) : null}

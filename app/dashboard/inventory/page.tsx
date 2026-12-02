@@ -3,6 +3,7 @@ import UnauthorizedPage from "@/components/Utils/UnauthorizedPage";
 import { requireDashboardCapability } from "@/lib/access/guards";
 import { canEditProducts } from "@/lib/permissions/products";
 import { canViewCosts } from "@/lib/permissions/sensitive-data";
+import { resolveProductExportPermissions } from "@/lib/products/export-fields";
 import { redirect } from "next/navigation";
 import StocksPage from "./stocks-page";
 
@@ -24,6 +25,7 @@ export default async function Stocks() {
 			canViewCosts={canViewCosts(sessionUser.membership.permissoes)}
 			canEditProducts={canEditProducts(sessionUser.membership.permissoes)}
 			canViewPurchases={sessionUser.membership.permissoes.compras.visualizar}
+			exportPermissions={resolveProductExportPermissions({ permissoes: sessionUser.membership.permissoes, erp: true })}
 		/>
 	);
 }

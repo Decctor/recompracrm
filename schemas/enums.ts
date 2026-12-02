@@ -1576,3 +1576,10 @@ export const PaymentChargeInterestTypeEnum = z.enum(["MENSAL", "DIARIO", "NENHUM
 export type TPaymentChargeInterestTypeEnum = z.infer<typeof PaymentChargeInterestTypeEnum>;
 
 export const ShopOnlinePaymentMethodEnum = PaymentMethodEnum.extract(["PIX", "CARTAO_CREDITO"]);
+
+// Exportação de produtos: de qual aba ela parte (filtros, campos iniciais e uma linha por produto ou por SKU).
+export const ProductExportScopeEnum = z.enum(["PRODUTOS", "ESTOQUE"], {
+	required_error: "Origem da exportação não informada.",
+	invalid_type_error: "Tipo não válido para origem da exportação.",
+});
+export type TProductExportScopeEnum = z.infer<typeof ProductExportScopeEnum>;

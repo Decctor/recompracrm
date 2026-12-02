@@ -25,6 +25,8 @@ type PaginatedExportMenuProps = {
 	extraStats?: ReactNode;
 	/** Mensagem ao concluir, abaixo dos botões. */
 	completedMessage?: ReactNode;
+	/** `wide`: mais espaço para opções extensas (ex.: seletor de campos). */
+	size?: "default" | "wide";
 	closeModal: () => void;
 };
 
@@ -42,6 +44,7 @@ export default function PaginatedExportMenu({
 	children,
 	extraStats,
 	completedMessage,
+	size = "default",
 	closeModal,
 }: PaginatedExportMenuProps) {
 	const { start, cancel, reset, isExporting, isCanceled, isCompleted, progress, currentPage, totalPages, totalMatched, processed } = exporter;
@@ -59,8 +62,10 @@ export default function PaginatedExportMenu({
 			<ResponsiveMenu.Content
 				dialogVariant="sm"
 				drawerVariant="sm"
-				dialogClassName="h-[60%] min-h-[60%] w-[40%] min-w-[40%] max-w-[40%]"
-				drawerClassName="max-h-[70dvh]"
+				dialogClassName={
+					size === "wide" ? "h-[85%] min-h-[85%] w-[60%] min-w-[60%] max-w-[60%]" : "h-[60%] min-h-[60%] w-[40%] min-w-[40%] max-w-[40%]"
+				}
+				drawerClassName={size === "wide" ? "max-h-[90dvh]" : "max-h-[70dvh]"}
 			>
 				<ResponsiveMenu.Header>
 					<ResponsiveMenu.Title>{title}</ResponsiveMenu.Title>
