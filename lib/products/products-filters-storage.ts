@@ -17,13 +17,13 @@ const STORAGE_PREFIX = "ampmais:products-filters:v1";
 
 export type TPersistedProductsFilters = Omit<TGetProductsDefaultInput, "page" | "search" | "mode" | "resultLimit">;
 
-const PeriodSchema = z.discriminatedUnion("type", [
+export const StoredStatsPeriodSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("current-month") }),
 	z.object({ type: z.literal("preset"), id: z.string() }),
 	z.object({ type: z.literal("none") }),
 	z.object({ type: z.literal("fixed"), after: z.string().datetime().nullable(), before: z.string().datetime().nullable() }),
 ]);
-type TStoredPeriod = z.infer<typeof PeriodSchema>;
+type TStoredPeriod = z.infer<typeof StoredStatsPeriodSchema>;
 
 const StringListSchema = z.array(z.string()).optional().catch(undefined);
 const NumberOrNullSchema = z.number().nullable().optional().catch(undefined);
@@ -31,7 +31,7 @@ const BooleanSchema = z.boolean().optional().catch(undefined);
 
 // Cada campo inválido é descartado sozinho (`catch`): um valor corrompido não apaga as demais escolhas.
 const StoredProductsFiltersSchema = z.object({
-	period: PeriodSchema.optional().catch(undefined),
+	period: StoredStatsPeriodSchema.optional().catch(undefined),
 	filters: z.object({
 		groups: StringListSchema,
 		statsSellerIds: StringListSchema,
@@ -54,7 +54,7 @@ const StoredProductsFiltersSchema = z.object({
 		priceMin: NumberOrNullSchema,
 		priceMax: NumberOrNullSchema,
 		orderByField: z
-			.enum(["nome", "codigo", "grupo", "vendasValorTotal", "vendasQtdeTotal", "quantidade", "dataInsercao", "dataAtualizacao"])
+			.enum(["nome", "codigo", "grupo", "vendasValorTotal", "vendasQtdeTotal", "quantidade", "precoCusto", "valorEstoque", "dataInsercao", "dataAtualizacao"])
 			.nullable()
 			.optional()
 			.catch(undefined),
@@ -102,7 +102,8 @@ export function differsFromDefaultProductsFilters(filters: TPersistedProductsFil
 	return JSON.stringify(current) !== JSON.stringify(defaults);
 }
 
-function serializePeriod(after: Date | null, before: Date | null, referenceDate: Date): TStoredPeriod {
+/** Período relativo (mês corrente, atalho) gravado como tal; só intervalo escolhido à mão vira datas. */
+export function serializeStatsPeriod(after: Date | null, before: Date | null, referenceDate: Date): TStoredPeriod {
 	if (!after && !before) return { type: "none" };
 	if (after && before) {
 		const defaultPeriod = getDefaultProductsPeriod(referenceDate);
@@ -115,7 +116,7 @@ function serializePeriod(after: Date | null, before: Date | null, referenceDate:
 	return { type: "fixed", after: after?.toISOString() ?? null, before: before?.toISOString() ?? null };
 }
 
-function resolvePeriod(period: TStoredPeriod, referenceDate: Date): Pick<TPersistedProductsFilters, "statsPeriodAfter" | "statsPeriodBefore"> | null {
+export function resolveStatsPeriod(period: TStoredPeriod, referenceDate: Date): Pick<TPersistedProductsFilters, "statsPeriodAfter" | "statsPeriodBefore"> | null {
 	switch (period.type) {
 		case "current-month":
 			return getDefaultProductsPeriod(referenceDate);
@@ -138,7 +139,7 @@ function resolvePeriod(period: TStoredPeriod, referenceDate: Date): Pick<TPersis
 
 export function serializeProductsFilters(filters: TPersistedProductsFilters, referenceDate: Date): TStoredProductsFilters {
 	return {
-		period: serializePeriod(filters.statsPeriodAfter, filters.statsPeriodBefore, referenceDate),
+		period: serializeStatsPeriod(filters.statsPeriodAfter, filters.statsPeriodBefore, referenceDate),
 		filters: {
 			groups: filters.groups,
 			statsSellerIds: filters.statsSellerIds,
@@ -178,7 +179,7 @@ export function parseStoredProductsFilters(raw: string | null, referenceDate: Da
 	for (const [key, value] of Object.entries(parsed.data.filters)) {
 		if (value !== undefined) (restored as Record<string, unknown>)[key] = value;
 	}
-	const period = parsed.data.period ? resolvePeriod(parsed.data.period, referenceDate) : null;
+	const period = parsed.data.period ? resolveStatsPeriod(parsed.data.period, referenceDate) : null;
 	if (period) Object.assign(restored, period);
 	return restored;
 }

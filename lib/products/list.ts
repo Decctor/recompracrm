@@ -124,7 +124,8 @@ export const GetProductsDefaultInputSchema = z.object({
 		.nullable()
 		.transform((val) => (val ? Number(val) : null)),
 	orderByField: z
-		.enum(["nome", "codigo", "grupo", "vendasValorTotal", "vendasQtdeTotal", "quantidade", "dataInsercao", "dataAtualizacao"])
+		// `precoCusto` e `valorEstoque` só valem na visão de estoque (mode=stock); a listagem comum cai no nome.
+		.enum(["nome", "codigo", "grupo", "vendasValorTotal", "vendasQtdeTotal", "quantidade", "precoCusto", "valorEstoque", "dataInsercao", "dataAtualizacao"])
 		.optional()
 		.nullable(),
 	orderByDirection: z.enum(["asc", "desc"]).optional().nullable(),

@@ -1,6 +1,6 @@
-import { GetProductsDefaultInputSchema, buildProductFilterConditions, queryProductsList, type TGetProductsDefaultInput } from "@/lib/products/list";
+import { GetProductsDefaultInputSchema, queryProductsList } from "@/lib/products/list";
 export type { TGetProductsDefaultInput } from "@/lib/products/list";
-import { buildProductSearch, withProductSearch, type ProductSearchDatabase } from "@/lib/products/search";
+import { withProductSearch, type ProductSearchDatabase } from "@/lib/products/search";
 import { NextResponse, type NextRequest } from "next/server";
 import { appApiHandler } from "@/lib/app-api";
 import { runPagesRouteHandler, type PagesRouteHandler } from "@/lib/pages-route-compat";
@@ -19,6 +19,9 @@ import {
 	ProductVariantSchema,
 } from "@/schemas/products";
 import { applyStockMovement } from "@/lib/stock/apply-stock-movement";
+import { getProductsStockView } from "@/lib/stock/stock-list";
+import { DEFAULT_STOCK_LIST_FILTERS, StockListFiltersSchema, type TStockListFilters } from "@/lib/stock/stock-list-filters";
+export type { TStockListFilters } from "@/lib/stock/stock-list-filters";
 import { db, type DBTransaction } from "@/services/drizzle";
 import {
 	productAddOnOptions,
@@ -28,14 +31,13 @@ import {
 	productFiscalProfiles,
 	productOptionValues,
 	productOptions,
-	productStockLots,
 	productStockTransactions,
 	productVariantOptionValues,
 	productVariants,
 	products,
 	salesChannels,
 } from "@/services/drizzle/schema";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { upsertProductAddOnOptions } from "@/lib/products/add-on-options";
 import { canAdjustInventory } from "@/lib/permissions/inventory";
 import { canChangeProductPrices, canCreateProducts, canEditProducts } from "@/lib/permissions/products";
@@ -62,235 +64,16 @@ export type TGetProductsInput = z.infer<typeof GetProductsInputSchema>;
 
 type GetProductsParams = {
 	input: TGetProductsInput;
+	// Filtros próprios da visão de estoque (mode=stock); ignorados nos outros modos.
+	stockFilters?: TStockListFilters;
 	session: TAuthUserSession;
 };
 
-const STOCK_INBOUND_MOVEMENT_TYPES = ["ENTRADA_AQUISICAO", "ENTRADA_DEVOLUCAO", "ENTRADA_PRODUCAO"] as const;
-const STOCK_OUTBOUND_MOVEMENT_TYPES = ["SAIDA", "SAIDA_PRODUCAO", "DESCARTE"] as const;
-
-// Constrói as condições de filtro sobre a tabela de produtos, compartilhadas entre o modo "default" e "stock".
-// Modo "stock": visão operacional de estoque. Retorna, por produto, o saldo atual, o preço unitário, a movimentação
-// (entradas/saídas) dentro do período filtrado e o lote ativo prioritário (FEFO — vence primeiro) com a contagem de lotes ativos.
-async function getProductsStockView(
-	{ input, userOrgId, canViewCost }: { input: TGetProductsDefaultInput; userOrgId: string; canViewCost: boolean },
-	db: ProductSearchDatabase,
-) {
-	const now = new Date();
-	const PAGE_SIZE = input.pageSize ?? DEFAULT_PAGE_SIZE;
-	const skip = PAGE_SIZE * (input.page - 1);
-
-	const conditions = buildProductFilterConditions(input, userOrgId);
-
-	// Ordenação (subconjunto de campos que fazem sentido para estoque).
-	const direction = input.orderByDirection === "desc" ? desc : asc;
-	const orderByClause = (() => {
-		switch (input.orderByField) {
-			case "codigo":
-				return direction(products.codigo);
-			case "grupo":
-				return direction(products.grupo);
-			case "quantidade":
-				return direction(sql`COALESCE(${products.quantidade}, 0)`);
-			case "dataInsercao":
-				return direction(products.dataInsercao);
-			case "dataAtualizacao":
-				return direction(products.dataAtualizacao);
-			default:
-				return direction(products.nome);
-		}
-	})();
-
-	// 1. Página de produtos + total correspondente aos filtros.
-	const [productRows, matchedResult] = await Promise.all([
-		db
-			.select({
-				id: products.id,
-				codigo: products.codigo,
-				nome: products.nome,
-				unidade: products.unidade,
-				grupo: products.grupo,
-				imagemCapaUrl: products.imagemCapaUrl,
-				quantidade: products.quantidade,
-				precoVenda: products.precoVenda,
-				precoCusto: products.precoCusto,
-				rastreamentoEstoqueAtivo: products.rastreamentoEstoqueAtivo,
-			})
-			.from(products)
-			.where(and(...conditions))
-			.orderBy(...(input.search.length ? [desc(buildProductSearch(input.search, products).relevance)] : []), orderByClause, asc(products.id))
-			.offset(skip)
-			.limit(PAGE_SIZE),
-		db
-			.select({ count: count() })
-			.from(products)
-			.where(and(...conditions)),
-	]);
-
-	const productsMatched = matchedResult[0]?.count ?? 0;
-	const productIds = productRows.map((product) => product.id);
-
-	// 2. Movimentação (entradas/saídas) no período, agregada por produto. Delta por transação: sinal por tipo,
-	//    com AJUSTE derivado da variação de saldo.
-	const deltaExpression = sql`CASE
-		WHEN ${productStockTransactions.tipo} IN (${sql.join(
-			STOCK_INBOUND_MOVEMENT_TYPES.map((type) => sql`${type}`),
-			sql`, `,
-		)}) THEN ${productStockTransactions.quantidade}
-		WHEN ${productStockTransactions.tipo} IN (${sql.join(
-			STOCK_OUTBOUND_MOVEMENT_TYPES.map((type) => sql`${type}`),
-			sql`, `,
-		)}) THEN -${productStockTransactions.quantidade}
-		ELSE COALESCE(${productStockTransactions.saldoPosterior} - ${productStockTransactions.saldoAnterior}, 0)
-	END`;
-
-	const movementByProductId = new Map<string, { entradas: number; saidas: number }>();
-	if (productIds.length > 0) {
-		const movementConditions = [eq(productStockTransactions.organizacaoId, userOrgId), inArray(productStockTransactions.produtoId, productIds)];
-		if (input.statsPeriodAfter) movementConditions.push(gte(productStockTransactions.dataInsercao, input.statsPeriodAfter));
-		if (input.statsPeriodBefore) movementConditions.push(lte(productStockTransactions.dataInsercao, input.statsPeriodBefore));
-
-		const movementRows = await db
-			.select({
-				produtoId: productStockTransactions.produtoId,
-				entradas: sql<number>`COALESCE(SUM(CASE WHEN (${deltaExpression}) > 0 THEN (${deltaExpression}) ELSE 0 END), 0)`,
-				saidas: sql<number>`COALESCE(SUM(CASE WHEN (${deltaExpression}) < 0 THEN -(${deltaExpression}) ELSE 0 END), 0)`,
-			})
-			.from(productStockTransactions)
-			.where(and(...movementConditions))
-			.groupBy(productStockTransactions.produtoId);
-
-		for (const row of movementRows) {
-			movementByProductId.set(row.produtoId, { entradas: Number(row.entradas) || 0, saidas: Number(row.saidas) || 0 });
-		}
-	}
-
-	// 3. Lotes ativos (não vencidos, com saldo) por produto. Escolhe o prioritário via FEFO e conta os demais.
-	const lotsByProductId = new Map<
-		string,
-		{ id: string; codigoLote: string | null; quantidadeAtual: number; quantidadeInicial: number; dataValidade: Date | null; dataInsercao: Date }[]
-	>();
-	if (productIds.length > 0) {
-		const lotRows = await db
-			.select({
-				id: productStockLots.id,
-				produtoId: productStockLots.produtoId,
-				codigoLote: productStockLots.codigoLote,
-				quantidadeAtual: productStockLots.quantidadeAtual,
-				quantidadeInicial: productStockLots.quantidadeInicial,
-				dataValidade: productStockLots.dataValidade,
-				dataInsercao: productStockLots.dataInsercao,
-			})
-			.from(productStockLots)
-			.where(
-				and(
-					eq(productStockLots.organizacaoId, userOrgId),
-					inArray(productStockLots.produtoId, productIds),
-					eq(productStockLots.status, "ATIVO"),
-					gt(productStockLots.quantidadeAtual, 0),
-					or(isNull(productStockLots.dataValidade), gte(productStockLots.dataValidade, now)),
-				),
-			);
-
-		for (const lot of lotRows) {
-			const list = lotsByProductId.get(lot.produtoId) ?? [];
-			list.push(lot);
-			lotsByProductId.set(lot.produtoId, list);
-		}
-	}
-
-	// 4. Resumo agregado sobre TODO o conjunto filtrado (não apenas a página atual).
-	const in7Days = new Date(now);
-	in7Days.setDate(in7Days.getDate() + 7);
-	const [resumoRow, vencendoResult] = await Promise.all([
-		db
-			.select({
-				totalEmEstoque: sql<number>`COALESCE(SUM(COALESCE(${products.quantidade}, 0)), 0)`,
-				valorImobilizado: sql<number>`COALESCE(SUM(COALESCE(${products.quantidade}, 0) * COALESCE(${products.precoCusto}, 0)), 0)`,
-				produtosSemEstoque: sql<number>`COALESCE(SUM(CASE WHEN COALESCE(${products.quantidade}, 0) <= 0 THEN 1 ELSE 0 END), 0)`,
-				produtosComEstoque: sql<number>`COALESCE(SUM(CASE WHEN COALESCE(${products.quantidade}, 0) > 0 THEN 1 ELSE 0 END), 0)`,
-			})
-			.from(products)
-			.where(and(...conditions)),
-		db
-			.select({ count: count() })
-			.from(productStockLots)
-			.innerJoin(products, eq(productStockLots.produtoId, products.id))
-			.where(
-				and(
-					eq(productStockLots.status, "ATIVO"),
-					gt(productStockLots.quantidadeAtual, 0),
-					gte(productStockLots.dataValidade, now),
-					lt(productStockLots.dataValidade, in7Days),
-					...conditions,
-				),
-			),
-	]);
-
-	const products_ = productRows.map((product) => {
-		const movimentacao = movementByProductId.get(product.id) ?? { entradas: 0, saidas: 0 };
-		const activeLots = (lotsByProductId.get(product.id) ?? []).slice().sort((a, b) => {
-			// FEFO: vence primeiro. Sem validade vai para o fim. Desempate por data de inserção (mais antigo primeiro).
-			if (a.dataValidade && b.dataValidade) return a.dataValidade.getTime() - b.dataValidade.getTime();
-			if (a.dataValidade) return -1;
-			if (b.dataValidade) return 1;
-			return a.dataInsercao.getTime() - b.dataInsercao.getTime();
-		});
-		const primaryLot = activeLots[0] ?? null;
-		const loteAtivo = primaryLot
-			? {
-					id: primaryLot.id,
-					codigoLote: primaryLot.codigoLote,
-					quantidadeAtual: primaryLot.quantidadeAtual,
-					quantidadeInicial: primaryLot.quantidadeInicial,
-					dataValidade: primaryLot.dataValidade,
-					diasAteValidade: primaryLot.dataValidade ? Math.ceil((new Date(primaryLot.dataValidade).getTime() - now.getTime()) / 86_400_000) : null,
-				}
-			: null;
-
-		return {
-			id: product.id,
-			codigo: product.codigo,
-			nome: product.nome,
-			unidade: product.unidade,
-			grupo: product.grupo,
-			imagemCapaUrl: product.imagemCapaUrl,
-			quantidade: product.quantidade,
-			precoVenda: product.precoVenda,
-			precoCusto: maskCost(product.precoCusto, canViewCost),
-			rastreamentoEstoqueAtivo: product.rastreamentoEstoqueAtivo ?? false,
-			movimentacao,
-			loteAtivo,
-			lotesAtivosCount: activeLots.length,
-		};
-	});
-
-	return {
-		data: {
-			default: undefined,
-			byId: undefined,
-			stock: {
-				products: products_,
-				productsMatched,
-				totalPages: Math.ceil(productsMatched / PAGE_SIZE),
-				resumo: {
-					totalEmEstoque: Number(resumoRow[0]?.totalEmEstoque ?? 0),
-					// Valor imobilizado é quantidade × custo: some junto com o custo (dadosSensiveis.visualizarCustos).
-					valorImobilizado: maskCost(Number(resumoRow[0]?.valorImobilizado ?? 0), canViewCost),
-					produtosSemEstoque: Number(resumoRow[0]?.produtosSemEstoque ?? 0),
-					produtosComEstoque: Number(resumoRow[0]?.produtosComEstoque ?? 0),
-					lotesVencendo7Dias: Number(vencendoResult[0]?.count ?? 0),
-				},
-			},
-		},
-		message: "Visão de estoque obtida com sucesso.",
-	};
+async function getProducts({ input, stockFilters, session }: GetProductsParams) {
+	return withProductSearch(db, "search" in input ? input.search : [], (database) => queryProducts({ input, stockFilters, session }, database));
 }
 
-async function getProducts({ input, session }: GetProductsParams) {
-	return withProductSearch(db, "search" in input ? input.search : [], (database) => queryProducts({ input, session }, database));
-}
-
-async function queryProducts({ input, session }: GetProductsParams, db: ProductSearchDatabase) {
+async function queryProducts({ input, stockFilters, session }: GetProductsParams, db: ProductSearchDatabase) {
 	const userOrgId = session.membership?.organizacao.id;
 	if (!userOrgId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 	// Custo de catálogo, valor imobilizado e custo das vendas só saem para quem vê custos.
@@ -383,7 +166,7 @@ async function queryProducts({ input, session }: GetProductsParams, db: ProductS
 
 	// Modo "stock": visão operacional de estoque (delega para o helper dedicado).
 	if (input.mode === "stock") {
-		return getProductsStockView({ input, userOrgId, canViewCost }, db);
+		return getProductsStockView({ input, stockFilters: stockFilters ?? DEFAULT_STOCK_LIST_FILTERS, userOrgId, canViewCost }, db);
 	}
 
 	return queryProductsList({ input, userOrgId, pageSize: input.pageSize ?? DEFAULT_PAGE_SIZE, canViewCosts: canViewCost }, db);
@@ -424,7 +207,19 @@ async function getProductsRoute(request: NextRequest) {
 		mode: request.nextUrl.searchParams.get("mode") ?? undefined,
 		resultLimit: request.nextUrl.searchParams.get("resultLimit") ?? undefined,
 	});
-	const data = await getProducts({ input, session: sessionUser });
+	const stockFilters =
+		"mode" in input && input.mode === "stock"
+			? StockListFiltersSchema.parse({
+					tracking: request.nextUrl.searchParams.get("tracking"),
+					quantityMin: request.nextUrl.searchParams.get("quantityMin"),
+					quantityMax: request.nextUrl.searchParams.get("quantityMax"),
+					costMin: request.nextUrl.searchParams.get("costMin"),
+					costMax: request.nextUrl.searchParams.get("costMax"),
+					lotStatus: request.nextUrl.searchParams.get("lotStatus"),
+					movementStatus: request.nextUrl.searchParams.get("movementStatus"),
+				})
+			: undefined;
+	const data = await getProducts({ input, stockFilters, session: sessionUser });
 	return NextResponse.json(data);
 }
 

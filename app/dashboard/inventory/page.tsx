@@ -1,6 +1,7 @@
 import { resolveInventoryPermissions } from "@/lib/permissions/inventory";
 import UnauthorizedPage from "@/components/Utils/UnauthorizedPage";
 import { requireDashboardCapability } from "@/lib/access/guards";
+import { canEditProducts } from "@/lib/permissions/products";
 import { canViewCosts } from "@/lib/permissions/sensitive-data";
 import { redirect } from "next/navigation";
 import StocksPage from "./stocks-page";
@@ -17,8 +18,12 @@ export default async function Stocks() {
 
 	return (
 		<StocksPage
+			userId={sessionUser.user.id}
+			organizationId={sessionUser.membership.organizacao.id}
 			permissions={resolveInventoryPermissions(sessionUser.membership.permissoes)}
 			canViewCosts={canViewCosts(sessionUser.membership.permissoes)}
+			canEditProducts={canEditProducts(sessionUser.membership.permissoes)}
+			canViewPurchases={sessionUser.membership.permissoes.compras.visualizar}
 		/>
 	);
 }

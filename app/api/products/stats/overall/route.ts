@@ -6,9 +6,12 @@ import { db } from "@/services/drizzle";
 import { getProductSalesLines } from "@/lib/products/product-sales-lines";
 import { canViewCosts, maskCost } from "@/lib/permissions/sensitive-data";
 import { products, sales } from "@/services/drizzle/schema";
-import { and, count, countDistinct, eq, gte, lte, sql, sum } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, lte, sql, sum } from "drizzle-orm";
 import createHttpError from "http-errors";
 import z from "zod";
+
+// Quantos produtos sem custo a visão geral lista; a contagem total vem à parte.
+const PRODUCTS_WITHOUT_COST_SAMPLE_SIZE = 8;
 
 const GetProductsOverallStatsInputSchema = z.object({
 	periodAfter: z
@@ -61,7 +64,8 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 	});
 
 	const { periodAfter, periodBefore, comparingPeriodAfter, comparingPeriodBefore } = input;
-	// Margem média e valor do estoque derivam do custo: `null` para quem não vê custos.
+	// CMV, lucro bruto, margem, cobertura de custo e valor do estoque derivam do custo: `null` para
+	// quem não vê custos (e a consulta de cobertura nem roda).
 	const canViewCost = canViewCosts(session.membership?.permissoes);
 
 	// 1. Total products count (all products in organization)
@@ -82,11 +86,14 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 		.innerJoin(sales, eq(lines.vendaId, sales.id))
 		.where(and(eq(lines.organizacaoId, userOrgId), eq(sales.organizacaoId, userOrgId), ...saleConditions));
 
-	// 3. Total revenue (sum of valorVendaTotalLiquido)
+	// 3. Faturamento e CMV (custo da mercadoria vendida = soma do custo gravado nas linhas de venda).
+	// Linha sem custo entra no CMV como zero: `revenueWithCost` mede quanto do faturamento tem custo,
+	// para a tela dizer quando o CMV está incompleto e a margem, inflada.
 	const revenueResult = await db
 		.select({
 			totalRevenue: sum(lines.valorVendaTotalLiquido),
 			totalCost: sum(lines.valorCustoTotal),
+			revenueWithCost: sql<string | null>`sum(case when ${lines.valorCustoTotal} > 0 then ${lines.valorVendaTotalLiquido} else 0 end)`,
 		})
 		.from(lines)
 		.innerJoin(sales, eq(lines.vendaId, sales.id))
@@ -94,8 +101,50 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 
 	const totalRevenue = Number(revenueResult[0]?.totalRevenue ?? 0);
 	const totalCost = Number(revenueResult[0]?.totalCost ?? 0);
+	const revenueWithCost = Number(revenueResult[0]?.revenueWithCost ?? 0);
 	const totalMargin = totalRevenue - totalCost;
 	const averageMarginPercentage = totalRevenue > 0 ? (totalMargin / totalRevenue) * 100 : 0;
+
+	// Produtos que venderam sem custo no período, pelo faturamento sem custo: a lista do que corrigir
+	// primeiro. `precoCusto` é o de hoje — preenchido depois das vendas, não corrige as já feitas.
+	const productsWithoutCostResult = canViewCost
+		? await db
+				.select({
+					id: products.id,
+					nome: products.nome,
+					precoCusto: products.precoCusto,
+					faturamentoSemCusto: sql<string>`sum(${lines.valorVendaTotalLiquido})`,
+					totalCount: sql<string>`count(*) over ()`,
+				})
+				.from(lines)
+				.innerJoin(sales, eq(lines.vendaId, sales.id))
+				.innerJoin(products, eq(products.id, lines.produtoId))
+				.where(
+					and(
+						eq(lines.organizacaoId, userOrgId),
+						eq(sales.organizacaoId, userOrgId),
+						...saleConditions,
+						sql`coalesce(${lines.valorCustoTotal}, 0) <= 0`,
+						sql`${lines.valorVendaTotalLiquido} > 0`,
+					),
+				)
+				.groupBy(products.id, products.nome, products.precoCusto)
+				.orderBy(desc(sql`sum(${lines.valorVendaTotalLiquido})`), products.id)
+				.limit(PRODUCTS_WITHOUT_COST_SAMPLE_SIZE)
+		: [];
+	const costCoverage = canViewCost
+		? {
+				revenueWithCost,
+				share: totalRevenue > 0 ? Math.min(1, Math.max(0, revenueWithCost / totalRevenue)) : null,
+				productsWithoutCostCount: Number(productsWithoutCostResult[0]?.totalCount ?? 0),
+				productsWithoutCost: productsWithoutCostResult.map((row) => ({
+					id: row.id,
+					nome: row.nome,
+					precoCusto: row.precoCusto,
+					faturamentoSemCusto: Number(row.faturamentoSemCusto),
+				})),
+			}
+		: null;
 
 	// 4. Stock Health Metrics
 	const allProducts = await db
@@ -187,10 +236,19 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 					current: totalRevenue,
 					comparison: null,
 				},
+				costOfGoodsSold: {
+					current: maskCost(totalCost, canViewCost),
+					comparison: null,
+				},
+				grossProfit: {
+					current: maskCost(totalMargin, canViewCost),
+					comparison: null,
+				},
 				averageMargin: {
 					current: maskCost(averageMarginPercentage, canViewCost),
 					comparison: null,
 				},
+				costCoverage,
 				stockHealth: {
 					current: {
 						outOfStock,
@@ -217,7 +275,7 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 	}
 
 	// Calculate comparison period stats
-	const comparisonSaleConditions = [eq(sales.organizacaoId, userOrgId)];
+	const comparisonSaleConditions = [eq(sales.organizacaoId, userOrgId), eq(sales.statusVenda, "CONFIRMADA")];
 	if (comparingPeriodAfter) comparisonSaleConditions.push(gte(sales.dataVenda, comparingPeriodAfter));
 	if (comparingPeriodBefore) comparisonSaleConditions.push(lte(sales.dataVenda, comparingPeriodBefore));
 	const comparisonLines = getProductSalesLines({
@@ -301,10 +359,19 @@ async function getProductsOverallStats({ input, session }: { input: TGetProducts
 				current: totalRevenue,
 				comparison: comparisonTotalRevenue,
 			},
+			costOfGoodsSold: {
+				current: maskCost(totalCost, canViewCost),
+				comparison: maskCost(comparisonTotalCost, canViewCost),
+			},
+			grossProfit: {
+				current: maskCost(totalMargin, canViewCost),
+				comparison: maskCost(comparisonTotalMargin, canViewCost),
+			},
 			averageMargin: {
 				current: maskCost(averageMarginPercentage, canViewCost),
 				comparison: maskCost(comparisonAverageMarginPercentage, canViewCost),
 			},
+			costCoverage,
 			stockHealth: {
 				current: {
 					outOfStock,

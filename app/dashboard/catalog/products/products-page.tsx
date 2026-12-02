@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { ActionToolbar } from "@/components/ui/action-toolbar";
 import { Chip } from "@/components/ui/chip";
 import ProductSearchInput from "@/components/Inputs/ProductSearchInput";
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { TAuthUserSession } from "@/lib/authentication/types";
@@ -40,7 +41,7 @@ import {
 import { useProducts, useProductsOverallStats } from "@/lib/queries/products";
 import { cn } from "@/lib/utils";
 import type { TGetProductsDefaultInput, TGetProductsOutputDefault } from "@/app/api/products/route";
-import type { TGetProductsOverallStatsInput } from "@/app/api/products/stats/overall/route";
+import type { TGetProductsOverallStatsInput, TGetProductsOverallStatsOutput } from "@/app/api/products/stats/overall/route";
 import { useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
@@ -48,10 +49,12 @@ import {
 	AlertCircle,
 	AlertTriangle,
 	BadgeDollarSign,
+	CheckCircle2,
 	ChevronDown,
 	ChevronUp,
 	ClipboardList,
 	Code,
+	Coins,
 	Diamond,
 	DollarSign,
 	FileSpreadsheet,
@@ -303,6 +306,25 @@ function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
 		comparingPeriodBefore: filters.comparingPeriodBefore,
 	});
 
+	const turnoverCard = (
+		<StatUnitCard
+			title="GIRO MÉDIO DE ESTOQUE"
+			icon={<RefreshCw className="w-4 h-4 min-w-4 min-h-4" />}
+			current={{
+				value: productsOverallStats?.averageTurnoverDays.current || 0,
+				format: (n) => `${formatDecimalPlaces(n)} dias`,
+			}}
+			previous={
+				productsOverallStats?.averageTurnoverDays.comparison
+					? {
+							value: productsOverallStats?.averageTurnoverDays.comparison || 0,
+							format: (n) => `${formatDecimalPlaces(n)} dias`,
+						}
+					: undefined
+			}
+		/>
+	);
+
 	return (
 		<div className="w-full flex flex-col gap-3">
 			<div className="w-full flex items-center justify-end">
@@ -325,6 +347,7 @@ function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
 					}
 				/>
 			</div>
+			{canViewCosts ? <ProductsResultRow stats={productsOverallStats} /> : null}
 			<div className="w-full flex items-start flex-col lg:flex-row gap-3">
 				<StatUnitCard
 					title="TOTAL DE PRODUTOS"
@@ -358,59 +381,13 @@ function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
 							: undefined
 					}
 				/>
-				<StatUnitCard
-					title="FATURAMENTO TOTAL"
-					icon={<BadgeDollarSign className="w-4 h-4 min-w-4 min-h-4" />}
-					current={{
-						value: productsOverallStats?.totalRevenue.current || 0,
-						format: (n) => formatToMoney(n),
-					}}
-					previous={
-						productsOverallStats?.totalRevenue.comparison
-							? {
-									value: productsOverallStats?.totalRevenue.comparison || 0,
-									format: (n) => formatToMoney(n),
-								}
-							: undefined
-					}
-				/>
-				{/* `null` = membro sem dadosSensiveis.visualizarCustos: a margem nem aparece. */}
-				{productsOverallStats?.averageMargin.current !== null ? (
-					<StatUnitCard
-						title="MARGEM MÉDIA"
-						icon={<TrendingUp className="w-4 h-4 min-w-4 min-h-4" />}
-						current={{
-							value: productsOverallStats?.averageMargin.current || 0,
-							format: (n) => `${formatDecimalPlaces(n)}%`,
-						}}
-						previous={
-							productsOverallStats?.averageMargin.comparison
-								? {
-										value: productsOverallStats?.averageMargin.comparison || 0,
-										format: (n) => `${formatDecimalPlaces(n)}%`,
-									}
-								: undefined
-						}
-					/>
-				) : null}
+				{/* Quem vê custos tem o faturamento na linha do resultado (faturamento − CMV = lucro bruto). */}
+				{canViewCosts ? null : <RevenueStatCard stats={productsOverallStats} />}
+				{/* Com a linha do resultado em cima, o giro fecha esta linha e o estoque fica em três cards. */}
+				{canViewCosts ? turnoverCard : null}
 			</div>
 			<div className="w-full flex items-start flex-col lg:flex-row gap-3">
-				<StatUnitCard
-					title="GIRO MÉDIO DE ESTOQUE"
-					icon={<RefreshCw className="w-4 h-4 min-w-4 min-h-4" />}
-					current={{
-						value: productsOverallStats?.averageTurnoverDays.current || 0,
-						format: (n) => `${formatDecimalPlaces(n)} dias`,
-					}}
-					previous={
-						productsOverallStats?.averageTurnoverDays.comparison
-							? {
-									value: productsOverallStats?.averageTurnoverDays.comparison || 0,
-									format: (n) => `${formatDecimalPlaces(n)} dias`,
-								}
-							: undefined
-					}
-				/>
+				{canViewCosts ? null : turnoverCard}
 				<StatUnitCard
 					title="PRODUTOS SEM ESTOQUE"
 					icon={<AlertTriangle className="w-4 h-4 min-w-4 min-h-4" />}
@@ -476,6 +453,154 @@ function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
 			</div>
 			<ProductAddOnsRanking periodAfter={filters.periodAfter ?? null} periodBefore={filters.periodBefore ?? null} />
 			<ProductsPortfolioAnalysisSection periodAfter={filters.periodAfter} periodBefore={filters.periodBefore} />
+		</div>
+	);
+}
+
+type TProductsOverallStats = TGetProductsOverallStatsOutput["data"] | undefined;
+
+function RevenueStatCard({ stats }: { stats: TProductsOverallStats }) {
+	return (
+		<StatUnitCard
+			title="FATURAMENTO TOTAL"
+			icon={<BadgeDollarSign className="w-4 h-4 min-w-4 min-h-4" />}
+			current={{ value: stats?.totalRevenue.current || 0, format: (n) => formatToMoney(n) }}
+			previous={stats?.totalRevenue.comparison ? { value: stats.totalRevenue.comparison, format: (n) => formatToMoney(n) } : undefined}
+		/>
+	);
+}
+
+/** Abaixo disto a margem bruta ganha o aviso de que está inflada por vendas sem custo. */
+const COST_COVERAGE_WARNING_SHARE = 0.9;
+
+// Fração → "36,9%". A cobertura arredonda para baixo: 99,96% com produto sem custo não pode virar "100%".
+function formatShare(share: number, mode: "round" | "floor" = "round") {
+	const percent = mode === "floor" ? Math.floor(share * 1000) / 10 : share * 100;
+	return `${formatDecimalPlaces(percent, 0, 1)}%`;
+}
+
+/**
+ * A conta do período, lida da esquerda para a direita: faturamento − CMV = lucro bruto. Só existe para
+ * quem vê custos (dadosSensiveis.visualizarCustos). O CMV soma o custo gravado nas vendas; venda sem
+ * custo entra como zero, então a cobertura de custo vem junto — sem ela, um CMV baixo parece eficiência.
+ */
+function ProductsResultRow({ stats }: { stats: TProductsOverallStats }) {
+	const revenue = stats?.totalRevenue.current ?? 0;
+	const previousRevenue = stats?.totalRevenue.comparison ?? null;
+	const cmv = stats?.costOfGoodsSold.current ?? 0;
+	const previousCmv = stats?.costOfGoodsSold.comparison ?? null;
+	const grossProfit = stats?.grossProfit.current ?? 0;
+	const previousGrossProfit = stats?.grossProfit.comparison ?? null;
+	const margin = revenue > 0 ? grossProfit / revenue : null;
+	const previousMargin = previousRevenue && previousGrossProfit != null ? previousGrossProfit / previousRevenue : null;
+	const cmvShare = revenue > 0 ? cmv / revenue : null;
+	const previousCmvShare = previousRevenue && previousCmv != null ? previousCmv / previousRevenue : null;
+	const coverage = stats?.costCoverage ?? null;
+	const coverageIsLow = coverage?.share != null && coverage.productsWithoutCostCount > 0 && coverage.share < COST_COVERAGE_WARNING_SHARE;
+
+	return (
+		<div className="w-full flex items-stretch flex-col lg:flex-row gap-3">
+			<RevenueStatCard stats={stats} />
+			<ResultOperator symbol="−" />
+			<StatUnitCard
+				title="CMV"
+				subtitle="Custo da mercadoria vendida"
+				icon={<Coins className="w-4 h-4 min-w-4 min-h-4" />}
+				current={{ value: cmv, format: (n) => formatToMoney(n) }}
+				footer={
+					<div className="flex w-full flex-col gap-1">
+						{cmvShare != null ? (
+							<p className="text-xs tracking-tight">
+								<span className="font-semibold tabular-nums">{formatShare(cmvShare)}</span> do faturamento
+								{previousCmvShare != null ? <span className="text-muted-foreground"> · {formatShare(previousCmvShare)} no mês anterior</span> : null}
+							</p>
+						) : null}
+						{coverage ? <CostCoverageLine coverage={coverage} isLow={coverageIsLow} /> : null}
+					</div>
+				}
+			/>
+			<ResultOperator symbol="=" />
+			<StatUnitCard
+				title="LUCRO BRUTO"
+				subtitle="Faturamento − CMV"
+				icon={<TrendingUp className="w-4 h-4 min-w-4 min-h-4" />}
+				current={{ value: grossProfit, format: (n) => formatToMoney(n) }}
+				previous={previousGrossProfit ? { value: previousGrossProfit, format: (n) => formatToMoney(n) } : undefined}
+				footer={
+					<div className="flex w-full flex-col gap-1">
+						{margin != null ? (
+							<p className="text-xs tracking-tight">
+								Margem bruta de <span className={cn("font-semibold tabular-nums", margin < 0 && "text-red-600 dark:text-red-500")}>{formatShare(margin)}</span>
+								{previousMargin != null ? <span className="text-muted-foreground"> · {formatShare(previousMargin)} no mês anterior</span> : null}
+							</p>
+						) : null}
+						{coverageIsLow && coverage?.share != null ? (
+							<p className="flex items-start gap-1 text-[0.65rem] leading-snug text-amber-700 dark:text-amber-400">
+								<AlertTriangle className="mt-px h-3 w-3 min-h-3 min-w-3" />
+								Margem superestimada: {formatShare(1 - coverage.share)} do faturamento saiu sem custo.
+							</p>
+						) : null}
+					</div>
+				}
+			/>
+		</div>
+	);
+}
+
+function ResultOperator({ symbol }: { symbol: string }) {
+	return (
+		<div aria-hidden className="hidden lg:flex shrink-0 items-center justify-center text-lg font-semibold text-muted-foreground">
+			{symbol}
+		</div>
+	);
+}
+
+function CostCoverageLine({ coverage, isLow }: { coverage: NonNullable<NonNullable<TProductsOverallStats>["costCoverage"]>; isLow: boolean }) {
+	if (coverage.share == null) return null;
+	if (coverage.productsWithoutCostCount === 0) {
+		return (
+			<p className="flex items-center gap-1 text-[0.65rem] text-muted-foreground">
+				<CheckCircle2 className="h-3 w-3 min-h-3 min-w-3" />
+				Custo cadastrado em todo o faturamento
+			</p>
+		);
+	}
+	const remaining = coverage.productsWithoutCostCount - coverage.productsWithoutCost.length;
+	return (
+		<div className={cn("flex flex-wrap items-center gap-x-1 text-[0.65rem]", isLow ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+			<span>Custo cadastrado em {formatShare(coverage.share, "floor")} do faturamento ·</span>
+			<Popover>
+				<PopoverTrigger className="cursor-pointer font-semibold underline underline-offset-2">
+					{coverage.productsWithoutCostCount === 1 ? "1 produto sem custo" : `${coverage.productsWithoutCostCount} produtos sem custo`}
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-80 gap-3">
+					<PopoverHeader>
+						<PopoverTitle className="text-sm font-semibold">Vendidos sem custo no período</PopoverTitle>
+						<PopoverDescription className="text-xs">
+							Os que mais faturaram primeiro. O custo é gravado na venda: preenchê-lo agora vale para as próximas vendas.
+						</PopoverDescription>
+					</PopoverHeader>
+					<ul className="flex flex-col divide-y divide-border">
+						{coverage.productsWithoutCost.map((product) => (
+							<li key={product.id}>
+								<Link
+									href={`${appRoutes.catalog.product(product.id)}?tab=cadastro`}
+									className="flex items-center justify-between gap-3 py-1.5 text-xs hover:text-primary"
+								>
+									<span className="flex min-w-0 flex-col">
+										<span className="truncate font-medium">{product.nome}</span>
+										{product.precoCusto != null && product.precoCusto > 0 ? (
+											<span className="text-[0.65rem] text-muted-foreground">Custo já cadastrado: {formatToMoney(product.precoCusto)}</span>
+										) : null}
+									</span>
+									<span className="shrink-0 font-semibold tabular-nums">{formatToMoney(product.faturamentoSemCusto)}</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+					{remaining > 0 ? <p className="text-[0.65rem] text-muted-foreground">e mais {remaining === 1 ? "1 produto" : `${remaining} produtos`}</p> : null}
+				</PopoverContent>
+			</Popover>
 		</div>
 	);
 }

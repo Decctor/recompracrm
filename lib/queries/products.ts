@@ -19,6 +19,7 @@ import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { useDebounceMemo } from "../hooks/use-debounce";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { DEFAULT_STOCK_LIST_FILTERS, type TStockListFilters } from "@/lib/stock/stock-list-filters";
 import type { TGetProductMainSupplierSuggestionsOutput } from "@/app/api/products/main-supplier/suggestions/route";
 import type { TGetProductsPortfolioAnalysisInput, TGetProductsPortfolioAnalysisOutput } from "@/app/api/products/stats/portfolio-analysis/route";
 
@@ -97,7 +98,10 @@ export function useProducts({ initialFilters }: UseProductsParams) {
 }
 
 // Stock view (mode=stock): visão operacional de estoque por produto.
-async function fetchProductsStock(input: TGetProductsDefaultInput, signal?: AbortSignal): Promise<TGetProductsOutputStock> {
+// Filtros da listagem de estoque: os comuns da listagem de produtos + os próprios do estoque.
+export type TProductsStockFilters = TGetProductsDefaultInput & TStockListFilters;
+
+async function fetchProductsStock(input: TProductsStockFilters, signal?: AbortSignal): Promise<TGetProductsOutputStock> {
 	try {
 		const searchParams = new URLSearchParams();
 		searchParams.set("mode", "stock");
@@ -114,6 +118,13 @@ async function fetchProductsStock(input: TGetProductsDefaultInput, signal?: Abor
 		if (input.withoutMainSupplier) searchParams.set("withoutMainSupplier", "true");
 		if (input.priceMin) searchParams.set("priceMin", input.priceMin.toString());
 		if (input.priceMax) searchParams.set("priceMax", input.priceMax.toString());
+		if (input.tracking.length > 0) searchParams.set("tracking", input.tracking.join(","));
+		if (input.quantityMin != null) searchParams.set("quantityMin", input.quantityMin.toString());
+		if (input.quantityMax != null) searchParams.set("quantityMax", input.quantityMax.toString());
+		if (input.costMin != null) searchParams.set("costMin", input.costMin.toString());
+		if (input.costMax != null) searchParams.set("costMax", input.costMax.toString());
+		if (input.lotStatus.length > 0) searchParams.set("lotStatus", input.lotStatus.join(","));
+		if (input.movementStatus.length > 0) searchParams.set("movementStatus", input.movementStatus.join(","));
 		if (input.orderByField) searchParams.set("orderByField", input.orderByField);
 		if (input.orderByDirection) searchParams.set("orderByDirection", input.orderByDirection);
 		const { data } = await axios.get<TGetProductsOutput>(`/api/products?${searchParams.toString()}`, { signal });
@@ -127,11 +138,18 @@ async function fetchProductsStock(input: TGetProductsDefaultInput, signal?: Abor
 }
 
 type UseProductsStockParams = {
-	initialFilters?: Partial<TGetProductsDefaultInput>;
+	initialFilters?: Partial<TProductsStockFilters>;
 	enabled?: boolean;
 };
 export function useProductsStock({ initialFilters, enabled = true }: UseProductsStockParams = {}) {
-	const { filters, updateFilters, debouncedFilters } = useProductSearchFilters<TGetProductsDefaultInput>({
+	const { filters, updateFilters, debouncedFilters } = useProductSearchFilters<TProductsStockFilters>({
+		tracking: initialFilters?.tracking ?? DEFAULT_STOCK_LIST_FILTERS.tracking,
+		quantityMin: initialFilters?.quantityMin ?? null,
+		quantityMax: initialFilters?.quantityMax ?? null,
+		costMin: initialFilters?.costMin ?? null,
+		costMax: initialFilters?.costMax ?? null,
+		lotStatus: initialFilters?.lotStatus ?? DEFAULT_STOCK_LIST_FILTERS.lotStatus,
+		movementStatus: initialFilters?.movementStatus ?? DEFAULT_STOCK_LIST_FILTERS.movementStatus,
 		page: initialFilters?.page || 1,
 		pageSize: initialFilters?.pageSize ?? DEFAULT_PAGE_SIZE,
 		search: initialFilters?.search || [],

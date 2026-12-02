@@ -3,19 +3,31 @@ import type { TInventoryPermissions } from "@/lib/permissions/inventory";
 import ProductSearchInput from "@/components/Inputs/ProductSearchInput";
 
 import type { TGetProductsOutputStock } from "@/app/api/products/route";
-import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
+import StockInlineFilters from "@/app/dashboard/inventory/_components/StockInlineFilters";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
+import LoadingComponent from "@/components/Layouts/LoadingComponent";
+import EnableStockTracking from "@/components/Modals/Inventory/EnableStockTracking";
 import RecountProduct from "@/components/Modals/Internal/StockRecount/RecountProduct";
+import NewStockTransaction from "@/components/Modals/StockTransactions/NewStockTransaction";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
+import { ActionToolbar } from "@/components/ui/action-toolbar";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
-import { useProductsStock } from "@/lib/queries/products";
-import { cn } from "@/lib/utils";
 import { appRoutes } from "@/lib/navigation/routes";
-import dayjs from "dayjs";
+import { useProductsStock } from "@/lib/queries/products";
+import {
+	differsFromDefaultStockFilters,
+	getDefaultStockFilters,
+	getStockFiltersStorageKey,
+	readStoredStockFilters,
+	type TPersistedStockFilters,
+	writeStoredStockFilters,
+} from "@/lib/stock/stock-filters-storage";
+import { cn } from "@/lib/utils";
+import { useQueryClient } from "@tanstack/react-query";
 import {
 	ArrowDownRight,
 	ArrowLeftRight,
@@ -26,23 +38,56 @@ import {
 	ClipboardList,
 	Code,
 	Diamond,
+	EyeOff,
 	Info,
 	Layers,
 	Package,
 	PackageSearch,
+	Radar,
 	ShoppingCart,
 	Tag,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type StockProduct = TGetProductsOutputStock["products"][number];
 
-export default function StocksPage({ permissions, canViewCosts }: { permissions: TInventoryPermissions; canViewCosts: boolean }) {
+type StocksPageProps = {
+	userId: string;
+	organizationId: string;
+	permissions: TInventoryPermissions;
+	canViewCosts: boolean;
+	// `produtos.editar`: ativar o rastreamento muda o cadastro do produto.
+	canEditProducts: boolean;
+	canViewPurchases: boolean;
+};
+
+export default function StocksPage(props: StocksPageProps) {
+	const storageKey = getStockFiltersStorageKey({ organizationId: props.organizationId, userId: props.userId });
+	// localStorage não existe no servidor: os filtros gravados entram depois do mount, antes da primeira
+	// consulta, para não buscar com o padrão e logo em seguida com o que o usuário deixou salvo.
+	const [stored, setStored] = useState<{ key: string; filters: Partial<TPersistedStockFilters> } | null>(null);
+	useEffect(() => {
+		setStored({ key: storageKey, filters: readStoredStockFilters(storageKey, new Date()) });
+	}, [storageKey]);
+
+	if (stored?.key !== storageKey) return <LoadingComponent />;
+	return <StocksList key={storageKey} {...props} storageKey={storageKey} storedFilters={stored.filters} />;
+}
+
+type StockAction = { kind: "recount" | "move" | "enable-tracking"; product: StockProduct };
+
+function StocksList({
+	permissions,
+	canViewCosts,
+	canEditProducts,
+	canViewPurchases,
+	storageKey,
+	storedFilters,
+}: StocksPageProps & { storageKey: string; storedFilters: Partial<TPersistedStockFilters> }) {
 	const queryClient = useQueryClient();
-	const [recountingProductId, setRecountingProductId] = useState<string | null>(null);
+	const [action, setAction] = useState<StockAction | null>(null);
 	const {
 		data: stock,
 		isLoading,
@@ -52,60 +97,58 @@ export default function StocksPage({ permissions, canViewCosts }: { permissions:
 		filters,
 		updateFilters,
 	} = useProductsStock({
-		initialFilters: {
-			statsPeriodAfter: dayjs().startOf("month").toDate(),
-			statsPeriodBefore: dayjs().endOf("month").toDate(),
-			orderByField: "nome",
-			orderByDirection: "asc",
-		},
+		initialFilters: { search: [], ...getDefaultStockFilters(new Date()), ...storedFilters },
 	});
+
+	useEffect(() => {
+		writeStoredStockFilters(storageKey, filters, new Date());
+	}, [storageKey, filters]);
+
+	const canResetFilters = differsFromDefaultStockFilters(filters, new Date());
+	const resetFilters = () => updateFilters({ ...getDefaultStockFilters(new Date()), page: 1 }, true);
 
 	const products = stock?.products ?? [];
 	const productsShowing = products.length;
 	const productsMatched = stock?.productsMatched ?? 0;
+	const untrackedMatched = stock?.resumo.produtosNaoRastreados ?? 0;
 	const totalPages = stock?.totalPages ?? 0;
 
+	const invalidateStock = () => {
+		queryClient.invalidateQueries({ queryKey: ["products-stock"] });
+		queryClient.invalidateQueries({ queryKey: ["product-stock-transactions"] });
+		queryClient.invalidateQueries({ queryKey: ["product-stock-lots"] });
+		queryClient.invalidateQueries({ queryKey: ["stock-recount-rows"] });
+	};
+	const closeAction = () => setAction(null);
+
+	const matchedText = productsMatched === 1 ? "1 produto encontrado" : `${productsMatched} produtos encontrados`;
+	const untrackedText = untrackedMatched > 0 && untrackedMatched < productsMatched ? ` · ${untrackedMatched} sem rastreamento` : "";
+	const hasFilters = filters.search.length > 0 || canResetFilters;
+
 	return (
-		<div className="flex w-full flex-col gap-4">
-			{/* Toolbar — busca, período da movimentação e atalhos para relatórios, lotes e transações.
-			    Os indicadores do estoque ficam em Estoque › Relatórios: esta página é a listagem. */}
-			<div className="flex w-full flex-col-reverse items-stretch gap-2 lg:flex-row lg:items-center">
+		<div className="flex w-full flex-col gap-3">
+			<div className="flex w-full flex-col-reverse items-center gap-2 lg:flex-row">
 				<ProductSearchInput value={filters.search} onChange={(search, immediate) => updateFilters({ search }, immediate)} className="grow" />
-				<DateIntervalInput
-					label="Movimentação no período"
-					labelClassName="hidden"
-					className="hover:bg-accent hover:text-accent-foreground border-none shadow-none"
-					value={{
-						after: filters.statsPeriodAfter ? new Date(filters.statsPeriodAfter) : undefined,
-						before: filters.statsPeriodBefore ? new Date(filters.statsPeriodBefore) : undefined,
-					}}
-					handleChange={(value) =>
-						updateFilters({
-							statsPeriodAfter: value.after ? new Date(value.after) : null,
-							statsPeriodBefore: value.before ? new Date(value.before) : null,
-							page: 1,
-						})
-					}
-				/>
-				<Button variant="outline" size="sm" className="shrink-0" asChild>
-					<Link href={appRoutes.inventory.reports()}>
-						<ChartNoAxesColumnIncreasing className="h-4 w-4 min-h-4 min-w-4" />
-						RELATÓRIOS
-					</Link>
-				</Button>
-				<Button variant="outline" size="sm" className="shrink-0" asChild>
-					<Link href={appRoutes.inventory.lots()}>
-						<Layers className="h-4 w-4 min-h-4 min-w-4" />
-						LOTES
-					</Link>
-				</Button>
-				<Button variant="outline" size="sm" className="shrink-0" asChild>
-					<Link href={appRoutes.inventory.movements()}>
-						<ArrowLeftRight className="h-4 w-4 min-h-4 min-w-4" />
-						TRANSAÇÕES
-					</Link>
-				</Button>
+				{/* Os indicadores do estoque ficam em Estoque › Relatórios: esta página é a listagem. */}
+				<ActionToolbar>
+					<ActionToolbar.Action icon={ChartNoAxesColumnIncreasing} variant="outline" asChild>
+						<Link href={appRoutes.inventory.reports()}>RELATÓRIOS</Link>
+					</ActionToolbar.Action>
+					<ActionToolbar.Action icon={Layers} variant="outline" asChild>
+						<Link href={appRoutes.inventory.lots()}>LOTES</Link>
+					</ActionToolbar.Action>
+					<ActionToolbar.Action icon={ArrowLeftRight} variant="outline" asChild>
+						<Link href={appRoutes.inventory.movements()}>TRANSAÇÕES</Link>
+					</ActionToolbar.Action>
+				</ActionToolbar>
 			</div>
+			<StockInlineFilters
+				filters={filters}
+				updateFilters={updateFilters}
+				canViewCosts={canViewCosts}
+				showMainSupplierFilter={canViewPurchases}
+				onReset={canResetFilters ? resetFilters : undefined}
+			/>
 
 			<GeneralPaginationComponent
 				activePage={filters.page}
@@ -114,7 +157,7 @@ export default function StocksPage({ permissions, canViewCosts }: { permissions:
 				totalPages={totalPages || 0}
 				pageSize={filters.pageSize}
 				onPageSizeChange={(pageSize) => updateFilters({ pageSize, page: 1 })}
-				itemsMatchedText={productsMatched === 1 ? "1 produto encontrado" : `${productsMatched} produtos encontrados`}
+				itemsMatchedText={`${matchedText}${untrackedText}`}
 				itemsShowingText={`mostrando ${productsShowing}`}
 			/>
 			{isLoading ? (
@@ -127,25 +170,46 @@ export default function StocksPage({ permissions, canViewCosts }: { permissions:
 			{isError ? <ErrorComponent msg={getErrorMessage(error)} /> : null}
 
 			{isSuccess && products.length > 0
-				? products.map((product) => (
-						<StockProductCard
-							key={product.id}
-							product={product}
-							canViewCosts={canViewCosts}
-							onRecount={permissions.ajustar ? () => setRecountingProductId(product.id) : undefined}
-						/>
-					))
+				? products.map((product) =>
+						product.rastreado ? (
+							<TrackedStockCard
+								key={product.id}
+								product={product}
+								canViewCosts={canViewCosts}
+								onMove={permissions.movimentar ? () => setAction({ kind: "move", product }) : undefined}
+								onRecount={permissions.ajustar ? () => setAction({ kind: "recount", product }) : undefined}
+							/>
+						) : (
+							<UntrackedStockCard
+								key={product.id}
+								product={product}
+								canViewCosts={canViewCosts}
+								onEnableTracking={canEditProducts ? () => setAction({ kind: "enable-tracking", product }) : undefined}
+							/>
+						),
+					)
 				: null}
 
-			{recountingProductId ? (
-				<RecountProduct
-					productId={recountingProductId}
-					closeModal={() => setRecountingProductId(null)}
+			{action?.kind === "recount" ? (
+				<RecountProduct productId={action.product.id} closeModal={closeAction} callbacks={{ onSuccess: invalidateStock }} />
+			) : null}
+			{action?.kind === "move" ? (
+				<NewStockTransaction
+					product={{ ...action.product, variantes: action.product.variantesRastreadas }}
+					canViewCosts={canViewCosts}
+					closeModal={closeAction}
+					callbacks={{ onSuccess: invalidateStock }}
+				/>
+			) : null}
+			{action?.kind === "enable-tracking" ? (
+				<EnableStockTracking
+					product={action.product}
+					canAdjustInventory={permissions.ajustar}
+					closeModal={closeAction}
 					callbacks={{
 						onSuccess: () => {
-							queryClient.invalidateQueries({ queryKey: ["products-stock"] });
-							queryClient.invalidateQueries({ queryKey: ["product-stock-transactions"] });
-							queryClient.invalidateQueries({ queryKey: ["stock-recount-rows"] });
+							invalidateStock();
+							queryClient.invalidateQueries({ queryKey: ["product-by-id", action.product.id] });
 						},
 					}}
 				/>
@@ -157,10 +221,10 @@ export default function StocksPage({ permissions, canViewCosts }: { permissions:
 						<EmptyMedia variant="icon">
 							<PackageSearch />
 						</EmptyMedia>
-						<EmptyTitle>{filters.search ? "Nenhum produto corresponde à busca" : "Nenhum produto encontrado"}</EmptyTitle>
+						<EmptyTitle>{hasFilters ? "Nenhum produto corresponde aos filtros" : "Nenhum produto encontrado"}</EmptyTitle>
 						<EmptyDescription>
-							{filters.search
-								? "Revise o termo pesquisado ou limpe a busca para ver todos os produtos."
+							{hasFilters
+								? "Revise a busca ou os filtros, ou redefina-os para ver todos os produtos."
 								: "Cadastre produtos e ative o rastreamento de estoque para acompanhar saldos e movimentações aqui."}
 						</EmptyDescription>
 					</EmptyHeader>
@@ -178,60 +242,177 @@ function getSaldoTone(quantidade: number) {
 	return "bg-blue-500 text-white dark:bg-blue-600";
 }
 
-type StockProductCardProps = {
+// Variantes rastreadas mostradas no card; o resto vira "+N".
+const VARIANT_CHIPS_LIMIT = 4;
+
+function ProductIdentity({ product, muted }: { product: StockProduct; muted?: boolean }) {
+	return (
+		<div className="flex min-w-0 items-center gap-3 sm:w-72 sm:shrink-0">
+			<div className={cn("relative h-14 w-14 min-h-14 min-w-14 overflow-hidden rounded-lg", muted && "opacity-60 grayscale")}>
+				{product.imagemCapaUrl ? (
+					<Image src={product.imagemCapaUrl} alt={product.nome} fill className="object-cover" />
+				) : (
+					<div className="bg-primary/10 text-primary flex h-full w-full items-center justify-center">
+						<ShoppingCart className="h-5 w-5" />
+					</div>
+				)}
+			</div>
+			<div className="min-w-0">
+				<h2 className={cn("truncate text-sm font-bold tracking-tight", muted && "text-foreground/70")}>{product.nome}</h2>
+				<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.65rem] font-medium text-foreground/70">
+					<span className="inline-flex items-center gap-1">
+						<Code className="h-3 w-3 min-h-3 min-w-3" />
+						{product.codigo}
+					</span>
+					{product.grupo ? (
+						<span className="inline-flex items-center gap-1">
+							<Diamond className="h-3 w-3 min-h-3 min-w-3" />
+							{product.grupo}
+						</span>
+					) : null}
+				</div>
+			</div>
+		</div>
+	);
+}
+
+type TrackedStockCardProps = {
 	product: StockProduct;
-	// Ausente = membro sem `estoque.ajustar`: o botão não aparece.
+	// Ausentes = membro sem `estoque.movimentar` / `estoque.ajustar`: o botão não aparece.
+	onMove?: () => void;
 	onRecount?: () => void;
-	// `dadosSensiveis.visualizarCustos`: sem ele a métrica de custo some (o servidor manda `null`).
+	// `dadosSensiveis.visualizarCustos`: sem ele as métricas de custo somem (o servidor manda `null`).
 	canViewCosts: boolean;
 };
-function StockProductCard({ product, onRecount, canViewCosts }: StockProductCardProps) {
-	const quantidade = product.quantidade ?? 0;
-	const saldoTone = getSaldoTone(quantidade);
-	const { entradas, saidas } = product.movimentacao;
+function TrackedStockCard({ product, onMove, onRecount, canViewCosts }: TrackedStockCardProps) {
+	const saldo = product.saldo ?? 0;
+	const { entradas, saidas } = product.movimentacao ?? { entradas: 0, saidas: 0 };
 	const loteAtivo = product.loteAtivo;
+	const variants = product.variantesRastreadas;
 
 	return (
 		<div className="group bg-card border-border hover:border-primary/40 flex w-full flex-col gap-3 rounded-xl border px-3 py-3 shadow-2xs transition-colors duration-200 sm:flex-row sm:items-center">
-			{/* Identidade do produto */}
-			<div className="flex min-w-0 items-center gap-3 sm:w-72 sm:shrink-0">
-				<div className="relative h-14 w-14 min-h-14 min-w-14 overflow-hidden rounded-lg">
-					{product.imagemCapaUrl ? (
-						<Image src={product.imagemCapaUrl} alt={product.nome} fill className="object-cover" />
-					) : (
-						<div className="bg-primary/10 text-primary flex h-full w-full items-center justify-center">
-							<ShoppingCart className="h-5 w-5" />
-						</div>
-					)}
-				</div>
-				<div className="min-w-0">
-					<h2 className="truncate text-sm font-bold tracking-tight">{product.nome}</h2>
-					<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.65rem] font-medium text-foreground/70">
-						<span className="inline-flex items-center gap-1">
-							<Code className="h-3 w-3 min-h-3 min-w-3" />
-							{product.codigo}
-						</span>
-						{product.grupo ? (
-							<span className="inline-flex items-center gap-1">
-								<Diamond className="h-3 w-3 min-h-3 min-w-3" />
-								{product.grupo}
-							</span>
-						) : null}
-					</div>
-				</div>
-			</div>
+			<ProductIdentity product={product} />
 
 			{/* Métricas operacionais */}
+			<div className="flex grow flex-col gap-2">
+				<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+					<div className="flex flex-col gap-1">
+						<MetricLabel>Saldo</MetricLabel>
+						<span className={cn("inline-flex w-fit items-center gap-1 rounded-md px-2 py-0.5 text-sm font-bold tabular-nums", getSaldoTone(saldo))}>
+							<Package className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
+							{formatDecimalPlaces(saldo)} {product.unidade}
+						</span>
+					</div>
+
+					<Metric label="Preço unit." icon={<Tag className="h-3.5 w-3.5" />}>
+						{product.precoVenda ? formatToMoney(product.precoVenda) : "—"}
+					</Metric>
+
+					{canViewCosts ? (
+						<Metric label="Custo unit." icon={<BadgeDollarSign className="h-3.5 w-3.5" />} muted>
+							{product.precoCusto ? formatToMoney(product.precoCusto) : "—"}
+						</Metric>
+					) : null}
+
+					<Metric
+						label="Entradas"
+						icon={<ArrowUpRight className="h-3.5 w-3.5 text-green-600" />}
+						tone={entradas > 0 ? "text-green-600" : undefined}
+					>
+						{entradas > 0 ? `+${formatDecimalPlaces(entradas)}` : "0"}
+					</Metric>
+
+					<Metric label="Saídas" icon={<ArrowDownRight className="h-3.5 w-3.5 text-red-600" />} tone={saidas > 0 ? "text-red-600" : undefined}>
+						{saidas > 0 ? `-${formatDecimalPlaces(saidas)}` : "0"}
+					</Metric>
+
+					<div className="flex flex-col gap-1">
+						<MetricLabel>Lote ativo</MetricLabel>
+						{loteAtivo ? (
+							<div className="flex flex-wrap items-center gap-1.5">
+								<span className="inline-flex items-center gap-1 text-sm font-bold tracking-tight tabular-nums">
+									<Layers className="h-3.5 w-3.5 min-h-3.5 min-w-3.5 text-muted-foreground" />
+									{loteAtivo.codigoLote ?? "s/ código"}
+									<span className="text-muted-foreground font-medium">
+										· {formatDecimalPlaces(loteAtivo.quantidadeAtual)}/{formatDecimalPlaces(loteAtivo.quantidadeInicial)}
+									</span>
+								</span>
+								<ValidityChip diasAteValidade={loteAtivo.diasAteValidade} dataValidade={loteAtivo.dataValidade} />
+								{product.lotesAtivosCount > 1 ? (
+									<span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.5 text-[0.65rem] font-bold">+{product.lotesAtivosCount - 1}</span>
+								) : null}
+							</div>
+						) : (
+							<span className="text-muted-foreground text-xs font-medium">Sem lote ativo</span>
+						)}
+					</div>
+				</div>
+
+				{/* Produto com grade: o saldo acima é a soma; cada variante rastreada mostra o seu. */}
+				{variants.length > 0 ? (
+					<div className="flex flex-wrap items-center gap-1.5">
+						{variants.slice(0, VARIANT_CHIPS_LIMIT).map((variant) => (
+							<span
+								key={variant.id}
+								className="bg-muted text-foreground/80 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.65rem] font-semibold tabular-nums"
+							>
+								{variant.nome}
+								<span className={cn("font-bold", (variant.quantidade ?? 0) <= 0 && "text-red-600")}>{formatDecimalPlaces(variant.quantidade ?? 0)}</span>
+							</span>
+						))}
+						{variants.length > VARIANT_CHIPS_LIMIT ? (
+							<span className="text-muted-foreground text-[0.65rem] font-bold">+{variants.length - VARIANT_CHIPS_LIMIT} variantes</span>
+						) : null}
+					</div>
+				) : null}
+			</div>
+
+			{/* Ações: no celular as secundárias recolhem num menu. */}
+			<ActionToolbar className="justify-end self-end sm:self-center">
+				{onMove ? (
+					<ActionToolbar.Action icon={ArrowLeftRight} onClick={onMove}>
+						MOVIMENTAR
+					</ActionToolbar.Action>
+				) : null}
+				{onRecount ? (
+					<ActionToolbar.Action icon={ClipboardList} onClick={onRecount}>
+						RECONTAR
+					</ActionToolbar.Action>
+				) : null}
+				<ActionToolbar.Action icon={Info} asChild>
+					<Link href={appRoutes.catalog.product(product.id)}>DETALHES</Link>
+				</ActionToolbar.Action>
+			</ActionToolbar>
+		</div>
+	);
+}
+
+type UntrackedStockCardProps = {
+	product: StockProduct;
+	// Ausente = membro sem `produtos.editar`: não pode ativar o rastreamento.
+	onEnableTracking?: () => void;
+	canViewCosts: boolean;
+};
+// Sem rastreamento não há saldo, movimento nem lote a afirmar: o card diz isso em vez de mostrar zeros.
+function UntrackedStockCard({ product, onEnableTracking, canViewCosts }: UntrackedStockCardProps) {
+	// Com variantes, o rastreamento é decidido variante por variante no cadastro.
+	const hasVariants = product.variantesAtivasCount > 0;
+
+	return (
+		<div className="bg-muted/30 border-border flex w-full flex-col gap-3 rounded-xl border border-dashed px-3 py-3 transition-colors duration-200 hover:border-primary/40 sm:flex-row sm:items-center">
+			<ProductIdentity product={product} muted />
+
 			<div className="flex grow flex-wrap items-center gap-x-6 gap-y-3">
 				<div className="flex flex-col gap-1">
-					<MetricLabel>Saldo</MetricLabel>
-					<span className={cn("inline-flex w-fit items-center gap-1 rounded-md px-2 py-0.5 text-sm font-bold tabular-nums", saldoTone)}>
-						<Package className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
-						{formatDecimalPlaces(quantidade)} {product.unidade}
+					<MetricLabel>Estoque</MetricLabel>
+					<span className="bg-muted text-muted-foreground inline-flex w-fit items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold">
+						<EyeOff className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
+						SEM RASTREAMENTO
 					</span>
 				</div>
 
-				<Metric label="Preço unit." icon={<Tag className="h-3.5 w-3.5" />}>
+				<Metric label="Preço unit." icon={<Tag className="h-3.5 w-3.5" />} muted>
 					{product.precoVenda ? formatToMoney(product.precoVenda) : "—"}
 				</Metric>
 
@@ -241,48 +422,24 @@ function StockProductCard({ product, onRecount, canViewCosts }: StockProductCard
 					</Metric>
 				) : null}
 
-				<Metric label="Entradas" icon={<ArrowUpRight className="h-3.5 w-3.5 text-green-600" />} tone={entradas > 0 ? "text-green-600" : undefined}>
-					{entradas > 0 ? `+${formatDecimalPlaces(entradas)}` : "0"}
-				</Metric>
-
-				<Metric label="Saídas" icon={<ArrowDownRight className="h-3.5 w-3.5 text-red-600" />} tone={saidas > 0 ? "text-red-600" : undefined}>
-					{saidas > 0 ? `-${formatDecimalPlaces(saidas)}` : "0"}
-				</Metric>
-
-				<div className="flex flex-col gap-1">
-					<MetricLabel>Lote ativo</MetricLabel>
-					{loteAtivo ? (
-						<div className="flex flex-wrap items-center gap-1.5">
-							<span className="inline-flex items-center gap-1 text-sm font-bold tracking-tight tabular-nums">
-								<Layers className="h-3.5 w-3.5 min-h-3.5 min-w-3.5 text-muted-foreground" />
-								{loteAtivo.codigoLote ?? "s/ código"}
-								<span className="text-muted-foreground font-medium">
-									· {formatDecimalPlaces(loteAtivo.quantidadeAtual)}/{formatDecimalPlaces(loteAtivo.quantidadeInicial)}
-								</span>
-							</span>
-							<ValidityChip diasAteValidade={loteAtivo.diasAteValidade} dataValidade={loteAtivo.dataValidade} />
-							{product.lotesAtivosCount > 1 ? (
-								<span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.5 text-[0.65rem] font-bold">+{product.lotesAtivosCount - 1}</span>
-							) : null}
-						</div>
-					) : (
-						<span className="text-muted-foreground text-xs font-medium">Sem lote ativo</span>
-					)}
-				</div>
+				<p className="text-muted-foreground max-w-xs text-xs">
+					{hasVariants
+						? "Este produto tem variantes: ative o rastreamento de cada uma no cadastro para acompanhar saldos."
+						: "Saldo, movimentações e lotes passam a aparecer aqui depois que o rastreamento é ativado."}
+				</p>
 			</div>
 
-			{/* Ações */}
-			<div className="flex shrink-0 items-center justify-end gap-1">
-				{onRecount ? (
-					<Button variant="ghost" size="sm" onClick={onRecount}>
-						<ClipboardList className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
-						RECONTAR
+			<div className="flex shrink-0 flex-wrap items-center justify-end gap-1 self-end sm:self-center">
+				{onEnableTracking && !hasVariants ? (
+					<Button variant="outline" size="sm" onClick={onEnableTracking}>
+						<Radar className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
+						ATIVAR RASTREAMENTO
 					</Button>
 				) : null}
 				<Button variant="ghost" size="sm" asChild>
 					<Link href={appRoutes.catalog.product(product.id)}>
 						<Info className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
-						DETALHES
+						{onEnableTracking && hasVariants ? "ATIVAR NO CADASTRO" : "DETALHES"}
 					</Link>
 				</Button>
 			</div>
