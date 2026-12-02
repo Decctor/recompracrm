@@ -178,7 +178,7 @@ function computeIcms({
 			const deducaoOperacaoPropria = vICMS > 0 ? vICMS : round2((baseLiquida * aliquotaOperacaoPropria * (1 - reducaoSt / 100)) / 100);
 			const vICMSST = round2(Math.max((vBCST * pICMSST) / 100 - deducaoOperacaoPropria, 0));
 			const vFCPST = config.aliquotaFcpSt > 0 ? round2((vBCST * config.aliquotaFcpSt) / 100) : 0;
-			st = { vBCST, pMVAST: config.mvaSt, pICMSST, vICMSST, vFCPST };
+			st = { vBCST, pMVAST: config.mvaSt, pRedBCST: reducaoSt, pICMSST, vICMSST, vFCPST };
 		} else {
 			erros.push({
 				codigo: "ST_CONFIG_INCOMPLETA",

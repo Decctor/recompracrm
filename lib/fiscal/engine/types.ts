@@ -84,6 +84,7 @@ export type TIcmsTaxResult = {
 	st: {
 		vBCST: number;
 		pMVAST: number;
+		pRedBCST: number;
 		pICMSST: number;
 		vICMSST: number;
 		vFCPST: number;

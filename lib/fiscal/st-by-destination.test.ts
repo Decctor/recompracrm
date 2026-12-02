@@ -134,7 +134,7 @@ test("revenda interna: CSOSN 202, CFOP 5401 e ST calculado pela MVA com deduçã
 	assert.equal(item.icms.csosn, "202");
 	assert.equal(item.cfop, "5401");
 	// BC-ST = 100 × 1,25 = 125; ST = 125 × 18% − 100 × 18% = 22,50 − 18,00 = 4,50
-	assert.deepEqual(item.icms.st, { vBCST: 125, pMVAST: 25, pICMSST: 18, vICMSST: 4.5, vFCPST: 0 });
+	assert.deepEqual(item.icms.st, { vBCST: 125, pMVAST: 25, pRedBCST: 0, pICMSST: 18, vICMSST: 4.5, vFCPST: 0 });
 	assert.equal(result.totais.vST, 4.5);
 	assert.equal(result.totais.vNF, 104.5);
 });
@@ -212,10 +212,18 @@ test("CSOSN de ST sem CEST bloqueia a emissão (rejeição 806)", () => {
 
 test("payload da NF-e leva CSOSN, CFOP e ST do item e soma o ST ao total da nota", () => {
 	const payload = mapSaleContextToSpedyInvoicePayload(context(), { tipo: "NFE", referencia: "sale", tentativasEnvio: 1 } as TFiscalDocument);
-	const item = (payload.items as { cfop: number; cest: string; taxes: { icms: { csosn: number; stAmount: number; baseTaxSt: number } } }[])[0];
+	const item = (
+		payload.items as {
+			cfop: number;
+			cest: string;
+			taxes: { icms: { csosn: number; stAmount: number; baseTaxSt: number; baseTaxStReduction?: number } };
+		}[]
+	)[0];
 	assert.equal(item.cfop, 5401);
 	assert.equal(item.taxes.icms.csosn, 202);
 	assert.equal(item.taxes.icms.baseTaxSt, 125);
+	// Sem redução, o pRedBCST não vai (nada de percentual zero no XML).
+	assert.equal(item.taxes.icms.baseTaxStReduction, undefined);
 	assert.equal(item.taxes.icms.stAmount, 4.5);
 	assert.equal((payload.total as { icmsStAmount: number; invoiceAmount: number }).icmsStAmount, 4.5);
 	assert.equal((payload.total as { invoiceAmount: number }).invoiceAmount, 104.5);
@@ -285,6 +293,11 @@ test("redução da base de ST: a regra reduz a BC-ST e leva o fundamento às inf
 	assert.equal(result.totais.vNF, 103);
 	assert.deepEqual(result.informacoesComplementares, [REDUCAO_TEXTO]);
 	assert.equal(additionalInformationOf(ctx), REDUCAO_TEXTO);
+	// O percentual vai para a Spedy como pRedBCST, ao lado da base já reduzida.
+	const payload = mapSaleContextToSpedyInvoicePayload(ctx, { tipo: "NFE", referencia: "sale", tentativasEnvio: 1 } as TFiscalDocument);
+	const icms = (payload.items as { taxes: { icms: { baseTaxSt: number; baseTaxStReduction?: number } } }[])[0].taxes.icms;
+	assert.equal(icms.baseTaxSt, 83.34);
+	assert.equal(icms.baseTaxStReduction, 33.33);
 });
 
 test("informações complementares: o texto sai uma vez por nota, mesmo com vários itens no grupo", () => {
@@ -327,5 +340,12 @@ test("redução da base de ST no biscoito a R$ 11,50: ST de R$ 0,34 por unidade,
 	Object.assign(ctx.venda.itens[0], { quantidade: 1, valorVendaUnitario: 11.5, valorVendaTotalBruto: 11.5, valorVendaTotalLiquido: 11.5 });
 	ctx.venda.valorTotal = 11.5;
 	// BC-ST = 11,50 × 1,25 × 0,6667 = 9,58; 9,58 × 18% − 11,50 × 18% × 0,6667 = 1,72 − 1,38 = 0,34
-	assert.deepEqual(computeSaleTaxation(ctx).itens[0].result.icms.st, { vBCST: 9.58, pMVAST: 25, pICMSST: 18, vICMSST: 0.34, vFCPST: 0 });
+	assert.deepEqual(computeSaleTaxation(ctx).itens[0].result.icms.st, {
+		vBCST: 9.58,
+		pMVAST: 25,
+		pRedBCST: 33.33,
+		pICMSST: 18,
+		vICMSST: 0.34,
+		vFCPST: 0,
+	});
 });

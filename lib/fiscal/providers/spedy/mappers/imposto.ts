@@ -16,6 +16,8 @@ export function buildSpedyItemTaxes(result: TItemTaxResult) {
 			baseTaxSt: result.icms.st?.vBCST,
 			baseTaxStModality: result.icms.st ? 4 : undefined,
 			stMarginAmount: result.icms.st?.pMVAST,
+			// pRedBCST: só vai quando há redução, para não gravar um percentual zero no XML.
+			baseTaxStReduction: result.icms.st?.pRedBCST || undefined,
 			stRate: result.icms.st?.pICMSST,
 			stAmount: result.icms.st?.vICMSST,
 			fcpAmount: result.icms.vFCP || undefined,
