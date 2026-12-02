@@ -16,16 +16,10 @@ import {
 	Gift,
 	GraduationCap,
 	Megaphone,
-	MonitorPlay,
-	Newspaper,
 	Plug,
-	Printer,
 	Repeat,
 	ShieldCheck,
-	Smartphone,
-	Sparkles,
 	Star,
-	Tag,
 	Target,
 	Users,
 } from "lucide-react";
@@ -884,23 +878,32 @@ function InvestmentCard({
 /*  5 · Display — bônus                                                        */
 /* -------------------------------------------------------------------------- */
 
-const DISPLAY_FORMATS: { icon: TIcon; title: string; body: string }[] = [
-	{ icon: Newspaper, title: "Encarte A4", body: "O tabloide de ofertas pronto para a gráfica, em PDF." },
-	{ icon: Tag, title: "Cartaz e stopper de gôndola", body: "Preço e oferta na gôndola, no padrão visual do Pontual." },
-	{ icon: Smartphone, title: "Stories, feed e WhatsApp", body: "As mesmas ofertas para as redes e para as campanhas." },
-	{ icon: MonitorPlay, title: "TV, totem e vídeo", body: "Telas da loja e vídeos de ofertas para stories e reels." },
+// Peças reais do Display: os templates do syncroniza-merchandising renderizados com a marca do
+// Pontual e ofertas da loja online deles (loja.pontualsupermercados.com.br, 02/12/2026).
+const DISPLAY_PIECES_DIR = "/proposta-pontual-display";
+
+type TFanCard = { file: string; alt: string; label: string; w: number; h: number; left: number; rotate: number; z: number };
+
+// Leque de cartas abertas: base alinhada, giradas a partir do pé, a do meio por cima.
+const FAN_CARDS: TFanCard[] = [
+	{ file: "stopper.jpg", alt: "Stopper de gôndola do Nescau", label: "Stopper de gôndola", w: 108, h: 258, left: 58, rotate: -12, z: 1 },
+	{ file: "story.jpg", alt: "Story da Maionese Hellmann's", label: "Story", w: 148, h: 263, left: 142, rotate: -6, z: 2 },
+	{ file: "encarte-a4.jpg", alt: "Encarte A4 com 8 ofertas", label: "Encarte A4", w: 200, h: 283, left: 249, rotate: 0, z: 4 },
+	{ file: "feed-oferta.jpg", alt: "Post de feed do Ketchup Heinz", label: "Feed", w: 206, h: 258, left: 428, rotate: 6, z: 3 },
 ];
 
-const DISPLAY_REASONS: { icon: TIcon; title: string; body: string }[] = [
-	{ icon: Sparkles, title: "Sem fila no designer", body: "A peça sai na hora, sem briefing e sem esperar a agência." },
-	{ icon: Printer, title: "Padrão em todas as lojas", body: "Os cinco bairros com a mesma identidade, na gôndola e na tela." },
-	{ icon: FaWhatsapp, title: "A mesma oferta no WhatsApp", body: "A arte que vai para a loja vai também na campanha do clube." },
+const DISPLAY_OUTPUTS = [
+	"Encarte A4 pronto para a gráfica, em PDF",
+	"Stopper e cartaz de gôndola",
+	"Story e feed para o Instagram e o WhatsApp",
+	"TV e totem das lojas, em imagem ou vídeo",
+	"A mesma identidade nas 5 lojas, sem fila no designer",
 ];
 
 function DisplaySheet() {
 	return (
 		<Sheet>
-			<div className="flex flex-1 flex-col gap-5 px-12 py-10">
+			<div className="flex flex-1 flex-col gap-4 px-12 py-9">
 				<PageHeader
 					eyebrow="Proposta complementar · Display"
 					title={
@@ -908,84 +911,85 @@ function DisplaySheet() {
 							As ofertas da semana viram arte <span style={{ color: BRAND.red }}>em minutos.</span>
 						</>
 					}
-					lead="O Display é o nosso app de merchandising e trade marketing: a partir da lista de ofertas, ele gera as peças do Pontual — da gôndola ao Instagram — com a marca, as fotos dos produtos e os preços já no lugar."
+					lead="Nosso app de merchandising e trade marketing: a partir da lista de ofertas, ele gera as peças da loja com a marca, as fotos e os preços no lugar. Estas foram feitas para o Pontual:"
 				/>
 
-				{/* Formatos + mock de peças */}
-				<div className="grid grid-cols-2 items-stretch gap-5">
-					<div className="grid grid-cols-2 gap-3">
-						{DISPLAY_FORMATS.map((format) => (
-							<div key={format.title} className="flex flex-col gap-2 rounded-2xl border border-neutral-200 bg-white p-3.5">
-								<span
-									className="flex h-8 w-8 items-center justify-center rounded-lg"
-									style={{ backgroundColor: hexToRgba(BRAND.red, 0.1), color: BRAND.red }}
-								>
-									<format.icon className="h-4 w-4" />
-								</span>
-								<h4 className="text-[0.74rem] font-black leading-tight text-neutral-900">{format.title}</h4>
-								<p className="text-[0.66rem] leading-snug text-neutral-600">{format.body}</p>
-							</div>
-						))}
-					</div>
-					<DisplayPiecesMock />
-				</div>
+				{/* Leque com as peças reais */}
+				<DisplayFan />
 
-				{/* Por que junto */}
-				<div className="grid grid-cols-3 gap-3">
-					{DISPLAY_REASONS.map((item) => (
-						<div key={item.title} className="flex items-start gap-2.5 rounded-2xl p-3.5" style={{ backgroundColor: hexToRgba(BRAND.lime, 0.12) }}>
-							<item.icon className="mt-0.5 h-4 w-4 flex-shrink-0" style={{ color: BRAND.green }} />
-							<div>
-								<h4 className="text-[0.74rem] font-black leading-tight text-neutral-900">{item.title}</h4>
-								<p className="mt-0.5 text-[0.66rem] leading-snug text-neutral-600">{item.body}</p>
-							</div>
-						</div>
-					))}
+				{/* TV + o que sai */}
+				<div className="grid grid-cols-2 items-center gap-6">
+					<figure className="relative">
+						<span
+							className="absolute -top-2.5 left-4 z-10 rounded-full px-2.5 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-white shadow"
+							style={{ backgroundColor: BRAND.red }}
+						>
+							TV da loja · 16:9
+						</span>
+						<Image
+							src={`${DISPLAY_PIECES_DIR}/tv.jpg`}
+							alt="Tela de TV com 6 ofertas da semana"
+							width={1280}
+							height={720}
+							className="w-full rounded-xl shadow-xl ring-[5px] ring-neutral-900"
+						/>
+					</figure>
+					<div>
+						<h3 className="mb-2.5 text-[0.82rem] font-black uppercase tracking-tight text-neutral-900">Tudo sai do mesmo cadastro de ofertas</h3>
+						<ul className="flex flex-col gap-1.5">
+							{DISPLAY_OUTPUTS.map((item) => (
+								<CheckItem key={item}>{item}</CheckItem>
+							))}
+						</ul>
+					</div>
 				</div>
+				<p className="-mt-1 text-[0.62rem] leading-snug text-neutral-400">
+					Peças geradas pelo Display com os templates do app, a marca do Pontual e preços da loja online do Pontual em 02/12/2026.
+				</p>
 
 				{/* Preço + bônus */}
-				<div className="grid grid-cols-[0.85fr_1.15fr] items-stretch gap-4">
-					<div className="flex flex-col justify-center gap-1 rounded-2xl border border-neutral-200 bg-white px-5 py-4">
+				<div className="grid grid-cols-[0.8fr_1.2fr] items-stretch gap-4">
+					<div className="flex flex-col justify-center gap-1 rounded-2xl border border-neutral-200 bg-white px-5 py-3.5">
 						<span className="text-[0.58rem] font-black uppercase tracking-[0.2em] text-neutral-500">Display · rede Pontual</span>
 						<div className="flex items-end gap-1">
-							<span className="text-[1.9rem] font-black leading-none tracking-tight" style={{ color: BRAND.ink }}>
+							<span className="text-[1.8rem] font-black leading-none tracking-tight" style={{ color: BRAND.ink }}>
 								{formatBRL(DISPLAY_MONTHLY_PRICE)}
 							</span>
 							<span className="mb-0.5 text-[0.7rem] font-semibold text-neutral-400">/mês</span>
 						</div>
-						<span className="text-[0.68rem] leading-snug text-neutral-500">Contratado separadamente.</span>
+						<span className="text-[0.66rem] leading-snug text-neutral-500">Contratado separadamente.</span>
 					</div>
 					<div
-						className="relative flex items-center gap-4 overflow-hidden rounded-2xl px-5 py-4"
+						className="relative flex items-center gap-4 overflow-hidden rounded-2xl px-5 py-3.5"
 						style={{ backgroundColor: hexToRgba(BRAND.lime, 0.2), border: `2px solid ${BRAND.lime}` }}
 					>
-						<span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: BRAND.green }}>
+						<span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: BRAND.green }}>
 							<Gift className="h-6 w-6" />
 						</span>
 						<div>
 							<span className="text-[0.58rem] font-black uppercase tracking-[0.2em]" style={{ color: BRAND.green }}>
 								Bônus
 							</span>
-							<p className="text-[0.86rem] font-black leading-snug text-neutral-900">
+							<p className="text-[0.84rem] font-black leading-snug text-neutral-900">
 								Fechando o RecompraCRM nas {UNITS} lojas, o Display vai junto — sem custo.
 							</p>
-							<p className="mt-0.5 text-[0.68rem] leading-snug text-neutral-600">Enquanto as campanhas de WhatsApp rodarem em toda a rede.</p>
+							<p className="mt-0.5 text-[0.66rem] leading-snug text-neutral-600">Enquanto as campanhas de WhatsApp rodarem em toda a rede.</p>
 						</div>
 					</div>
 				</div>
 
 				{/* Fechamento */}
-				<div className="relative mt-auto overflow-hidden rounded-3xl px-7 py-5 text-white" style={heroGradient}>
+				<div className="relative mt-auto overflow-hidden rounded-3xl px-7 py-4 text-white" style={heroGradient}>
 					<div className="absolute inset-0 opacity-[0.12]" style={dotTexture} />
 					<div className="absolute right-0 top-0 h-full w-2" style={{ backgroundColor: BRAND.lime }} />
-					<div className="relative z-10 flex flex-col gap-3">
+					<div className="relative z-10 flex flex-col gap-2.5">
 						<div className="flex items-center gap-2">
 							<Users className="h-5 w-5" />
-							<h2 className="text-lg font-black uppercase leading-tight tracking-tight">Vamos colocar o clube do Pontual no WhatsApp</h2>
+							<h2 className="text-base font-black uppercase leading-tight tracking-tight">Vamos colocar o clube do Pontual no WhatsApp</h2>
 						</div>
-						<p className="max-w-xl text-[0.78rem] leading-relaxed opacity-90">
-							O clube e as ofertas vocês já têm. Chame a gente no WhatsApp: marcamos o diagnóstico da base e, na implementação, já saímos com as primeiras
-							campanhas de reativação no ar.
+						<p className="max-w-xl text-[0.74rem] leading-relaxed opacity-90">
+							O clube e as ofertas vocês já têm. Chame a gente: marcamos o diagnóstico da base e, na implementação, já saímos com as primeiras campanhas de
+							reativação no ar.
 						</p>
 						<div className="flex flex-wrap gap-3">
 							{SUPPORT_CONTACTS.map((contact) => (
@@ -994,7 +998,7 @@ function DisplaySheet() {
 									href={`https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`}
 									target="_blank"
 									rel="noopener noreferrer"
-									className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[0.76rem] font-bold text-neutral-900 shadow-sm transition-transform hover:scale-[1.02] print:pointer-events-none"
+									className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-[0.74rem] font-bold text-neutral-900 shadow-sm transition-transform hover:scale-[1.02] print:pointer-events-none"
 								>
 									<FaWhatsapp className="h-4 w-4 text-green-600" />
 									<span>{contact.name}</span>
@@ -1010,59 +1014,31 @@ function DisplaySheet() {
 	);
 }
 
-/* Mock de peças geradas: um encarte e um story lado a lado */
-const MOCK_OFFERS = [
-	{ name: "Contrafilé", unit: "kg", price: "39,90" },
-	{ name: "Café 500 g", unit: "un", price: "17,98" },
-	{ name: "Arroz 5 kg", unit: "un", price: "24,90" },
-	{ name: "Sabão em pó 1,6 kg", unit: "un", price: "19,49" },
-];
-
-function DisplayPiecesMock() {
+function DisplayFan() {
 	return (
-		<div className="relative flex items-center justify-center gap-3 rounded-2xl p-4" style={{ backgroundColor: BRAND.surface }}>
-			{/* encarte */}
-			<div className="w-[58%] overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-black/5">
-				<div className="flex items-center gap-1.5 px-2.5 py-2 text-white" style={heroGradient}>
-					<PontualSeal size={18} />
-					<span className="text-[0.56rem] font-black uppercase tracking-wide">Ofertas da semana</span>
-				</div>
-				<div className="grid grid-cols-2 gap-1.5 p-2">
-					{MOCK_OFFERS.map((offer) => (
-						<div key={offer.name} className="flex flex-col gap-0.5 rounded-md p-1.5" style={{ backgroundColor: hexToRgba(BRAND.cream, 0.7) }}>
-							<div className="h-6 rounded" style={{ backgroundColor: hexToRgba(BRAND.green, 0.12) }} />
-							<span className="text-[0.46rem] font-bold leading-tight text-neutral-800">{offer.name}</span>
-							<span className="text-[0.7rem] font-black leading-none" style={{ color: BRAND.red }}>
-								R$ {offer.price}
-								<span className="text-[0.4rem] font-bold text-neutral-500"> /{offer.unit}</span>
-							</span>
-						</div>
-					))}
-				</div>
-				<div className="px-2 py-1 text-center text-[0.42rem] font-bold text-white" style={{ backgroundColor: BRAND.green }}>
-					Válido nas 5 lojas · Ofertas do Clube Pontual no CPF
-				</div>
-			</div>
-			{/* story */}
-			<div className="flex w-[30%] flex-col overflow-hidden rounded-xl shadow-xl ring-4 ring-neutral-900" style={heroGradient}>
-				<div className="flex items-center justify-center pt-3">
-					<PontualSeal size={22} />
-				</div>
-				<span className="mt-2 text-center text-[0.5rem] font-black uppercase tracking-wide text-white">Dia P</span>
-				<div className="mx-2 mt-2 rounded-md bg-white p-1.5 text-center">
-					<div className="mx-auto h-8 w-full rounded" style={{ backgroundColor: hexToRgba(BRAND.green, 0.12) }} />
-					<span className="mt-1 block text-[0.44rem] font-bold text-neutral-800">Contrafilé</span>
-					<span className="block text-[0.72rem] font-black" style={{ color: BRAND.red }}>
-						R$ 39,90
-					</span>
-				</div>
-				<span
-					className="mx-2 mb-3 mt-2 rounded-full py-0.5 text-center text-[0.42rem] font-black uppercase"
-					style={{ backgroundColor: BRAND.lime, color: BRAND.greenDeep }}
+		<div
+			className="relative h-[322px] overflow-hidden rounded-3xl"
+			style={{ background: `radial-gradient(120% 90% at 50% 100%, ${hexToRgba(BRAND.red, 0.12)} 0%, ${BRAND.surface} 62%)` }}
+		>
+			{FAN_CARDS.map((card) => (
+				<figure
+					key={card.file}
+					className="absolute bottom-5"
+					style={{ left: card.left, width: card.w, zIndex: card.z, transform: `rotate(${card.rotate}deg)`, transformOrigin: "50% 100%" }}
 				>
-					Só neste sábado
-				</span>
-			</div>
+					<span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-neutral-900 px-2.5 py-0.5 text-[0.52rem] font-black uppercase tracking-wider text-white shadow">
+						{card.label}
+					</span>
+					<Image
+						src={`${DISPLAY_PIECES_DIR}/${card.file}`}
+						alt={card.alt}
+						width={card.w * 2}
+						height={card.h * 2}
+						className="block rounded-lg bg-white object-cover ring-1 ring-black/10"
+						style={{ width: card.w, height: card.h, boxShadow: "0 22px 40px -18px rgba(23,23,23,0.55)" }}
+					/>
+				</figure>
+			))}
 		</div>
 	);
 }
