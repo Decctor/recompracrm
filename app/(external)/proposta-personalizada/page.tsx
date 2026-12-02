@@ -6,13 +6,13 @@
 
 import { Printer } from "lucide-react";
 import { BRAND } from "./_components/_shared";
-import { FranFarmaProposal } from "./_components/fran-farma";
+import { PontualSupermercadosProposal } from "./_components/pontual-supermercados";
 
 /* -------------------------------------------------------------------------- */
 /*  Proposta ativa — troque aqui                                              */
 /* -------------------------------------------------------------------------- */
 
-const ActiveProposal = FranFarmaProposal;
+const ActiveProposal = PontualSupermercadosProposal;
 
 /* -------------------------------------------------------------------------- */
 /*  Shell                                                                      */
