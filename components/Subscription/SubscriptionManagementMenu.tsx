@@ -48,7 +48,9 @@ export default function SubscriptionManagementMenu({ closeMenu }: SubscriptionMa
 	const { data: subscription, isLoading, error } = useSubscriptionAddons();
 
 	const isSubscriber = subscription?.assinante === true;
-	const titulo = isSubscriber ? "Sua assinatura" : "Escolha seu plano";
+	// Cobrança manual e isenção: não há plano a escolher aqui, o PlanPicker mostra o contato.
+	const managedByTeam = status?.acao === "FALAR_COM_SUPORTE";
+	const titulo = isSubscriber || managedByTeam ? "Sua assinatura" : "Escolha seu plano";
 	const descricao = isSubscriber
 		? "O que está contratado e os adicionais que você pode incluir."
 		: (status?.mensagem ?? "Contrate para manter o acesso à plataforma sem interrupção.");

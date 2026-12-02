@@ -1,6 +1,8 @@
 "use client";
 
 import type { TSubscriptionStatusAction } from "@/app/api/organizations/subscription-status/route";
+import { WhatsappIcon } from "@/components/icons";
+import { SUBSCRIPTION_SUPPORT_WHATSAPP_URL } from "@/components/Subscription/support";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -19,7 +21,7 @@ import { getSubscriptionCycleTotal, isAddonAvailableInCycle } from "@/lib/subscr
 import { cn } from "@/lib/utils";
 import type { TSubscriptionCycleEnum } from "@/schemas/enums";
 import { useMutation } from "@tanstack/react-query";
-import { Check, CreditCard, LayoutGrid, Loader2, Store } from "lucide-react";
+import { Check, CreditCard, Handshake, LayoutGrid, Loader2, Store } from "lucide-react";
 import { useId, useState } from "react";
 
 /**
@@ -39,7 +41,10 @@ const MONTHS_IN_YEAR = 12;
 const BASE_PLAN_ICONS: Record<TSubscriptionBasePlanKey, typeof LayoutGrid> = { CRM: LayoutGrid, CRM_ERP: Store };
 
 type PlanPickerProps = {
-	/** Vindo de `useOrganizationSubscriptionStatus`. Em `ATUALIZAR_PAGAMENTO` a ação principal é o portal do Stripe. */
+	/**
+	 * Vindo de `useOrganizationSubscriptionStatus`. Em `ATUALIZAR_PAGAMENTO` a ação principal é o portal
+	 * do Stripe; em `FALAR_COM_SUPORTE` (cobrança manual, isenção) não há plano a escolher aqui.
+	 */
 	acao?: TSubscriptionStatusAction;
 	className?: string;
 };
@@ -49,6 +54,39 @@ function toMonthlyEquivalent(value: number, cycle: TSubscriptionCycleEnum) {
 }
 
 export default function PlanPicker({ acao = "ASSINAR", className }: PlanPickerProps) {
+	// Quem é cobrado pela nossa equipe não passa pelo checkout (a rota recusa: seria pagar duas vezes).
+	if (acao === "FALAR_COM_SUPORTE") return <ManagedBillingPanel className={className} />;
+	return <PlanOptions acao={acao} className={className} />;
+}
+
+function ManagedBillingPanel({ className }: { className?: string }) {
+	return (
+		<div
+			className={cn(
+				"brand-recompracrm flex flex-col gap-3 rounded-2xl bg-muted/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5",
+				className,
+			)}
+		>
+			<div className="flex items-start gap-3">
+				<Handshake className="mt-0.5 size-5 shrink-0 text-brand-secondary" aria-hidden />
+				<div className="flex flex-col gap-0.5">
+					<h3 className="text-sm font-bold tracking-tight">Sua assinatura é cuidada pela nossa equipe</h3>
+					<p className="text-[13px] leading-snug text-muted-foreground">
+						Plano, cobrança e comprovantes são tratados direto com a gente. Fale com a gente pelo WhatsApp.
+					</p>
+				</div>
+			</div>
+			<Button size="sm" className="w-full shrink-0 bg-whatsapp font-bold text-whatsapp-foreground hover:bg-whatsapp/90 sm:w-auto" asChild>
+				<a href={SUBSCRIPTION_SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer">
+					<WhatsappIcon className="size-4" aria-hidden />
+					Falar com a gente
+				</a>
+			</Button>
+		</div>
+	);
+}
+
+function PlanOptions({ acao, className }: { acao: Exclude<TSubscriptionStatusAction, "FALAR_COM_SUPORTE">; className?: string }) {
 	const [cycle, setCycle] = useState<TSubscriptionCycleEnum>("MENSAL");
 	const [chosenBasePlan, setChosenBasePlan] = useState<TSubscriptionBasePlanKey | null>(null);
 	const [chosenAddons, setChosenAddons] = useState<TSubscriptionAddonKey[] | null>(null);

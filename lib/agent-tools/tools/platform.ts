@@ -1,3 +1,4 @@
+import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
 import { createSimplifiedSearchCondition } from "@/lib/search";
 import { db } from "@/services/drizzle";
 import { campaigns, clients, interactions, organizationMembers, organizations, sales, users } from "@/services/drizzle/schema";
@@ -131,11 +132,10 @@ export const platformOrganizationHealthTool = defineAgentTool({
 				id: true,
 				nome: true,
 				slug: true,
+				...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
+				assinaturaConcessaoMotivo: true,
 				assinaturaPlano: true,
 				assinaturaAdicionais: true,
-				stripeSubscriptionStatus: true,
-				assinaturaPeriodoPagoFim: true,
-				assinaturaAcessoProvisorioFim: true,
 				dataOnboardingConclusao: true,
 				dataInsercao: true,
 				atuacaoNicho: true,
@@ -179,6 +179,7 @@ export const platformOrganizationHealthTool = defineAgentTool({
 		]);
 
 		const ultimaVendaData = lastSaleRow[0]?.ultima ?? null;
+		const acesso = resolveOrganizationSubscriptionAccess(organization);
 
 		return {
 			periodo: { inicio: periodo.inicio, fim: periodo.fim },
@@ -196,6 +197,14 @@ export const platformOrganizationHealthTool = defineAgentTool({
 				status: organization.stripeSubscriptionStatus,
 				periodoPagoFim: organization.assinaturaPeriodoPagoFim,
 				acessoProvisorioFim: organization.assinaturaAcessoProvisorioFim,
+				// Decisão única de acesso (config/index.ts): isenção, cortesia e cobrança manual liberam
+				// a loja sem assinatura ativa no Stripe, então `status` sozinho não diz se ela entra.
+				acesso: { ativo: acesso.active, motivo: acesso.reason, diasRestantes: acesso.daysRemaining },
+				cobranca: organization.assinaturaCobranca,
+				pagoManualmenteAte: organization.assinaturaManualPagoFim,
+				isenta: organization.assinaturaIsenta,
+				cortesiaAte: organization.assinaturaCortesiaFim,
+				concessaoMotivo: organization.assinaturaConcessaoMotivo,
 				// Assinatura governada por deal B2B não tem status do Stripe: sem esta marca, um
 				// `status` ausente pareceria conta sem assinatura, que é o oposto do caso.
 				viaDeal: Boolean(organization.dealId),

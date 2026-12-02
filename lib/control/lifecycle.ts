@@ -246,6 +246,20 @@ export function buildControlCustomFields({
 
 /** Status do Stripe em que a organização já paga: o aviso de fim do teste não faz sentido. */
 const PAYING_STRIPE_STATUSES = new Set(["active", "trialing", "past_due", "unpaid"]);
+
+type TAccountStandingInput = {
+	stripeSubscriptionStatus: string | null;
+	/**
+	 * O acesso segue sem depender do teste por algo que o status do Stripe não mostra: cobrança
+	 * manual paga, isenção ou cortesia (`hasAccessBeyondTrial`, em @/config).
+	 */
+	accessBeyondTrial?: boolean;
+};
+
+function isPayingOrGranted({ stripeSubscriptionStatus, accessBeyondTrial }: TAccountStandingInput) {
+	if (accessBeyondTrial) return true;
+	return !!stripeSubscriptionStatus && PAYING_STRIPE_STATUSES.has(stripeSubscriptionStatus);
+}
 const TRIAL_ENDING_NOTICE_DAYS = 3;
 
 /**
@@ -258,14 +272,14 @@ const TRIAL_ENDING_NOTICE_DAYS = 3;
 export function resolveTrialEndingNotice({
 	periodoTesteFim,
 	stripeSubscriptionStatus,
+	accessBeyondTrial,
 	now,
-}: {
+}: TAccountStandingInput & {
 	periodoTesteFim: Date | null;
-	stripeSubscriptionStatus: string | null;
 	now: Date;
 }): { chave: string; evento: "teste_terminando"; fimDoTeste: string } | null {
 	if (!periodoTesteFim) return null;
-	if (stripeSubscriptionStatus && PAYING_STRIPE_STATUSES.has(stripeSubscriptionStatus)) return null;
+	if (isPayingOrGranted({ stripeSubscriptionStatus, accessBeyondTrial })) return null;
 	const remainingMs = periodoTesteFim.getTime() - now.getTime();
 	if (remainingMs <= 0 || remainingMs > TRIAL_ENDING_NOTICE_DAYS * DAY_MS) return null;
 	const fimDoTeste = periodoTesteFim.toISOString().slice(0, 10);
@@ -279,17 +293,20 @@ const SELLING_WITHOUT_CAMPAIGN_AFTER_DAYS = 5;
 
 export type TControlStuckNotice = { chave: string; evento: "whatsapp_pendente" | "vendendo_sem_campanha" };
 
-/** Conta viva: em teste ou com assinatura pagante. Uma conta com o teste vencido há semanas não recebe empurrão. */
+/**
+ * Conta viva: em teste, com assinatura pagante (Stripe ou cobrança manual) ou com acesso concedido.
+ * Uma conta com o teste vencido há semanas não recebe empurrão.
+ */
 export function isAccountLive({
 	periodoTesteFim,
 	stripeSubscriptionStatus,
+	accessBeyondTrial,
 	now,
-}: {
+}: TAccountStandingInput & {
 	periodoTesteFim: Date | null;
-	stripeSubscriptionStatus: string | null;
 	now: Date;
 }) {
-	if (stripeSubscriptionStatus && PAYING_STRIPE_STATUSES.has(stripeSubscriptionStatus)) return true;
+	if (isPayingOrGranted({ stripeSubscriptionStatus, accessBeyondTrial })) return true;
 	return periodoTesteFim !== null && periodoTesteFim.getTime() > now.getTime();
 }
 
@@ -308,13 +325,13 @@ export function resolveStuckNotices({
 	snapshot,
 	periodoTesteFim,
 	stripeSubscriptionStatus,
-}: {
+	accessBeyondTrial,
+}: TAccountStandingInput & {
 	snapshot: TControlLifecycleSnapshot;
 	periodoTesteFim: Date | null;
-	stripeSubscriptionStatus: string | null;
 }): TControlStuckNotice[] {
 	const { now } = snapshot;
-	if (!isAccountLive({ periodoTesteFim, stripeSubscriptionStatus, now })) return [];
+	if (!isAccountLive({ periodoTesteFim, stripeSubscriptionStatus, accessBeyondTrial, now })) return [];
 	const notices: TControlStuckNotice[] = [];
 	const daysSince = (date: Date) => (now.getTime() - date.getTime()) / DAY_MS;
 	if (

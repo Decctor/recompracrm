@@ -1,4 +1,4 @@
-import { resolveSubscriptionAccess } from "@/config";
+import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { getSubscriptionActivationContext } from "@/lib/onboarding/activation-status";
@@ -15,8 +15,10 @@ type TSubscriptionStatusMode = "success" | "warn" | "fail";
  * só aparece quando existe uma cobrança em aberto que o portal do Stripe resolve — quem teve
  * o cartão recusado não precisa escolher plano de novo, precisa trocar o meio de pagamento.
  * Criar um segundo checkout nesse estado gera assinatura duplicada no Stripe.
+ * `FALAR_COM_SUPORTE` é a de quem é cobrado pela nossa equipe (cobrança manual) ou isento: o
+ * checkout é recusado para eles, e o caminho é falar com a gente.
  */
-export type TSubscriptionStatusAction = "ASSINAR" | "ATUALIZAR_PAGAMENTO";
+export type TSubscriptionStatusAction = "ASSINAR" | "ATUALIZAR_PAGAMENTO" | "FALAR_COM_SUPORTE";
 
 type TSubscriptionStatusData = {
 	ativa: boolean;
@@ -40,41 +42,32 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 		where: (fields, { eq }) => eq(fields.id, orgId),
 		// Only what the access decision and the action read — the full row carries the POI QR code
 		// data URLs and the configuration jsonb, and this endpoint runs on most page loads.
-		columns: {
-			stripeCustomerId: true,
-			stripeSubscriptionStatus: true,
-			stripeSubscriptionStatusUltimaAlteracao: true,
-			periodoTesteInicio: true,
-			periodoTesteFim: true,
-			assinaturaPeriodoPagoFim: true,
-			assinaturaAcessoProvisorioFim: true,
-		},
+		columns: { ...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, stripeCustomerId: true },
 	});
 
 	if (!org) throw new createHttpError.NotFound("Organização não encontrada.");
 
 	// Decisão de acesso centralizada (mesma função usada em assinaturaAtiva da sessão) — aqui só
 	// traduzimos o resultado em status/mensagem para o banner e o paywall.
-	const access = resolveSubscriptionAccess({
-		stripeStatus: org.stripeSubscriptionStatus,
-		stripeStatusChangedAt: org.stripeSubscriptionStatusUltimaAlteracao,
-		trialStart: org.periodoTesteInicio,
-		trialEnd: org.periodoTesteFim,
-		paidPeriodEnd: org.assinaturaPeriodoPagoFim,
-		provisionalAccessEnd: org.assinaturaAcessoProvisorioFim,
-	});
+	const access = resolveOrganizationSubscriptionAccess(org);
 	console.log("[INFO] [SUBSCRIPTION_STATUS]", {
 		orgId,
+		billingMode: org.assinaturaCobranca,
 		stripeStatus: org.stripeSubscriptionStatus,
 		reason: access.reason,
 		mode: access.mode,
 		daysRemaining: access.daysRemaining,
 	});
 
+	// Cobrança manual: o checkout é recusado (boleto e cartão ao mesmo tempo) e o portal do Stripe
+	// não tem o que mostrar — toda ação leva à nossa equipe.
+	const manualBilling = org.assinaturaCobranca === "MANUAL";
+	const acaoPadrao: TSubscriptionStatusAction = manualBilling ? "FALAR_COM_SUPORTE" : "ASSINAR";
 	// O portal do Stripe exige um customer — sem ele a rota `billing-portal` responde 400, então
 	// o fallback é sempre o checkout.
 	const canUseBillingPortal = !!org.stripeCustomerId;
 	const acaoDeCobrancaPendente: TSubscriptionStatusAction = canUseBillingPortal ? "ATUALIZAR_PAGAMENTO" : "ASSINAR";
+	const formatDate = (date: Date | null) => (date ? dayjs(date).format("DD/MM/YYYY") : null);
 
 	const respond = (
 		data: Omit<TSubscriptionStatusData, "proximoPasso" | "construido"> & Partial<Pick<TSubscriptionStatusData, "proximoPasso" | "construido">>,
@@ -109,13 +102,50 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 	}
 	const plural = (days: number) => (days !== 1 ? "s" : "");
 
+	if (access.reason === "ISENTO") {
+		return respond({
+			ativa: true,
+			status: "Acesso liberado",
+			modo: "success",
+			mensagem: "O acesso da sua organização foi liberado pela equipe RecompraCRM.",
+			acao: "FALAR_COM_SUPORTE",
+		});
+	}
+
 	if (access.reason === "PAGO") {
+		const paidUntil = manualBilling ? formatDate(org.assinaturaManualPagoFim) : null;
 		return respond({
 			ativa: true,
 			status: "Assinatura ativa",
 			modo: "success",
-			mensagem: "Sua assinatura está ativa.",
-			acao: "ASSINAR",
+			mensagem: manualBilling
+				? `Sua assinatura é cobrada diretamente pela equipe RecompraCRM.${paidUntil ? ` Pagamento confirmado até ${paidUntil}.` : ""}`
+				: "Sua assinatura está ativa.",
+			acao: acaoPadrao,
+		});
+	}
+
+	if (access.reason === "CORTESIA") {
+		const until = formatDate(org.assinaturaCortesiaFim);
+		return respond({
+			ativa: true,
+			status: "Acesso cortesia",
+			modo: access.mode,
+			mensagem: manualBilling
+				? `Sua organização tem acesso cortesia${until ? ` até ${until}` : ""}. Fale com a gente para combinar a continuidade.`
+				: `Sua organização tem acesso cortesia${until ? ` até ${until}` : ""}. Contrate um plano para continuar depois dessa data.`,
+			acao: acaoPadrao,
+		});
+	}
+
+	if (access.reason === "GRACE_COBRANCA_MANUAL") {
+		const daysRemaining = access.daysRemaining ?? 0;
+		return respond({
+			ativa: true,
+			status: "Pagamento pendente",
+			modo: "warn",
+			mensagem: `Não identificamos o pagamento da sua mensalidade. O acesso será suspenso em ${daysRemaining} dia${plural(daysRemaining)}. Se você já pagou, envie o comprovante para a gente.`,
+			acao: "FALAR_COM_SUPORTE",
 		});
 	}
 
@@ -152,7 +182,7 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 				status: "Período de teste ativo",
 				modo: "success",
 				mensagem: `Período de teste ativo. Restam ${daysRemaining} dias.`,
-				acao: "ASSINAR",
+				acao: acaoPadrao,
 			});
 		}
 		return respond({
@@ -161,7 +191,7 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 			modo: "warn",
 			mensagem:
 				narrative?.mensagem ?? `Seu período de teste encerra em ${daysRemaining} dia${plural(daysRemaining)}. Adquira um plano para não perder o acesso.`,
-			acao: "ASSINAR",
+			acao: acaoPadrao,
 			proximoPasso: narrative?.proximoPasso ?? null,
 		});
 	}
@@ -174,14 +204,25 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 			modo: "warn",
 			mensagem:
 				narrative?.mensagem ?? `Seu período de teste encerrou. Regularize em até ${daysRemaining} dia${plural(daysRemaining)} para manter o acesso.`,
-			acao: "ASSINAR",
+			acao: acaoPadrao,
 			proximoPasso: narrative?.proximoPasso ?? null,
 			construido,
 		});
 	}
 
 	// BLOQUEADO — a mensagem varia com o motivo do bloqueio.
-	if (org.stripeSubscriptionStatus === "past_due") {
+	// Na cobrança manual o status do Stripe não é lido (pode ser de uma assinatura antiga).
+	if (manualBilling && org.assinaturaManualPagoFim) {
+		return respond({
+			ativa: false,
+			status: "Acesso suspenso",
+			modo: "fail",
+			mensagem: "Não identificamos o pagamento da sua mensalidade. Fale com a gente para regularizar. Se você já pagou, envie o comprovante.",
+			acao: "FALAR_COM_SUPORTE",
+		});
+	}
+
+	if (!manualBilling && org.stripeSubscriptionStatus === "past_due") {
 		return respond({
 			ativa: false,
 			status: "Acesso suspenso",
@@ -192,9 +233,10 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 	}
 
 	if (
-		org.stripeSubscriptionStatus === "incomplete" ||
-		org.stripeSubscriptionStatus === "incomplete_expired" ||
-		org.stripeSubscriptionStatus === "unpaid"
+		!manualBilling &&
+		(org.stripeSubscriptionStatus === "incomplete" ||
+			org.stripeSubscriptionStatus === "incomplete_expired" ||
+			org.stripeSubscriptionStatus === "unpaid")
 	) {
 		// `incomplete_expired` é terminal: a fatura inicial morreu e o portal não tem o que abrir,
 		// então esse caso volta para o checkout mesmo tendo customer no Stripe.
@@ -208,7 +250,7 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 		});
 	}
 
-	if (org.stripeSubscriptionStatus === "canceled") {
+	if (!manualBilling && org.stripeSubscriptionStatus === "canceled") {
 		return respond({
 			ativa: false,
 			status: "Assinatura cancelada",
@@ -223,8 +265,10 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 			ativa: false,
 			status: "Acesso suspenso",
 			modo: "fail",
-			mensagem: "Seu período de teste e o prazo de regularização expiraram. Adquira um plano para continuar.",
-			acao: "ASSINAR",
+			mensagem: manualBilling
+				? "Seu período de teste e o prazo de regularização expiraram. Fale com a gente para continuar."
+				: "Seu período de teste e o prazo de regularização expiraram. Adquira um plano para continuar.",
+			acao: acaoPadrao,
 			construido,
 		});
 	}
@@ -233,8 +277,10 @@ async function getSubscriptionStatus(): Promise<{ data: TSubscriptionStatusData;
 		ativa: false,
 		status: "Sem assinatura",
 		modo: "fail",
-		mensagem: "Nenhuma assinatura encontrada. Adquira um plano para utilizar a plataforma.",
-		acao: "ASSINAR",
+		mensagem: manualBilling
+			? "Nenhum pagamento registrado para a sua organização. Fale com a gente para regularizar."
+			: "Nenhuma assinatura encontrada. Adquira um plano para utilizar a plataforma.",
+		acao: acaoPadrao,
 	});
 }
 

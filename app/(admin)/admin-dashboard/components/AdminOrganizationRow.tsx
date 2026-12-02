@@ -1,6 +1,7 @@
 "use client";
 import type { TGetOrganizationsAdminOutputDefault } from "@/app/api/admin/organizations/route";
 import { AdminControlOrganization } from "@/components/Modals/Organizations/AdminControlOrganization";
+import { AdminControlOrganizationSubscriptionAccess } from "@/components/Modals/Organizations/AdminControlOrganizationSubscriptionAccess";
 import { AdminDeleteOrganization } from "@/components/Modals/Organizations/AdminDeleteOrganization";
 import { LoadingButton } from "@/components/loading-button";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,10 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { joinAsMember } from "@/lib/mutations/admin";
+import { SUBSCRIPTION_ACCESS_TONE_CLASSES, describeSubscriptionAccess } from "@/lib/subscriptions/access-labels";
 import { cn, copyToClipboard } from "@/lib/utils";
 import { useMutation } from "@tanstack/react-query";
-import dayjs from "dayjs";
-import { Building2, Calendar, Copy, ImageIcon, MoreVertical, Settings2, Trash2, Users } from "lucide-react";
+import { Building2, Calendar, Copy, ImageIcon, MoreVertical, Receipt, Settings2, Trash2, Users } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -25,25 +26,16 @@ type TStatusPill = {
 	className: string;
 };
 
+// A situação sai da mesma decisão de acesso que a sessão usa (o servidor manda `acesso`): isenção,
+// cortesia e cobrança manual não aparecem no status do Stripe.
 function getSubscriptionStatusPill(organization: TAdminOrganization): TStatusPill {
-	const status = organization.stripeSubscriptionStatus;
-	if (status === "active") return { label: "ASSINATURA ATIVA", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" };
-	if (status === "trialing") return { label: "TRIAL (STRIPE)", className: "bg-blue-500/15 text-blue-600 dark:text-blue-400" };
-	if (status === "past_due" || status === "unpaid" || status === "incomplete")
-		return { label: "PAGAMENTO PENDENTE", className: "bg-amber-500/15 text-amber-600 dark:text-amber-400" };
-	if (status === "canceled" || status === "incomplete_expired")
-		return { label: "ASSINATURA CANCELADA", className: "bg-red-500/15 text-red-600 dark:text-red-400" };
-
-	if (organization.periodoTesteFim) {
-		const trialEnd = dayjs(organization.periodoTesteFim);
-		if (trialEnd.isAfter(dayjs())) {
-			const daysRemaining = Math.max(trialEnd.diff(dayjs(), "day"), 0);
-			return { label: `TRIAL ATIVO (${daysRemaining}D RESTANTES)`, className: "bg-blue-500/15 text-blue-600 dark:text-blue-400" };
-		}
-		return { label: "TRIAL EXPIRADO", className: "bg-red-500/15 text-red-600 dark:text-red-400" };
-	}
-
-	return { label: "SEM ASSINATURA", className: "bg-muted text-foreground/60" };
+	const { label, tone } = describeSubscriptionAccess({
+		motivo: organization.acesso.motivo,
+		diasRestantes: organization.acesso.diasRestantes,
+		assinaturaCobranca: organization.assinaturaCobranca,
+		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
+	});
+	return { label, className: SUBSCRIPTION_ACCESS_TONE_CLASSES[tone] };
 }
 
 function CopyableCode({ value, label }: { value: string; label: string }) {
@@ -84,6 +76,7 @@ type AdminOrganizationRowProps = {
 export default function AdminOrganizationRow({ sessionUser, organization, callbacks }: AdminOrganizationRowProps) {
 	const { id, nome, cnpj, logoUrl, dataInsercao } = organization;
 	const [controlModalOpen, setControlModalOpen] = useState(false);
+	const [accessModalOpen, setAccessModalOpen] = useState(false);
 	const [watermarkModalOpen, setWatermarkModalOpen] = useState(false);
 	const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
@@ -127,6 +120,9 @@ export default function AdminOrganizationRow({ sessionUser, organization, callba
 					<div className="flex flex-wrap items-center gap-1.5">
 						<StatusPill pill={subscriptionPill} />
 						<StatusPill pill={planPill} />
+						{organization.assinaturaCobranca === "MANUAL" ? (
+							<StatusPill pill={{ label: "COBRANÇA MANUAL", className: "bg-teal-500/15 text-teal-600 dark:text-teal-400" }} />
+						) : null}
 						{organization.consultoriaAtiva ? (
 							<StatusPill pill={{ label: "CONSULTORIA", className: "bg-purple-500/15 text-purple-600 dark:text-purple-400" }} />
 						) : null}
@@ -171,6 +167,10 @@ export default function AdminOrganizationRow({ sessionUser, organization, callba
 					/>
 					<DropdownMenuContent align="end">
 						<DropdownMenuGroup>
+							<DropdownMenuItem onClick={() => setAccessModalOpen(true)}>
+								<Receipt className="h-3.5 w-3.5" />
+								ACESSO E COBRANÇA
+							</DropdownMenuItem>
 							<DropdownMenuItem onClick={() => setWatermarkModalOpen(true)}>
 								<ImageIcon className="h-3.5 w-3.5" />
 								MARCA D'ÁGUA
@@ -185,6 +185,9 @@ export default function AdminOrganizationRow({ sessionUser, organization, callba
 			</div>
 
 			{controlModalOpen ? <AdminControlOrganization organizationId={id} closeModal={() => setControlModalOpen(false)} callbacks={callbacks} /> : null}
+			{accessModalOpen ? (
+				<AdminControlOrganizationSubscriptionAccess organizationId={id} closeModal={() => setAccessModalOpen(false)} callbacks={callbacks} />
+			) : null}
 			{deleteModalOpen ? <AdminDeleteOrganization organizationId={id} closeModal={() => setDeleteModalOpen(false)} callbacks={callbacks} /> : null}
 			{watermarkModalOpen ? (
 				<AdminOrganizationWatermarkMenu organizationName={nome} organizationLogoUrl={logoUrl} closeModal={() => setWatermarkModalOpen(false)} />

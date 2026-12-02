@@ -17,6 +17,10 @@ const base = {
 	trialEnd: daysFromNow(10),
 	paidPeriodEnd: null,
 	provisionalAccessEnd: null,
+	billingMode: "STRIPE" as const,
+	manualPaidPeriodEnd: null,
+	exempt: false,
+	courtesyEnd: null,
 };
 
 test("teste em curso, sem assinatura: em teste", () => {

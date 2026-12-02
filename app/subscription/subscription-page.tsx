@@ -4,12 +4,11 @@ import { BrandLogo } from "@/components/Brand/BrandLogo";
 import { WhatsappIcon } from "@/components/icons";
 import PlanPicker from "@/components/Subscription/PlanPicker";
 import SubscriptionOrgSwitcher from "@/components/Subscription/SubscriptionOrgSwitcher";
+import { SUBSCRIPTION_SUPPORT_WHATSAPP_URL } from "@/components/Subscription/support";
 import { Button } from "@/components/ui/button";
 import { useOrganizationSubscriptionStatus } from "@/lib/queries/organizations";
 import { LogOut } from "lucide-react";
 import Link from "next/link";
-
-const SUPPORT_WHATSAPP_URL = `https://wa.me/553492465388?text=${encodeURIComponent("Olá! Preciso de ajuda com a assinatura da minha loja no RecompraCRM.")}`;
 
 type SubscriptionPageProps = {
 	/** Vem do server component: `useUserSession` bate em `/api/auth/session`, que não existe (404). */
@@ -55,7 +54,7 @@ export default function SubscriptionPage({ isPlatformAdmin }: SubscriptionPagePr
 				<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-1 text-center">
 					<p className="text-sm text-muted-foreground">Dúvida sobre qual opção faz sentido para a sua loja?</p>
 					<Button size="sm" className="bg-whatsapp font-bold text-whatsapp-foreground hover:bg-whatsapp/90" asChild>
-						<a href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer">
+						<a href={SUBSCRIPTION_SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer">
 							<WhatsappIcon className="size-4" aria-hidden />
 							Falar com a gente no WhatsApp
 						</a>

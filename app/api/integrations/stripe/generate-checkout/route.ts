@@ -64,6 +64,14 @@ async function generateCheckoutRoute(request: NextRequest) {
 	}
 	const lineItems = lineItemsResult.lineItems;
 
+	// Cobrada pela nossa equipe (boleto/PIX): um checkout faria a loja pagar duas vezes. Mudar de
+	// forma de cobrança é decisão do admin (ACESSO E COBRANÇA), não da loja.
+	if (organization.assinaturaCobranca === "MANUAL") {
+		throw new createHttpError.BadRequest(
+			"A assinatura desta organização é cobrada diretamente pela equipe RecompraCRM. Fale com a gente para alterar o plano ou a forma de pagamento.",
+		);
+	}
+
 	// Um checkout novo criaria uma segunda assinatura ao lado da que ainda cobra.
 	if (hasChargeableStripeSubscription(organization.stripeSubscriptionStatus)) {
 		throw new createHttpError.BadRequest("Esta organização já possui uma assinatura. Para trocar de plano ou de forma de pagamento, use o portal de cobrança.");

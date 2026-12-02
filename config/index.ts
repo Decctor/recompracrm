@@ -1188,38 +1188,121 @@ type TResolveSubscriptionAccessInput = {
 	trialEnd: TOrganizationEntity["periodoTesteFim"];
 	paidPeriodEnd: TOrganizationEntity["assinaturaPeriodoPagoFim"];
 	provisionalAccessEnd: TOrganizationEntity["assinaturaAcessoProvisorioFim"];
+	billingMode: TOrganizationEntity["assinaturaCobranca"];
+	manualPaidPeriodEnd: TOrganizationEntity["assinaturaManualPagoFim"];
+	exempt: TOrganizationEntity["assinaturaIsenta"];
+	courtesyEnd: TOrganizationEntity["assinaturaCortesiaFim"];
 };
 
 export type TSubscriptionAccess = {
 	active: boolean;
 	mode: "success" | "warn" | "fail";
-	reason: "PAGO" | "PROVISORIO" | "GRACE_PAST_DUE" | "TRIAL" | "TRIAL_GRACE" | "BLOQUEADO";
-	/** Dias restantes do contexto do `reason` (janela provisória, grace ou trial); null quando não se aplica. */
+	reason:
+		| "ISENTO"
+		| "PAGO"
+		| "CORTESIA"
+		| "PROVISORIO"
+		| "GRACE_PAST_DUE"
+		| "GRACE_COBRANCA_MANUAL"
+		| "TRIAL"
+		| "TRIAL_GRACE"
+		| "BLOQUEADO";
+	/** Dias restantes do contexto do `reason` (cortesia, janela provisória, grace ou trial); null quando não se aplica. */
 	daysRemaining: number | null;
 };
 
+/** Colunas de `organizations` que a decisão de acesso lê — para selecionar só elas numa query. */
+export const SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS = {
+	stripeSubscriptionStatus: true,
+	stripeSubscriptionStatusUltimaAlteracao: true,
+	periodoTesteInicio: true,
+	periodoTesteFim: true,
+	assinaturaPeriodoPagoFim: true,
+	assinaturaAcessoProvisorioFim: true,
+	assinaturaCobranca: true,
+	assinaturaManualPagoFim: true,
+	assinaturaIsenta: true,
+	assinaturaCortesiaFim: true,
+} as const;
+
+type TSubscriptionAccessOrganization = Pick<TOrganizationEntity, keyof typeof SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS>;
+
+/** A mesma decisão de `resolveSubscriptionAccess`, a partir da linha da organização. */
+export function resolveOrganizationSubscriptionAccess(organization: TSubscriptionAccessOrganization, now?: Date): TSubscriptionAccess {
+	return resolveSubscriptionAccess(
+		{
+			stripeStatus: organization.stripeSubscriptionStatus,
+			stripeStatusChangedAt: organization.stripeSubscriptionStatusUltimaAlteracao,
+			trialStart: organization.periodoTesteInicio,
+			trialEnd: organization.periodoTesteFim,
+			paidPeriodEnd: organization.assinaturaPeriodoPagoFim,
+			provisionalAccessEnd: organization.assinaturaAcessoProvisorioFim,
+			billingMode: organization.assinaturaCobranca,
+			manualPaidPeriodEnd: organization.assinaturaManualPagoFim,
+			exempt: organization.assinaturaIsenta,
+			courtesyEnd: organization.assinaturaCortesiaFim,
+		},
+		now,
+	);
+}
+
 /**
  * Decisão única de acesso por assinatura — usada pela sessão (`assinaturaAtiva`) e pelo endpoint
- * de status, para que as duas nunca divirjam. Ordem: período pago confirmado → janela otimista
- * de cobrança pendente → grace de past_due → trial → bloqueio.
+ * de status, para que as duas nunca divirjam. Ordem: isenção → período pago (Stripe ou cobrança
+ * manual) → cortesia → [cobrança manual: carência do boleto → teste] → [Stripe: janela otimista de
+ * cobrança pendente → grace de past_due → bloqueio dos estados terminais → teste] → bloqueio.
+ *
+ * Isenção e cortesia vêm antes do status do Stripe: é o que deixa uma loja com a assinatura
+ * cancelada continuar entrando até a data combinada. O período pago vem antes da cortesia só para
+ * o motivo dizer "pagando" quando a loja de fato paga.
  *
  * `active` (Stripe) continua liberando: é o caminho do cartão e do legado sem backfill. Boleto
  * nunca depende dele — a 1ª cobrança fica `incomplete` até o pagamento compensar, e é a janela
  * provisória (data absoluta local) que libera nesse meio-tempo.
+ *
+ * Na cobrança manual o status do Stripe não é lido: a loja pode ter uma assinatura cancelada de
+ * antes, que não diz nada sobre os boletos.
  */
-export function resolveSubscriptionAccess({
-	stripeStatus,
-	stripeStatusChangedAt,
-	trialStart,
-	trialEnd,
-	paidPeriodEnd,
-	provisionalAccessEnd,
-}: TResolveSubscriptionAccessInput): TSubscriptionAccess {
-	const now = new Date();
+export function resolveSubscriptionAccess(
+	{
+		stripeStatus,
+		stripeStatusChangedAt,
+		trialStart,
+		trialEnd,
+		paidPeriodEnd,
+		provisionalAccessEnd,
+		billingMode,
+		manualPaidPeriodEnd,
+		exempt,
+		courtesyEnd,
+	}: TResolveSubscriptionAccessInput,
+	now: Date = new Date(),
+): TSubscriptionAccess {
+	// 0. Isenção permanente (conta interna, parceiro).
+	if (exempt) return { active: true, mode: "success", reason: "ISENTO", daysRemaining: null };
 
-	// 1. Período confirmado por invoice.paid — ou status active.
-	if (stripeStatus === "active" || (paidPeriodEnd && now <= new Date(paidPeriodEnd))) {
+	// 1. Período confirmado por invoice.paid, por pagamento manual registrado — ou status active.
+	const stripeActive = billingMode !== "MANUAL" && stripeStatus === "active";
+	if (stripeActive || isOnOrAfter(paidPeriodEnd, now) || isOnOrAfter(manualPaidPeriodEnd, now)) {
 		return { active: true, mode: "success", reason: "PAGO", daysRemaining: null };
+	}
+
+	// 1b. Cortesia até a data combinada.
+	if (courtesyEnd && isOnOrAfter(courtesyEnd, now)) {
+		const daysRemaining = Math.ceil((new Date(courtesyEnd).getTime() - now.getTime()) / MS_PER_DAY);
+		return { active: true, mode: daysRemaining > 7 ? "success" : "warn", reason: "CORTESIA", daysRemaining };
+	}
+
+	// Cobrança manual: carência a partir do fim do último período pago, como o past_due do Stripe. Quem
+	// nunca teve pagamento registrado ainda está no teste (ou na carência dele).
+	if (billingMode === "MANUAL") {
+		if (manualPaidPeriodEnd) {
+			const daysSinceEnd = Math.floor((now.getTime() - new Date(manualPaidPeriodEnd).getTime()) / MS_PER_DAY);
+			const daysRemaining = SUBSCRIPTION_GRACE_PERIOD_DAYS - daysSinceEnd;
+			if (daysRemaining > 0) return { active: true, mode: "warn", reason: "GRACE_COBRANCA_MANUAL", daysRemaining };
+			return { active: false, mode: "fail", reason: "BLOQUEADO", daysRemaining: null };
+		}
+		return resolveTrialAccess({ trialStart, trialEnd, now }) ?? { active: false, mode: "fail", reason: "BLOQUEADO", daysRemaining: null };
 	}
 
 	// 2. Cobrança pendente dentro da janela otimista (boleto emitido / PIX aguardando).
@@ -1265,6 +1348,20 @@ export function resolveSubscriptionAccess({
  */
 export function isTrialSubscriptionAccess(access: Pick<TSubscriptionAccess, "reason">) {
 	return access.reason === "TRIAL" || access.reason === "TRIAL_GRACE";
+}
+
+/**
+ * Conta que segue ativa sem depender do teste: paga (Stripe ou cobrança manual), está regularizando
+ * um pagamento, ou tem isenção/cortesia. É o "conta viva" do Control — quem está assim não recebe o
+ * aviso de fim do teste, e recebe os empurrões de ativação mesmo com o teste vencido.
+ */
+export function hasAccessBeyondTrial(access: Pick<TSubscriptionAccess, "active" | "reason">) {
+	return access.active && !isTrialSubscriptionAccess(access);
+}
+
+/** `date` ainda não passou em relação a `now` (inclusive). */
+function isOnOrAfter(date: Date | string | null | undefined, now: Date) {
+	return !!date && now <= new Date(date);
 }
 
 function resolveTrialAccess({

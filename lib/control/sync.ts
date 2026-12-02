@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, hasAccessBeyondTrial, resolveOrganizationSubscriptionAccess } from "@/config";
 
 import { loadOrganizationActivity } from "@/lib/onboarding/activity";
 import { getOnboardingReadiness } from "@/lib/onboarding/readiness";
@@ -79,8 +80,7 @@ async function loadOrganization(organizationId: string) {
 			cnpj: true,
 			atuacaoNicho: true,
 			assinaturaPlano: true,
-			stripeSubscriptionStatus: true,
-			periodoTesteFim: true,
+			...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
 			dataInsercao: true,
 			dataOnboardingConclusao: true,
 		},
@@ -124,7 +124,8 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 		organizacao_id: organization.id,
 		plano: organization.assinaturaPlano,
 		segmento: organization.atuacaoNicho,
-		assinatura_status: organization.stripeSubscriptionStatus,
+		// Cobrança manual não tem status no Stripe (ou tem o de uma assinatura antiga, que engana).
+		assinatura_status: organization.assinaturaCobranca === "MANUAL" ? "cobranca_manual" : organization.stripeSubscriptionStatus,
 		fim_do_teste: organization.periodoTesteFim ? organization.periodoTesteFim.toISOString().slice(0, 10) : null,
 		fonte_de_dados: readiness.fonteDados.modo,
 		whatsapp: readiness.whatsapp.numero,
@@ -260,9 +261,12 @@ export async function syncControlLifecycle({
 
 	// 3b. Aviso de fim do teste: evento de serviço, não marco (não move o cartão). Vale também no
 	// backfill, porque é sobre o teste que termina agora, não sobre o passado.
+	// Cobrança manual paga, isenção e cortesia não aparecem no status do Stripe: vêm da decisão de acesso.
+	const accessBeyondTrial = hasAccessBeyondTrial(resolveOrganizationSubscriptionAccess(organization, now));
 	const trialNotice = resolveTrialEndingNotice({
 		periodoTesteFim: organization.periodoTesteFim,
 		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
+		accessBeyondTrial,
 		now,
 	});
 	if (trialNotice && !sent.has(trialNotice.chave)) {
@@ -284,6 +288,7 @@ export async function syncControlLifecycle({
 		snapshot,
 		periodoTesteFim: organization.periodoTesteFim,
 		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
+		accessBeyondTrial,
 	})) {
 		if (sent.has(notice.chave)) continue;
 		await sendControlEvent({

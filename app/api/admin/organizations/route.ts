@@ -1,3 +1,4 @@
+import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { DEFAULT_PAGE_SIZE, pageSizeInputSchema } from "@/lib/pagination";
@@ -74,14 +75,12 @@ async function getOrganizations({ input }: { input: TGetOrganizationInput }) {
 			logoUrl: true,
 			telefone: true,
 			email: true,
+			...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
 			stripeCustomerId: true,
 			stripeSubscriptionId: true,
-			stripeSubscriptionStatus: true,
 			assinaturaPlano: true,
 			assinaturaAdicionais: true,
 			dealId: true,
-			periodoTesteInicio: true,
-			periodoTesteFim: true,
 			consultoriaAtiva: true,
 			dataOnboardingConclusao: true,
 			dataInsercao: true,
@@ -104,11 +103,18 @@ async function getOrganizations({ input }: { input: TGetOrganizationInput }) {
 		limit: limit,
 	});
 
+	// O selo da lista vem da mesma decisão que a sessão usa: isenção, cortesia e cobrança manual
+	// não aparecem no status do Stripe.
+	const organizationsWithAccess = orgs.map((organization) => {
+		const access = resolveOrganizationSubscriptionAccess(organization);
+		return { ...organization, acesso: { ativo: access.active, motivo: access.reason, diasRestantes: access.daysRemaining } };
+	});
+
 	return {
 		data: {
 			byId: null,
 			default: {
-				organizations: orgs,
+				organizations: organizationsWithAccess,
 				organizationsMatched: orgsMatchedCount,
 				totalPages: totalPages,
 			},

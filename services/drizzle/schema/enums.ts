@@ -431,6 +431,12 @@ export const paymentProviderEnum = pgEnum("payment_provider", ["LOCAL", "MERCADO
 // Conta Stripe da própria plataforma (assinaturas do app) — ver services/stripe.
 export const stripeAccountEnum = pgEnum("stripe_account", ["SYNCRONIZA", "RECOMPRACRM"]);
 
+// Quem cobra a assinatura da plataforma: o Stripe (checkout, webhook) ou a nossa equipe, por fora
+// (boleto, PIX), com cada pagamento registrado no admin — ver lib/subscriptions/manual-billing.ts.
+export const subscriptionBillingModeEnum = pgEnum("subscription_billing_mode", ["STRIPE", "MANUAL"]);
+
+export const manualPaymentMethodEnum = pgEnum("manual_payment_method", ["BOLETO", "PIX", "TRANSFERENCIA", "OUTRO"]);
+
 export const poiTransactionRequestStatusEnum = pgEnum("poi_transaction_request_status", ["PENDENTE", "PROCESSANDO", "APROVADO", "REJEITADO", "ERRO"]);
 
 export const poiTransactionRequestTypeEnum = pgEnum("poi_transaction_request_type", ["NOVA_TRANSACAO"]);

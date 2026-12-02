@@ -191,3 +191,13 @@ test("WhatsApp conectado descoberto tarde: registrado sem evento; conexão recen
 	assert.ok(firstSale);
 	assert.equal(isMilestoneEventDue({ milestone: firstSale, snapshot: snapshot({ primeiraVendaEm: new Date(NOW.getTime() - 90 * DAY) }) }), true);
 });
+
+test("cobrança manual, isenção e cortesia contam como conta paga: sem aviso de fim do teste e com empurrões", async () => {
+	const { resolveTrialEndingNotice, isAccountLive } = await import("./lifecycle");
+	const end = new Date(NOW.getTime() + 2 * DAY);
+	assert.equal(resolveTrialEndingNotice({ periodoTesteFim: end, stripeSubscriptionStatus: null, accessBeyondTrial: true, now: NOW }), null);
+	assert.notEqual(resolveTrialEndingNotice({ periodoTesteFim: end, stripeSubscriptionStatus: null, accessBeyondTrial: false, now: NOW }), null);
+	const expired = new Date(NOW.getTime() - 30 * DAY);
+	assert.equal(isAccountLive({ periodoTesteFim: expired, stripeSubscriptionStatus: "canceled", accessBeyondTrial: true, now: NOW }), true);
+	assert.equal(isAccountLive({ periodoTesteFim: expired, stripeSubscriptionStatus: "canceled", now: NOW }), false);
+});

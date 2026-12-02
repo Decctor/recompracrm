@@ -1,5 +1,5 @@
 "use server";
-import { SESSION_COOKIE_NAME, isTrialSubscriptionAccess, resolveSubscriptionAccess } from "@/config";
+import { SESSION_COOKIE_NAME, isTrialSubscriptionAccess, resolveOrganizationSubscriptionAccess } from "@/config";
 import { db } from "@/services/drizzle";
 import { type TAuthSessionEntity, type TOrganizationEntity, type TOrganizationMemberEntity, authSessions } from "@/services/drizzle/schema";
 import { sha256 } from "@oslojs/crypto/sha2";
@@ -71,14 +71,7 @@ function buildSessionMembership(
 	integracoes: TAuthSessionIntegrationSummary[],
 ): NonNullable<TAuthUserSession["membership"]> {
 	const organizacao = membership.organizacao;
-	const access = resolveSubscriptionAccess({
-		stripeStatus: organizacao.stripeSubscriptionStatus,
-		stripeStatusChangedAt: organizacao.stripeSubscriptionStatusUltimaAlteracao,
-		trialStart: organizacao.periodoTesteInicio,
-		trialEnd: organizacao.periodoTesteFim,
-		paidPeriodEnd: organizacao.assinaturaPeriodoPagoFim,
-		provisionalAccessEnd: organizacao.assinaturaAcessoProvisorioFim,
-	});
+	const access = resolveOrganizationSubscriptionAccess(organizacao);
 	return {
 		id: membership.id,
 		usuarioVendedorId: membership.usuarioVendedorId,

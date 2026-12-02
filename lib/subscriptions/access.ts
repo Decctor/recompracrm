@@ -1,6 +1,6 @@
-import { db } from "@/services/drizzle";
-import { organizations } from "@/services/drizzle/schema";
-import { eq, sql } from "drizzle-orm";
+import { type DB, type DBTransaction, db } from "@/services/drizzle";
+import { organizationManualPayments, organizations } from "@/services/drizzle/schema";
+import { eq, max, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 
 /**
@@ -72,4 +72,22 @@ export async function grantProvisionalAccess({ organizationId, until }: { organi
 export async function clearProvisionalAccess({ organizationId }: { organizationId: string }) {
 	await db.update(organizations).set({ assinaturaAcessoProvisorioFim: null }).where(eq(organizations.id, organizationId));
 	console.log("[SUBSCRIPTION_ACCESS] Acesso provisório encerrado.", { organizationId });
+}
+
+/**
+ * Recalcula `assinaturaManualPagoFim` como o maior `periodoFim` dos pagamentos manuais da
+ * organização. Diferente de `consolidatePaidAccess`, aqui a data pode recuar: excluir um pagamento
+ * lançado errado precisa desfazer o acesso que ele dava. Rodar na mesma transação da inclusão ou
+ * exclusão do pagamento.
+ */
+export async function recomputeManualPaidPeriodEnd({ executor, organizationId }: { executor: DB | DBTransaction; organizationId: string }) {
+	const [latest] = await executor
+		.select({ periodoFim: max(organizationManualPayments.periodoFim) })
+		.from(organizationManualPayments)
+		.where(eq(organizationManualPayments.organizacaoId, organizationId));
+	const manualPaidPeriodEnd = latest?.periodoFim ?? null;
+
+	await executor.update(organizations).set({ assinaturaManualPagoFim: manualPaidPeriodEnd }).where(eq(organizations.id, organizationId));
+	console.log("[SUBSCRIPTION_ACCESS] Período pago manual recalculado.", { organizationId, manualPaidPeriodEnd });
+	return manualPaidPeriodEnd;
 }

@@ -10,7 +10,14 @@ import { relations } from "drizzle-orm";
 import { boolean, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { newTable } from "./common";
 import { deals } from "./deals";
-import { defaultDataSourceEnum, fiscalProviderEnum, organizationIntegrationTypeEnum, paymentProviderEnum, stripeAccountEnum } from "./enums";
+import {
+	defaultDataSourceEnum,
+	fiscalProviderEnum,
+	organizationIntegrationTypeEnum,
+	paymentProviderEnum,
+	stripeAccountEnum,
+	subscriptionBillingModeEnum,
+} from "./enums";
 import { sellers } from "./sellers";
 import { users } from "./users";
 
@@ -57,6 +64,24 @@ export const organizations = newTable(
 		// Até quando uma cobrança pendente (boleto emitido / PIX aguardando) libera acesso otimista.
 		// Nenhum evento revoga: o acesso expira sozinho quando a data passa.
 		assinaturaAcessoProvisorioFim: timestamp("assinatura_acesso_provisorio_fim"),
+
+		// Cobrança fora do Stripe e concessões de acesso (lib/subscriptions/manual-billing.ts). A decisão
+		// de acesso continua única, em resolveSubscriptionAccess (@/config).
+		// MANUAL: a loja paga por boleto/PIX enviado pela nossa equipe. Checkout recusado, carência própria.
+		assinaturaCobranca: subscriptionBillingModeEnum("assinatura_cobranca").notNull().default("STRIPE"),
+		// Maior `periodoFim` entre os pagamentos manuais registrados — recalculado a cada inclusão ou
+		// exclusão (recomputeManualPaidPeriodEnd). Separado de assinaturaPeriodoPagoFim, que é do Stripe
+		// e só avança: excluir um pagamento lançado errado precisa poder recuar a data.
+		assinaturaManualPagoFim: timestamp("assinatura_manual_pago_fim"),
+		// Isenção permanente (conta interna, parceiro): libera antes de qualquer outra regra.
+		assinaturaIsenta: boolean("assinatura_isenta").notNull().default(false),
+		// Cortesia: acesso liberado até a data, sem cobrança (brinde, negociação). Vale mesmo com a
+		// assinatura cancelada no Stripe.
+		assinaturaCortesiaFim: timestamp("assinatura_cortesia_fim"),
+		// Por que a isenção/cortesia foi dada, quem deu e quando — gravados pelo admin a cada alteração.
+		assinaturaConcessaoMotivo: text("assinatura_concessao_motivo"),
+		assinaturaConcessaoAutorId: varchar("assinatura_concessao_autor_id", { length: 255 }).references(() => users.id, { onDelete: "set null" }),
+		assinaturaConcessaoData: timestamp("assinatura_concessao_data"),
 
 		// Plano-base (CRM, CRM_ERP) ou, em quem assinou antes, um dos tiers antigos.
 		assinaturaPlano: text("assinatura_plano").default("ESSENCIAL"),

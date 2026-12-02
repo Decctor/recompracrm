@@ -1,5 +1,6 @@
 import type { TGetOrganizationInput, TGetOrganizationsAdminOutput } from "@/app/api/admin/organizations/route";
 import type { TGetOrganizationDeletionSummaryOutput } from "@/app/api/admin/organizations/deletion-summary/route";
+import type { TGetOrganizationSubscriptionAccessOutput } from "@/app/api/admin/organizations/subscription-access/route";
 import type { TGetAdminStatsOutput } from "@/app/api/admin/stats/route";
 import type { TGetUsersAdminInput, TGetUsersAdminOutput } from "@/app/api/admin/users/route";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -69,6 +70,19 @@ export function useOrganizationById({ id }: { id: string }) {
 		queryKey: ["admin-organization-by-id", id],
 		queryFn: () => fetchOrganizationById(id),
 	});
+}
+
+async function fetchOrganizationSubscriptionAccess(id: string) {
+	const response = await axios.get<TGetOrganizationSubscriptionAccessOutput>(`/api/admin/organizations/subscription-access?id=${id}`);
+	return response.data.data;
+}
+
+export function useOrganizationSubscriptionAccessById({ organizationId }: { organizationId: string }) {
+	const queryKey = ["admin-organization-subscription-access-by-id", organizationId];
+	return {
+		...useQuery({ queryKey, queryFn: () => fetchOrganizationSubscriptionAccess(organizationId) }),
+		queryKey,
+	};
 }
 
 async function fetchOrganizationDeletionSummary(id: string) {

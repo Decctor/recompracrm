@@ -525,6 +525,19 @@ export type TPaymentProviderEnum = z.infer<typeof PaymentProviderEnum>;
 export const StripeAccountEnum = z.enum(["SYNCRONIZA", "RECOMPRACRM"]);
 export type TStripeAccountEnum = z.infer<typeof StripeAccountEnum>;
 
+// Quem cobra a assinatura da plataforma: o Stripe ou a nossa equipe, por fora (boleto, PIX).
+export const SubscriptionBillingModeEnum = z.enum(["STRIPE", "MANUAL"], {
+	required_error: "Forma de cobrança não informada.",
+	invalid_type_error: "Tipo não válido para a forma de cobrança.",
+});
+export type TSubscriptionBillingModeEnum = z.infer<typeof SubscriptionBillingModeEnum>;
+
+export const ManualPaymentMethodEnum = z.enum(["BOLETO", "PIX", "TRANSFERENCIA", "OUTRO"], {
+	required_error: "Meio de pagamento não informado.",
+	invalid_type_error: "Tipo não válido para o meio de pagamento.",
+});
+export type TManualPaymentMethodEnum = z.infer<typeof ManualPaymentMethodEnum>;
+
 // Assinatura da plataforma: um plano-base e adicionais sobre ele. Os tiers antigos (ESSENCIAL,
 // CRESCIMENTO, ESCALA) não entram aqui de propósito — seguem válidos em `assinaturaPlano` para
 // quem já os tinha, mas não são mais vendidos nem aceitos como entrada.

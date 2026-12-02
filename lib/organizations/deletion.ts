@@ -63,6 +63,7 @@ import {
 	integrationImportJobs,
 	interactions,
 	messageTemplates,
+	organizationManualPayments,
 	organizationMembers,
 	organizationMembershipInvitations,
 	organizations,
@@ -364,6 +365,7 @@ export async function deleteAllOrganizationData({
 	await trx.delete(suppliers).where(eq(suppliers.organizacaoId, organizationId));
 	await trx.delete(shopSettings).where(eq(shopSettings.organizacaoId, organizationId));
 	await trx.delete(utils).where(eq(utils.organizacaoId, organizationId));
+	await trx.delete(organizationManualPayments).where(eq(organizationManualPayments.organizacaoId, organizationId));
 
 	// --- Parcerias: preserva o histórico de indicação (organizacao_id vira null via FK) ---
 	await trx

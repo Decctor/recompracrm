@@ -423,6 +423,16 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - **Partner commission:** the bonus rule applies to the base plan only; the Hub pays a flat rate (`PLATFORM_PARTNER_ADDON_INVOICE_BPS`); consulting pays nothing. The invoice number that decides the bonus counts only invoices with a base-plan line (`lib/platform-partnerships/commission.ts`).
 - **Public prices come from the config** through `app/_content/pricing.ts` (`PRICING`, `PRICE_LABELS`). Don't hardcode a price in page copy.
 
+### Access grants and manual billing
+
+**Location**: `resolveSubscriptionAccess` in `config/index.ts` (tested by `lib/subscriptions/access-grants.test.ts`), `lib/subscriptions/manual-billing.ts`, `app/api/admin/organizations/{subscription-access,manual-payments}/`, admin modal `components/Modals/Organizations/AdminControlOrganizationSubscriptionAccess.tsx`.
+
+- **One access decision.** Session, paywall, Control sync, admin list and the platform tool all go through `resolveOrganizationSubscriptionAccess(row)` with `SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS`. Never decide access from `stripeSubscriptionStatus` or `periodoTesteFim` alone — a cancelled subscription with a courtesy, or a store billed by boleto, is in.
+- **Order:** exemption (`assinaturaIsenta`, never expires) → paid (Stripe `active`, Stripe paid period, or manual paid period) → courtesy (`assinaturaCortesiaFim`) → manual billing (15-day grace after the manual paid period, then blocked; before the first payment, the trial) → the Stripe flow. Editing the trial does nothing for a `canceled` subscription; that is what the courtesy is for.
+- **Exemption and courtesy require a reason** and record author and date (`assinaturaConcessao*`). They are admin-only fields, kept out of `OrganizationSchema` because the store's own `PUT /api/organizations` accepts that schema.
+- **Manual billing (`assinaturaCobranca = "MANUAL"`)** refuses the Stripe checkout, ignores a leftover Stripe status, and shows the store a "falar com o suporte" panel instead of the plan picker. Switching to it is refused while a Stripe subscription is still chargeable.
+- **`assinaturaManualPagoFim` is derived**, recomputed as `max(periodoFim)` of `organization_manual_payments` in the same transaction as every insert or delete (`recomputeManualPaidPeriodEnd`). It is separate from the Stripe `assinaturaPeriodoPagoFim` so that deleting a wrong payment moves it back. Never write it directly.
+
 ---
 
 ## Syncroniza Control Lifecycle Sync Conventions
