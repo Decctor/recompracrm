@@ -15,7 +15,8 @@ import ProductsAddOnsView from "@/app/dashboard/catalog/products/_components/Pro
 import ProductsChannelsView from "@/app/dashboard/catalog/products/_components/channels/ProductsChannelsView";
 import ProductsGraphs from "@/app/dashboard/catalog/products/_components/ProductsGraphs";
 import ProductsInlineFilters from "@/app/dashboard/catalog/products/_components/ProductsInlineFilters";
-import { ProductActiveSwitch } from "@/app/dashboard/catalog/products/_components/ProductActiveSwitch";
+import { ProductGroupPicker } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductGroupPicker";
+import { ProductStatusChip } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductStatusChip";
 import ProductsRanking from "@/app/dashboard/catalog/products/_components/ProductsRanking";
 import ProductAddOnsRanking from "@/app/dashboard/catalog/products/_components/ProductAddOnsRanking";
 import ProductsPortfolioAnalysisSection from "@/app/dashboard/catalog/products/portfolio-analysis-section";
@@ -61,11 +62,9 @@ import {
 	CheckCircle2,
 	ChevronDown,
 	ChevronUp,
-	CircleOff,
 	ClipboardList,
 	Code,
 	Coins,
-	Diamond,
 	DollarSign,
 	FileSpreadsheet,
 	Info,
@@ -282,7 +281,7 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 							periodBefore={filters.statsPeriodBefore}
 							showStockData={orgHasStockTracking}
 							onRecount={canAdjustInventory(userMembership.permissoes) ? () => setRecountingProductId(product.id) : undefined}
-							activationQueryKey={canEditProducts(userMembership.permissoes) ? queryKey : undefined}
+							quickEditQueryKey={canEditProducts(userMembership.permissoes) ? queryKey : undefined}
 						/>
 					))
 				) : (
@@ -673,7 +672,7 @@ function ProductCard({
 	periodBefore,
 	showStockData,
 	onRecount,
-	activationQueryKey,
+	quickEditQueryKey,
 }: {
 	product: TGetProductsOutputDefault["products"][number];
 	periodAfter: Date | null;
@@ -681,9 +680,9 @@ function ProductCard({
 	showStockData: boolean;
 	// Ausente = membro sem `estoque.ajustar`: o botão não aparece.
 	onRecount?: () => void;
-	// Chave da página na cache, para a troca otimista. Ausente = membro sem `produtos.editar`: sem
-	// interruptor, só o chip de inativo.
-	activationQueryKey?: QueryKey;
+	// Chave da página na cache, para a edição rápida otimista (situação e grupo). Ausente = membro sem
+	// `produtos.editar`: situação e grupo só informam.
+	quickEditQueryKey?: QueryKey;
 }) {
 	const [showMoreMetrics, setShowMoreMetrics] = useState(false);
 	// Calculate stock status
@@ -783,24 +782,12 @@ function ProductCard({
 					<div className="flex flex-col gap-0.5">
 						<div className="flex items-center gap-2 flex-wrap">
 							<h1 className={cn("text-xs font-bold tracking-tight lg:text-sm", !product.ativo && "text-foreground/70")}>{product.nome}</h1>
-							{product.ativo ? null : (
-								<Chip.Root variant="muted" size="xs" shape="pill" className="text-foreground/70" title="Fora de todos os canais de venda">
-									<Chip.Icon>
-										<CircleOff />
-									</Chip.Icon>
-									<Chip.Label>INATIVO</Chip.Label>
-								</Chip.Root>
-							)}
+							<ProductStatusChip product={product} queryKey={quickEditQueryKey} />
 							<div className="flex items-center gap-1">
 								<Code className="w-4 h-4 min-w-4 min-h-4" />
 								<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.codigo}</h1>
 							</div>
-							{product.grupo ? (
-								<div className="flex items-center gap-1">
-									<Diamond className="w-4 h-4 min-w-4 min-h-4" />
-									<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.grupo}</h1>
-								</div>
-							) : null}
+							<ProductGroupPicker product={product} queryKey={quickEditQueryKey} />
 							{product.fornecedorPrincipal ? (
 								<div className="flex min-w-0 items-center gap-1" title="Fornecedor principal">
 									<Truck className="w-4 h-4 min-w-4 min-h-4" />
@@ -816,9 +803,6 @@ function ProductCard({
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5">
-						{activationQueryKey ? (
-							<ProductActiveSwitch productId={product.id} productName={product.nome} ativo={product.ativo} queryKey={activationQueryKey} />
-						) : null}
 						{showStockData && onRecount ? (
 							<Button variant="ghost" className="flex items-center gap-1.5" size="sm" onClick={onRecount}>
 								<ClipboardList className="w-3 min-w-3 h-3 min-h-3" />

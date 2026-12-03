@@ -5,6 +5,8 @@ import { maskCost } from "@/lib/permissions/sensitive-data";
 import { buildProductSearch, type ProductSearchDatabase } from "@/lib/products/search";
 import { getSalesIntegrationCondition } from "@/lib/sales/integration-filter";
 import { getProductSalesLines } from "@/lib/products/product-sales-lines";
+import { resolveProductCatalogOrigin } from "@/lib/products/catalog-sync-owner";
+import { loadOrganizationCatalogOrigin } from "@/lib/products/load-catalog-origin";
 import { products, sales, suppliers } from "@/services/drizzle/schema";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, notInArray, or, type SQL, sql } from "drizzle-orm";
 
@@ -397,6 +399,9 @@ export async function queryProductsList(
 				? ((await db.select({ count: count() }).from(paginationSource))[0]?.count ?? 0)
 				: 0;
 
+	// Produtos que uma sincronização de catálogo regrava não aceitam edição rápida (ver catalog-sync-owner).
+	const organizationOrigin = await loadOrganizationCatalogOrigin({ executor: db, organizationId: userOrgId });
+
 	// Mapeia os resultados para o formato final
 	const productsWithStats = productsWithStatsResult.map((row) => {
 		const totalSales = row.totalSalesValue ? Number(row.totalSalesValue) : 0;
@@ -417,6 +422,7 @@ export async function queryProductsList(
 			quantidade: row.quantidade,
 			organizacaoId: row.organizacaoId,
 			dataUltimaSincronizacao: row.dataUltimaSincronizacao,
+			catalogoOrigem: resolveProductCatalogOrigin({ dataUltimaSincronizacao: row.dataUltimaSincronizacao, organizationOrigin }),
 			fornecedorPrincipal: row.fornecedorPrincipalId ? { id: row.fornecedorPrincipalId, nome: row.fornecedorPrincipalNome } : null,
 			estatisticas: {
 				vendasValorTotal: totalSales,
