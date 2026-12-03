@@ -16,6 +16,7 @@ import { recordPurchaseCampaignEvent } from "@/lib/campaigns/events/purchases";
 import { publishPendingCampaignEventsSafely } from "@/lib/campaigns/events/queue";
 import { getValidClientSaleWhere } from "@/lib/sales/valid-sale";
 import { resolveSaleEditability } from "@/lib/sales/sale-editability";
+import { loadSaleDeletionContext } from "@/lib/sales/sale-deletion";
 import { recalculateSessionAfterSaleDeletion } from "@/lib/sales-sessions/recalculate-after-sale-deletion";
 import { decorateFiscalDocuments, type TFiscalDocumentDecoration } from "@/lib/fiscal/document-actions-loader";
 import { loadFiscalOrganization } from "@/lib/fiscal/settings";
@@ -35,14 +36,8 @@ import {
 	cashbackProgramTransactions,
 	cashbackPrograms,
 	clients,
-	financialAccounts,
-	financialReconciliationMatches,
-	financialRecurringRules,
-	fiscalOutboundDocuments,
 	organizations,
-	purchases,
 	sales,
-	tabPayments,
 } from "@/services/drizzle/schema";
 import dayjs from "dayjs";
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
@@ -1036,133 +1031,9 @@ const deleteSaleRoute: PagesRouteHandler<TDeleteSaleOutput> = async (req, res) =
 	if (!sessionUser.membership?.permissoes.vendas.excluir) throw new createHttpError.Forbidden("Você não possui permissão para excluir vendas.");
 
 	const result = await db.transaction(async (tx) => {
-		const sale = await tx.query.sales.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.id, input.id), eq(fields.organizacaoId, orgId)),
-			with: {
-				documentosFiscais: { columns: { id: true } },
-				lancamentosContabeis: {
-					columns: { id: true, origemTipo: true },
-					with: {
-						transacoesFinanceiras: {
-							columns: {
-								id: true,
-								metodo: true,
-								tipo: true,
-								valor: true,
-								dataEfetivacao: true,
-								sessaoVendaId: true,
-								provedorReferencia: true,
-								provedorStatus: true,
-								contaFinanceiraId: true,
-							},
-						},
-					},
-				},
-				movimentacoesEstoque: { columns: { id: true } },
-				itens: {
-					columns: {
-						id: true,
-						quantidadeReservada: true,
-						quantidadeSeparada: true,
-						quantidadeEntregue: true,
-						quantidadeCancelada: true,
-					},
-				},
-			},
-		});
-
-		if (!sale) throw new createHttpError.NotFound("Venda não encontrada.");
-		if (sale.processamentoOrigem !== "INTERNO") {
-			throw new createHttpError.BadRequest("Somente vendas de origem interna podem ser excluídas.");
-		}
-		if (sale.statusVenda === "CONFIRMADA") {
-			throw new createHttpError.BadRequest("Vendas confirmadas devem ser canceladas pelo fluxo de cancelamento, não excluídas.");
-		}
-		if (sale.documentosFiscais.length > 0) {
-			throw new createHttpError.BadRequest("Não é possível excluir venda com documento fiscal vinculado.");
-		}
-		// Venda de conta com recebimentos parciais (mesmo todos estornados): excluir apagaria o
-		// lançamento e, em cascata, a trilha dos parciais que o cancelamento da conta preserva.
-		const [tabPaymentRow] = await tx
-			.select({ id: tabPayments.id })
-			.from(tabPayments)
-			.where(and(eq(tabPayments.vendaId, sale.id), eq(tabPayments.organizacaoId, orgId)))
-			.limit(1);
-		if (tabPaymentRow) {
-			throw new createHttpError.BadRequest("A venda possui recebimentos parciais registrados na conta e não pode ser excluída.");
-		}
-		const saleTransactions = sale.lancamentosContabeis.flatMap((entry) => entry.transacoesFinanceiras);
-		if (sale.lancamentosContabeis.length > 0) {
-			// A exclusão de movimentos de caixa exige recalcular o snapshot da sessão na mesma transação.
-			const entriesCanBeDeleted =
-				sale.statusVenda === "CANCELADA" &&
-				sale.lancamentosContabeis.every(
-					(entry) =>
-						(entry.origemTipo === "VENDA" || entry.origemTipo === "ESTORNO") &&
-						entry.transacoesFinanceiras.every(
-							(transaction) =>
-								!transaction.provedorReferencia &&
-								(!transaction.provedorStatus || ["CANCELADO", "ESTORNADO"].includes(transaction.provedorStatus)) &&
-								(!transaction.contaFinanceiraId || !!transaction.sessaoVendaId) &&
-								(transaction.dataEfetivacao
-									? transaction.provedorStatus === "ESTORNADO"
-									: !transaction.sessaoVendaId || ["CANCELADO", "ESTORNADO"].includes(transaction.provedorStatus ?? "")) &&
-								(transaction.sessaoVendaId
-									? transaction.sessaoVendaId === sale.sessaoVendaId && transaction.metodo === "DINHEIRO"
-									: !transaction.dataEfetivacao),
-						),
-				);
-			if (!entriesCanBeDeleted) {
-				throw new createHttpError.BadRequest("Não é possível excluir venda com movimentação financeira ou lançamento contábil externo vinculado.");
-			}
-			const entryIds = sale.lancamentosContabeis.map((entry) => entry.id);
-			const linkedFiscalDocuments = await tx
-				.select({ id: fiscalOutboundDocuments.id })
-				.from(fiscalOutboundDocuments)
-				.where(inArray(fiscalOutboundDocuments.lancamentoContabilId, entryIds))
-				.limit(1);
-			const linkedPurchases = await tx.select({ id: purchases.id }).from(purchases).where(inArray(purchases.lancamentoContabilId, entryIds)).limit(1);
-			const linkedRecurringRules = await tx
-				.select({ id: financialRecurringRules.id })
-				.from(financialRecurringRules)
-				.where(inArray(financialRecurringRules.lancamentoContabilOrigemId, entryIds))
-				.limit(1);
-			if (linkedFiscalDocuments.length || linkedPurchases.length || linkedRecurringRules.length) {
-				throw new createHttpError.BadRequest("Não é possível excluir venda com documento, compra ou recorrência vinculada ao lançamento contábil.");
-			}
-			const accountIds = [...new Set(saleTransactions.map((transaction) => transaction.contaFinanceiraId).filter((id): id is string => !!id))];
-			if (accountIds.length > 0) {
-				const accounts = await tx
-					.select({ id: financialAccounts.id, tipo: financialAccounts.tipo })
-					.from(financialAccounts)
-					.where(and(inArray(financialAccounts.id, accountIds), eq(financialAccounts.organizacaoId, orgId)));
-				if (accounts.length !== accountIds.length || accounts.some((account) => account.tipo !== "CAIXA")) {
-					throw new createHttpError.BadRequest("Não é possível excluir venda com conta financeira externa vinculada.");
-				}
-			}
-			if (saleTransactions.length > 0) {
-				const bankMatches = await tx
-					.select({ id: financialReconciliationMatches.id })
-					.from(financialReconciliationMatches)
-					.where(
-						inArray(
-							financialReconciliationMatches.transacaoFinanceiraId,
-							saleTransactions.map((transaction) => transaction.id),
-						),
-					)
-					.limit(1);
-				if (bankMatches.length > 0) throw new createHttpError.BadRequest("Não é possível excluir venda com conciliação bancária vinculada.");
-			}
-		}
-		if (sale.movimentacoesEstoque.length > 0) {
-			throw new createHttpError.BadRequest("Não é possível excluir venda com movimentação de estoque vinculada.");
-		}
-		const hasOperationalItemProgress = sale.itens.some(
-			(item) => item.quantidadeReservada > 0 || item.quantidadeSeparada > 0 || item.quantidadeEntregue > 0 || item.quantidadeCancelada > 0,
-		);
-		if (hasOperationalItemProgress) {
-			throw new createHttpError.BadRequest("Não é possível excluir venda com itens em atendimento.");
-		}
+		// Mesma leitura da prévia do modal: o que o usuário viu é o que bloqueia aqui.
+		const { sale, sessionTransactions, bloqueios } = await loadSaleDeletionContext({ tx, orgId, saleId: input.id });
+		if (bloqueios.length > 0) throw new createHttpError.BadRequest(bloqueios[0].mensagem);
 
 		const cashbackReversal = sale.clienteId
 			? await reverseSaleCashback({
@@ -1194,14 +1065,14 @@ const deleteSaleRoute: PagesRouteHandler<TDeleteSaleOutput> = async (req, res) =
 			.returning({ id: sales.id });
 		if (!deletedSale[0]) throw new createHttpError.InternalServerError("Erro ao excluir venda.");
 		console.log("[INFO] Sale deleted:", deletedSale[0].id);
-		if (sale.sessaoVendaId && saleTransactions.some((transaction) => transaction.sessaoVendaId === sale.sessaoVendaId)) {
+		if (sale.sessaoVendaId && sessionTransactions.length > 0) {
 			await recalculateSessionAfterSaleDeletion({
 				tx,
 				orgId,
 				sessionId: sale.sessaoVendaId,
 				saleId: sale.id,
 				authorId: sessionUser.user.id,
-				removedTransactions: saleTransactions.filter((transaction) => transaction.sessaoVendaId === sale.sessaoVendaId),
+				removedTransactions: sessionTransactions,
 			});
 		}
 		try {

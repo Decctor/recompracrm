@@ -6,12 +6,11 @@ import ClientWhatsappButton from "@/components/Clients/ClientWhatsappButton";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import { PageHeader } from "@/components/Layouts/PageHeader";
 import { CancelConfirmedSaleDialog } from "@/components/Modals/Sales/CancelConfirmedSaleDialog";
+import { DeleteSaleDialog } from "@/components/Modals/Sales/DeleteSaleDialog";
 import { ReassignSaleClientDialog } from "@/components/Modals/Sales/ReassignSaleClientDialog";
-import { LoadingButton } from "@/components/loading-button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Section } from "@/components/ui/section";
 import { hasSaleOriginDetails, SaleOriginDetails } from "@/components/Sales/SaleOriginDetails";
 import { SalesIntegrationPill } from "@/components/Sales/SalesIntegrationPill";
@@ -37,7 +36,6 @@ import { useSalesById } from "@/lib/queries/sales";
 import { cn } from "@/lib/utils";
 import type { TGetSalesOutputById } from "@/app/api/sales/route";
 import {
-	AlertTriangle,
 	ArrowRight,
 	BadgeDollarSign,
 	BadgePercent,
@@ -71,10 +69,8 @@ import {
 	Plug,
 } from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { deleteSale } from "@/lib/mutations/sales";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 
 type SaleByIdPageProps = {
@@ -1274,91 +1270,35 @@ function SaleCancelButton({ sale, userCanDeleteSales }: { sale: TGetSalesOutputB
 function SaleDeleteButton({ sale, userCanDeleteSales }: { sale: TGetSalesOutputById; userCanDeleteSales: boolean }) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
-	const [deleteConfirmMenuIsOpen, setDeleteConfirmMenuIsOpen] = useState(false);
-	const saleIsInternal = sale.processamentoOrigem === "INTERNO";
-	const saleIsConfirmed = sale.statusVenda === "CONFIRMADA";
-	const hasFiscalDocuments = sale.editabilidade.exclusaoBloqueadaPorFiscal;
-	const canOpenDeleteFlow = saleIsInternal && userCanDeleteSales;
-	const canSubmitDelete = canOpenDeleteFlow && !saleIsConfirmed && !hasFiscalDocuments;
+	const [deleteDialogIsOpen, setDeleteDialogIsOpen] = useState(false);
 
-	const { mutate: handleDeleteSale, isPending } = useMutation({
-		mutationKey: ["delete-sale", sale.id],
-		mutationFn: deleteSale,
-		onSuccess: async (data) => {
-			setDeleteConfirmMenuIsOpen(false);
-			await queryClient.invalidateQueries({ queryKey: ["sales"] });
-			await queryClient.invalidateQueries({
-				queryKey: ["sales-by-id", sale.id],
-			});
-			toast.success(data.message);
-			router.push(appRoutes.sales.root());
-		},
-		onError: (error) => {
-			toast.error(getErrorMessage(error));
-		},
-	});
-
-	if (!saleIsInternal) return null;
+	if (sale.processamentoOrigem !== "INTERNO") return null;
 	return (
 		<>
 			<Button
 				variant="ghost-destructive"
 				size="fit"
 				disabled={!userCanDeleteSales}
-				onClick={() => setDeleteConfirmMenuIsOpen(true)}
+				onClick={() => setDeleteDialogIsOpen(true)}
 				className="rounded-full flex items-center gap-1 px-2 py-2"
 			>
 				<Trash className="w-5 h-5" />
 				EXCLUIR VENDA
 			</Button>
-			<Dialog open={deleteConfirmMenuIsOpen} onOpenChange={(open) => (!isPending ? setDeleteConfirmMenuIsOpen(open) : null)}>
-				<DialogContent className="max-w-lg">
-					<DialogHeader>
-						<div className="flex items-center gap-2 text-destructive">
-							<AlertTriangle className="h-5 w-5" />
-							<DialogTitle>Excluir venda?</DialogTitle>
-						</div>
-						<DialogDescription>
-							Essa ação exclui a venda permanentemente, reverte os efeitos de cashback vinculados e remove conversões de campanha associadas à venda. Em
-							vendas canceladas, os lançamentos contábeis e movimentos de caixa estornados também podem ser excluídos; a conferência da sessão será
-							recalculada.
-						</DialogDescription>
-					</DialogHeader>
-
-					<div className="flex flex-col gap-3 rounded-2xl border border-destructive/20 bg-destructive/5 p-4">
-						<div className="flex items-center justify-between gap-3 text-sm">
-							<span className="text-muted-foreground">Identificador</span>
-							<span className="font-bold">{sale.idExterno}</span>
-						</div>
-						<div className="flex items-center justify-between gap-3 text-sm">
-							<span className="text-muted-foreground">Valor</span>
-							<span className="font-bold">{formatToMoney(sale.valorTotal)}</span>
-						</div>
-						<div className="flex items-center justify-between gap-3 text-sm">
-							<span className="text-muted-foreground">Cliente</span>
-							<span className="font-bold">{sale.cliente?.nome ?? "AO CONSUMIDOR"}</span>
-						</div>
-					</div>
-
-					<div className="flex flex-col gap-2 text-sm text-muted-foreground">
-						<p>Antes de excluir, o sistema validará se não há efeitos fiscais, financeiros, de estoque ou atendimento que impedem a exclusão.</p>
-						{saleIsConfirmed ? <p className="font-medium text-destructive">Vendas confirmadas devem ser canceladas pelo fluxo de cancelamento.</p> : null}
-						{hasFiscalDocuments ? (
-							<p className="font-medium text-destructive">Esta venda possui documento fiscal vinculado e não pode ser excluída.</p>
-						) : null}
-						{!userCanDeleteSales ? <p className="font-medium text-destructive">Você não possui permissão para excluir vendas.</p> : null}
-					</div>
-
-					<DialogFooter>
-						<Button variant="outline" disabled={isPending} onClick={() => setDeleteConfirmMenuIsOpen(false)}>
-							CANCELAR
-						</Button>
-						<LoadingButton variant="destructive" loading={isPending} disabled={!canSubmitDelete} onClick={() => handleDeleteSale({ id: sale.id })}>
-							EXCLUIR DEFINITIVAMENTE
-						</LoadingButton>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{deleteDialogIsOpen ? (
+				<DeleteSaleDialog
+					saleId={sale.id}
+					idExterno={sale.idExterno}
+					valorTotal={sale.valorTotal}
+					clienteNome={sale.cliente?.nome}
+					closeModal={() => setDeleteDialogIsOpen(false)}
+					onSuccess={async () => {
+						await queryClient.invalidateQueries({ queryKey: ["sales"] });
+						queryClient.removeQueries({ queryKey: ["sales-by-id", sale.id] });
+						router.push(appRoutes.sales.root());
+					}}
+				/>
+			) : null}
 		</>
 	);
 }

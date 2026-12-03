@@ -1,4 +1,5 @@
 import type { TGetSaleClientReassignmentOutput } from "@/app/api/sales/client/route";
+import type { TGetSaleDeletionPreviewOutput } from "@/app/api/sales/deletion-preview/route";
 import type { TGetQuotesOutput } from "@/app/api/sales/quotes/route";
 import type { TGetSalesInput, TGetSalesOutput } from "@/app/api/sales/route";
 import type { TSalesSimplifiedSearchResult } from "@/app/api/sales/simplified-search/route";
@@ -202,6 +203,28 @@ export function useSaleClientReassignmentPreview({
 			queryKey,
 			queryFn: () => fetchSaleClientReassignmentPreview({ saleId, clienteId }),
 			enabled,
+		}),
+		queryKey,
+	};
+}
+
+async function fetchSaleDeletionPreview(saleId: string) {
+	const searchParams = new URLSearchParams();
+	searchParams.set("saleId", saleId);
+	const { data } = await axios.get<TGetSaleDeletionPreviewOutput>(`/api/sales/deletion-preview?${searchParams.toString()}`);
+	return data.data;
+}
+
+/** Bloqueios e consequências da exclusão, lidos pela mesma regra do DELETE. */
+export function useSaleDeletionPreview({ saleId, enabled = true }: { saleId: string; enabled?: boolean }) {
+	const queryKey = ["sale-deletion-preview", saleId] as const;
+	return {
+		...useQuery({
+			queryKey,
+			queryFn: () => fetchSaleDeletionPreview(saleId),
+			enabled,
+			// Sempre a leitura do momento: outro operador pode ter conciliado ou estornado algo.
+			staleTime: 0,
 		}),
 		queryKey,
 	};

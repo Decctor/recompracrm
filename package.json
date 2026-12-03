@@ -97,6 +97,7 @@
 		"test:fiscal-document": "node --import tsx --test lib/fiscal/emission-document-policy.test.ts lib/fiscal/emission-document-migration.test.ts lib/fiscal/manual-emission-policy.test.ts lib/fiscal/sale-fiscal-signals.test.ts lib/sales/fiscal-document-state.test.ts",
 		"test:fiscal-export": "node --import tsx --test lib/fiscal/document-details-view.test.ts",
 		"test:sale-change": "node --import tsx --test lib/sales/sale-change.test.ts lib/sales/sale-processing/attendance.test.ts lib/sales/delivery-payment-coverage.test.ts",
+		"test:sale-deletion": "node --import tsx --test lib/sales/sale-deletion-policy.test.ts",
 		"test:sale-adjustments": "node --import tsx --test lib/sales/sale-adjustments.test.ts",
 		"test:sale-client-reassignment": "node --import tsx --test lib/sales/sale-client-reassignment-policy.test.ts",
 		"test:whatsapp-parsing": "node --import tsx --test lib/whatsapp/parsing.test.ts lib/whatsapp/connection-health-policy.test.ts lib/onboarding/payment-observation.test.ts",
