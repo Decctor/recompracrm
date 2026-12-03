@@ -1,6 +1,6 @@
 "use client";
 
-import { Chip } from "@/components/ui/chip";
+import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TCatalogOrigin } from "@/lib/products/catalog-sync-owner";
 import { cn } from "@/lib/utils";
@@ -10,23 +10,41 @@ import { useState } from "react";
 import { CatalogLockNotice } from "./CatalogLockNotice";
 import { useProductQuickEdit } from "./use-product-quick-edit";
 
-type ProductStatusChipProps = {
+type ProductStatusButtonProps = {
 	product: { id: string; nome: string; ativo: boolean; catalogoOrigem: TCatalogOrigin | null };
-	// Ausente = membro sem `produtos.editar`: o chip só informa.
+	// Ausente = membro sem `produtos.editar`: a situação só informa.
 	queryKey?: QueryKey;
 };
 
-/**
- * Situação do produto, ao lado do nome. Ativo é o caso comum e fica quieto (contorno e um ponto
- * verde); inativo pesa mais (fundo e ícone). Clicar abre uma única ação, com a consequência escrita:
- * inativar tira o produto de todos os canais, e isso precisa estar à vista antes do clique.
- */
-export function ProductStatusChip({ product, queryKey }: ProductStatusChipProps) {
-	if (!queryKey) return <StatusChipFace ativo={product.ativo} />;
-	return <EditableProductStatusChip product={product} queryKey={queryKey} />;
+const ICON_CLASS = "w-3 min-w-3 h-3 min-h-3";
+
+// Mesmo tamanho dos botões da linha de ações (`Button size="sm"`), com a cor da situação: fundo claro
+// e texto forte. Ativo é verde; inativo é neutro — produto inativo é uma escolha da loja, não um erro.
+function statusClassName(ativo: boolean, interactive: boolean) {
+	return cn(
+		buttonVariants({ variant: "none", size: "sm" }),
+		"gap-1.5",
+		ativo ? "bg-success-surface text-success-surface-foreground" : "bg-muted text-foreground",
+		interactive ? (ativo ? "hover:bg-success-surface/70" : "hover:bg-muted/70") : "cursor-default",
+	);
 }
 
-function EditableProductStatusChip({ product, queryKey }: { product: ProductStatusChipProps["product"]; queryKey: QueryKey }) {
+/**
+ * Situação do produto na linha de ações. Clicar abre uma única ação, com a consequência escrita:
+ * inativar tira o produto de todos os canais, e isso precisa estar à vista antes do clique.
+ */
+export function ProductStatusButton({ product, queryKey }: ProductStatusButtonProps) {
+	if (!queryKey) {
+		return (
+			<span className={statusClassName(product.ativo, false)}>
+				<StatusFace ativo={product.ativo} />
+			</span>
+		);
+	}
+	return <EditableProductStatusButton product={product} queryKey={queryKey} />;
+}
+
+function EditableProductStatusButton({ product, queryKey }: { product: ProductStatusButtonProps["product"]; queryKey: QueryKey }) {
 	const [open, setOpen] = useState(false);
 	const { save, pendingField } = useProductQuickEdit({ productId: product.id, productName: product.nome, queryKey });
 	const isPending = pendingField === "ativo";
@@ -38,14 +56,9 @@ function EditableProductStatusChip({ product, queryKey }: { product: ProductStat
 			<PopoverTrigger
 				disabled={isPending}
 				aria-label={locked ? `Situação: ${situation}. Gerenciada pela integração` : `Situação: ${situation}. Alterar`}
-				render={
-					<button
-						type="button"
-						className="rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-progress disabled:opacity-70"
-					/>
-				}
+				render={<button type="button" className={cn(statusClassName(product.ativo, true), "disabled:cursor-progress disabled:opacity-70")} />}
 			>
-				<StatusChipFace ativo={product.ativo} interactive={!locked} isPending={isPending} />
+				<StatusFace ativo={product.ativo} isPending={isPending} withChevron={!locked} />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-72 gap-0 p-1.5">
 				{locked ? (
@@ -79,33 +92,18 @@ function EditableProductStatusChip({ product, queryKey }: { product: ProductStat
 	);
 }
 
-function StatusChipFace({ ativo, interactive = false, isPending = false }: { ativo: boolean; interactive?: boolean; isPending?: boolean }) {
+function StatusFace({ ativo, isPending = false, withChevron = false }: { ativo: boolean; isPending?: boolean; withChevron?: boolean }) {
 	return (
-		<Chip.Root
-			variant={ativo ? "outline" : "muted"}
-			size="xs"
-			shape="pill"
-			className={cn(
-				"transition-colors",
-				ativo ? "text-foreground/75" : "text-foreground/70",
-				interactive && (ativo ? "hover:bg-muted/60" : "hover:bg-muted-foreground/15"),
+		<>
+			{isPending ? (
+				<Loader2 className={cn(ICON_CLASS, "animate-spin")} />
+			) : ativo ? (
+				<CircleCheck className={ICON_CLASS} />
+			) : (
+				<CircleOff className={ICON_CLASS} />
 			)}
-		>
-			<Chip.Icon>
-				{isPending ? (
-					<Loader2 className="animate-spin" />
-				) : ativo ? (
-					<span aria-hidden className="mx-[3px] size-1.5 rounded-full bg-success" />
-				) : (
-					<CircleOff />
-				)}
-			</Chip.Icon>
-			<Chip.Label>{ativo ? "ATIVO" : "INATIVO"}</Chip.Label>
-			{interactive ? (
-				<Chip.Icon>
-					<ChevronDown className="opacity-60" />
-				</Chip.Icon>
-			) : null}
-		</Chip.Root>
+			{ativo ? "ATIVO" : "INATIVO"}
+			{withChevron ? <ChevronDown className={cn(ICON_CLASS, "opacity-60")} /> : null}
+		</>
 	);
 }

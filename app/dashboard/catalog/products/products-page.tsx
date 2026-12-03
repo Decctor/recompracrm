@@ -16,7 +16,7 @@ import ProductsChannelsView from "@/app/dashboard/catalog/products/_components/c
 import ProductsGraphs from "@/app/dashboard/catalog/products/_components/ProductsGraphs";
 import ProductsInlineFilters from "@/app/dashboard/catalog/products/_components/ProductsInlineFilters";
 import { ProductGroupPicker } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductGroupPicker";
-import { ProductStatusChip } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductStatusChip";
+import { ProductStatusButton } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductStatusButton";
 import ProductsRanking from "@/app/dashboard/catalog/products/_components/ProductsRanking";
 import ProductAddOnsRanking from "@/app/dashboard/catalog/products/_components/ProductAddOnsRanking";
 import ProductsPortfolioAnalysisSection from "@/app/dashboard/catalog/products/portfolio-analysis-section";
@@ -782,12 +782,10 @@ function ProductCard({
 					<div className="flex flex-col gap-0.5">
 						<div className="flex items-center gap-2 flex-wrap">
 							<h1 className={cn("text-xs font-bold tracking-tight lg:text-sm", !product.ativo && "text-foreground/70")}>{product.nome}</h1>
-							<ProductStatusChip product={product} queryKey={quickEditQueryKey} />
 							<div className="flex items-center gap-1">
 								<Code className="w-4 h-4 min-w-4 min-h-4" />
 								<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.codigo}</h1>
 							</div>
-							<ProductGroupPicker product={product} queryKey={quickEditQueryKey} />
 							{product.fornecedorPrincipal ? (
 								<div className="flex min-w-0 items-center gap-1" title="Fornecedor principal">
 									<Truck className="w-4 h-4 min-w-4 min-h-4" />
@@ -803,6 +801,9 @@ function ProductCard({
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5">
+						<ProductStatusButton product={product} queryKey={quickEditQueryKey} />
+						<ProductGroupPicker product={product} queryKey={quickEditQueryKey} />
+						<span aria-hidden className="mx-1 hidden h-4 w-px bg-border md:block" />
 						{showStockData && onRecount ? (
 							<Button variant="ghost" className="flex items-center gap-1.5" size="sm" onClick={onRecount}>
 								<ClipboardList className="w-3 min-w-3 h-3 min-h-3" />

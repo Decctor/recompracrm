@@ -1,6 +1,7 @@
 "use client";
 
 import { GroupOptionsList } from "@/components/Inputs/SelectProductGroup";
+import { buttonVariants } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
@@ -8,7 +9,7 @@ import type { TCatalogOrigin } from "@/lib/products/catalog-sync-owner";
 import { useProductGroups } from "@/lib/queries/products";
 import { cn } from "@/lib/utils";
 import type { QueryKey } from "@tanstack/react-query";
-import { Diamond, Loader2, Plus } from "lucide-react";
+import { ChevronDown, Diamond, Loader2, Plus } from "lucide-react";
 import { useState } from "react";
 import { CatalogLockNotice } from "./CatalogLockNotice";
 import { useProductQuickEdit } from "./use-product-quick-edit";
@@ -19,21 +20,24 @@ type ProductGroupPickerProps = {
 	queryKey?: QueryKey;
 };
 
-const VALUE_CLASS = "py-0.5 text-left text-[0.65rem] font-medium italic text-foreground/80 break-words";
+const ICON_CLASS = "w-3 min-w-3 h-3 min-h-3";
+// Mesmo tamanho e forma dos botões da linha de ações (`Button variant="ghost" size="sm"`).
+const CONTROL_CLASS = cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1.5 max-w-56");
+const LABEL_CLASS = "min-w-0 truncate uppercase";
 
 /**
- * Grupo do produto no card. O próprio valor é o gatilho: um sublinhado tracejado fraco diz que dá
- * para trocar sem pôr um botão a mais na linha. Escolher salva na hora; digitar um nome inédito
- * cria o grupo, com a mesma lista (e a mesma proteção contra duplicados) do cadastro.
+ * Grupo do produto na linha de ações, como um botão fantasma com o próprio valor. Escolher salva na
+ * hora; digitar um nome inédito cria o grupo, com a mesma lista (e a mesma proteção contra
+ * duplicados) do cadastro.
  */
 export function ProductGroupPicker({ product, queryKey }: ProductGroupPickerProps) {
 	if (!queryKey) {
 		if (!product.grupo) return null;
 		return (
-			<div className="flex min-w-0 items-center gap-1">
-				<Diamond className="h-4 min-h-4 w-4 min-w-4" />
-				<span className={VALUE_CLASS}>{product.grupo}</span>
-			</div>
+			<span className={cn(buttonVariants({ variant: "none", size: "sm" }), "max-w-56 cursor-default gap-1.5")} title={product.grupo}>
+				<Diamond className={ICON_CLASS} />
+				<span className={LABEL_CLASS}>{product.grupo}</span>
+			</span>
 		);
 	}
 	// Travado e sem grupo: não há o que mostrar nem o que oferecer.
@@ -60,33 +64,20 @@ function EditableProductGroupPicker({ product, queryKey }: { product: ProductGro
 		type: "button" as const,
 		disabled: isPending,
 		"aria-label": `Grupo: ${product.grupo || "sem grupo"}. ${locked ? "Gerenciado pela integração" : "Alterar"}`,
-		className:
-			"group/grupo flex min-w-0 items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-progress",
+		title: product.grupo || undefined,
+		className: cn(CONTROL_CLASS, "disabled:cursor-progress disabled:opacity-70"),
 	};
 	const face = (
 		<>
 			{isPending ? (
-				<Loader2 className="h-4 min-h-4 w-4 min-w-4 animate-spin" />
+				<Loader2 className={cn(ICON_CLASS, "animate-spin")} />
 			) : product.grupo ? (
-				<Diamond className="h-4 min-h-4 w-4 min-w-4" />
+				<Diamond className={ICON_CLASS} />
 			) : (
-				<Plus className="h-3.5 min-h-3.5 w-3.5 min-w-3.5 text-muted-foreground" />
+				<Plus className={ICON_CLASS} />
 			)}
-			{product.grupo ? (
-				<span
-					className={cn(
-						VALUE_CLASS,
-						!locked &&
-							"underline decoration-foreground/25 decoration-dashed underline-offset-[3px] transition-colors group-hover/grupo:decoration-foreground/70",
-					)}
-				>
-					{product.grupo}
-				</span>
-			) : (
-				<span className="py-0.5 text-[0.65rem] font-medium italic text-muted-foreground transition-colors group-hover/grupo:text-foreground">
-					definir grupo
-				</span>
-			)}
+			{product.grupo ? <span className={LABEL_CLASS}>{product.grupo}</span> : <span className="text-muted-foreground">DEFINIR GRUPO</span>}
+			{locked ? null : <ChevronDown className={cn(ICON_CLASS, "opacity-60")} />}
 		</>
 	);
 
