@@ -1,3 +1,4 @@
+import type { TQuickEditProductInput, TQuickEditProductOutput } from "@/app/api/products/quick-edit/route";
 import type { TEnableProductStockTrackingInput, TEnableProductStockTrackingOutput } from "@/app/api/products/stock-tracking/route";
 import type { TCreateProductInput, TCreateProductOutput, TUpdateProductInput, TUpdateProductOutput } from "@/app/api/products/route";
 import type { TRenameProductGroupInput, TRenameProductGroupOutput } from "@/app/api/products/groups/route";
@@ -101,5 +102,10 @@ export async function updateProductMainSupplier(input: TUpdateProductMainSupplie
 
 export async function enableProductStockTracking(input: TEnableProductStockTrackingInput) {
 	const { data } = await axios.put<TEnableProductStockTrackingOutput>("/api/products/stock-tracking", input);
+	return data;
+}
+
+export async function quickEditProduct(input: TQuickEditProductInput) {
+	const { data } = await axios.patch<TQuickEditProductOutput>("/api/products/quick-edit", input);
 	return data;
 }

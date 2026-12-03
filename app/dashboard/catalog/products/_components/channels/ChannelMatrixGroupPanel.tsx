@@ -24,6 +24,7 @@ type ChannelMatrixGroupPanelProps = {
 	accessors: TMatrixCellAccessors;
 	moveGroup: (grupo: string, direction: "up" | "down") => void;
 	renameGroup: (grupoAtual: string, grupoNovo: string) => void;
+	widestName: string;
 };
 
 /**
@@ -45,6 +46,7 @@ export default function ChannelMatrixGroupPanel({
 	accessors,
 	moveGroup,
 	renameGroup,
+	widestName,
 }: ChannelMatrixGroupPanelProps) {
 	const [isRenaming, setIsRenaming] = useState(false);
 	const nodeCount = group.produtos.reduce((total, produto) => total + Math.max(1, produto.variantes.filter((variant) => variant.ativo).length), 0);
@@ -114,6 +116,7 @@ export default function ChannelMatrixGroupPanel({
 				columns={columns}
 				focusedColumn={focusedColumn}
 				accessors={accessors}
+				widestName={widestName}
 			/>
 
 			{isRenaming ? (

@@ -46,6 +46,10 @@ const StoredProductsFiltersSchema = z.object({
 			.array(z.enum(["sellable", "internal"]))
 			.optional()
 			.catch(undefined),
+		activeState: z
+			.array(z.enum(["active", "inactive"]))
+			.optional()
+			.catch(undefined),
 		trackedOnly: BooleanSchema,
 		abcClasses: z
 			.array(z.enum(["A", "B", "C"]))
@@ -86,6 +90,7 @@ export function getDefaultProductsFilters(referenceDate: Date): TPersistedProduc
 		mainSupplierIds: [],
 		withoutMainSupplier: false,
 		sellability: [],
+		activeState: [],
 		trackedOnly: false,
 		abcClasses: [],
 		priceMin: null,
@@ -151,6 +156,7 @@ export function serializeProductsFilters(filters: TPersistedProductsFilters, ref
 			mainSupplierIds: filters.mainSupplierIds,
 			withoutMainSupplier: filters.withoutMainSupplier,
 			sellability: filters.sellability,
+			activeState: filters.activeState,
 			trackedOnly: filters.trackedOnly,
 			abcClasses: filters.abcClasses as ("A" | "B" | "C")[],
 			priceMin: filters.priceMin,

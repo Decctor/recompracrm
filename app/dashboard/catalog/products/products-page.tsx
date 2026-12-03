@@ -1,5 +1,5 @@
 "use client";
-import { canCreateProducts } from "@/lib/permissions/products";
+import { canCreateProducts, canEditProducts } from "@/lib/permissions/products";
 import { canViewCosts } from "@/lib/permissions/sensitive-data";
 import { canAdjustInventory } from "@/lib/permissions/inventory";
 import { resolveProductExportPermissions } from "@/lib/products/export-fields";
@@ -15,6 +15,8 @@ import ProductsAddOnsView from "@/app/dashboard/catalog/products/_components/Pro
 import ProductsChannelsView from "@/app/dashboard/catalog/products/_components/channels/ProductsChannelsView";
 import ProductsGraphs from "@/app/dashboard/catalog/products/_components/ProductsGraphs";
 import ProductsInlineFilters from "@/app/dashboard/catalog/products/_components/ProductsInlineFilters";
+import { ProductGroupPicker } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductGroupPicker";
+import { ProductStatusButton } from "@/app/dashboard/catalog/products/_components/quick-edit/ProductStatusButton";
 import ProductsRanking from "@/app/dashboard/catalog/products/_components/ProductsRanking";
 import ProductAddOnsRanking from "@/app/dashboard/catalog/products/_components/ProductAddOnsRanking";
 import ProductsPortfolioAnalysisSection from "@/app/dashboard/catalog/products/portfolio-analysis-section";
@@ -32,18 +34,25 @@ import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { appRoutes } from "@/lib/navigation/routes";
 import {
-	type TPersistedProductsFilters,
 	differsFromDefaultProductsFilters,
 	getDefaultProductsFilters,
 	getProductsFiltersStorageKey,
 	readStoredProductsFilters,
 	writeStoredProductsFilters,
 } from "@/lib/products/products-filters-storage";
+import {
+	type TProductsDatabaseUrlChanges,
+	type TProductsDatabaseUrlState,
+	hasPersistedProductsFiltersInUrl,
+	productsDatabaseParsers,
+	productsStatsParsers,
+	toProductsDatabaseInput,
+} from "@/lib/products/products-url-state";
 import { useProducts, useProductsOverallStats } from "@/lib/queries/products";
 import { cn } from "@/lib/utils";
 import type { TGetProductsDefaultInput, TGetProductsOutputDefault } from "@/app/api/products/route";
 import type { TGetProductsOverallStatsInput, TGetProductsOverallStatsOutput } from "@/app/api/products/stats/overall/route";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
 	Activity,
@@ -56,7 +65,6 @@ import {
 	ClipboardList,
 	Code,
 	Coins,
-	Diamond,
 	DollarSign,
 	FileSpreadsheet,
 	Info,
@@ -73,8 +81,8 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { parseAsStringEnum, useQueryState } from "nuqs";
-import { type ReactNode, useEffect, useState } from "react";
+import { parseAsStringEnum, useQueryState, useQueryStates } from "nuqs";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const ExportProducts = dynamic(() => import("@/components/Modals/Products/ExportProducts"));
 
@@ -141,14 +149,26 @@ type ProductsDatabaseViewProps = {
 };
 function ProductsDatabaseView({ user, userMembership, organization }: ProductsDatabaseViewProps) {
 	const storageKey = getProductsFiltersStorageKey({ organizationId: organization.id, userId: user.id });
-	// localStorage não existe no servidor: os filtros gravados entram depois do mount, antes da primeira
-	// consulta, para não buscar com o padrão e logo em seguida com o que o usuário deixou salvo.
-	const [stored, setStored] = useState<{ key: string; filters: Partial<TPersistedProductsFilters> } | null>(null);
+	// Filtros na URL (nuqs): compartilháveis e preservados no voltar do navegador. Ver
+	// `lib/products/products-url-state.ts`.
+	const [urlState, setUrlState] = useQueryStates(productsDatabaseParsers, { history: "replace" });
+	const setUrlStateRef = useRef(setUrlState);
+	setUrlStateRef.current = setUrlState;
+
+	// As preferências gravadas no dispositivo só entram quando a URL não traz filtro nenhum (quem
+	// chega pelo menu): um link com filtros vale como veio. localStorage não existe no servidor, então
+	// a restauração acontece depois do mount, antes da primeira consulta, para não buscar com o
+	// padrão e logo em seguida com o que o usuário deixou salvo.
+	const [restoredKey, setRestoredKey] = useState<string | null>(null);
 	useEffect(() => {
-		setStored({ key: storageKey, filters: readStoredProductsFilters(storageKey, new Date()) });
+		if (!hasPersistedProductsFiltersInUrl(new URLSearchParams(window.location.search))) {
+			const referenceDate = new Date();
+			void setUrlStateRef.current({ ...getDefaultProductsFilters(referenceDate), ...readStoredProductsFilters(storageKey, referenceDate) });
+		}
+		setRestoredKey(storageKey);
 	}, [storageKey]);
 
-	if (stored?.key !== storageKey) return <LoadingComponent />;
+	if (restoredKey !== storageKey) return <LoadingComponent />;
 	return (
 		<ProductsDatabaseList
 			key={storageKey}
@@ -156,16 +176,18 @@ function ProductsDatabaseView({ user, userMembership, organization }: ProductsDa
 			userMembership={userMembership}
 			organization={organization}
 			storageKey={storageKey}
-			storedFilters={stored.filters}
+			urlState={urlState}
+			setUrlState={setUrlState}
 		/>
 	);
 }
 
 type ProductsDatabaseListProps = ProductsDatabaseViewProps & {
 	storageKey: string;
-	storedFilters: Partial<TPersistedProductsFilters>;
+	urlState: TProductsDatabaseUrlState;
+	setUrlState: (changes: TProductsDatabaseUrlChanges) => unknown;
 };
-function ProductsDatabaseList({ user, userMembership, organization, storageKey, storedFilters }: ProductsDatabaseListProps) {
+function ProductsDatabaseList({ user, userMembership, organization, storageKey, urlState, setUrlState }: ProductsDatabaseListProps) {
 	const orgHasStockTracking = organization.configuracao.preferencias.rastreamentoEstoque;
 	const userHasPurchasesViewPermission = userMembership.permissoes.compras.visualizar;
 	const queryClient = useQueryClient();
@@ -183,7 +205,11 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 		filters,
 		updateFilters,
 	} = useProducts({
-		initialFilters: { search: [], ...getDefaultProductsFilters(new Date()), ...storedFilters },
+		filters: useMemo(() => toProductsDatabaseInput(urlState), [urlState]),
+		setFilters: useCallback(
+			({ mode: _mode, resultLimit: _resultLimit, ...changes }: Partial<TGetProductsDefaultInput>) => void setUrlState(changes),
+			[setUrlState],
+		),
 	});
 
 	useEffect(() => {
@@ -255,6 +281,7 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 							periodBefore={filters.statsPeriodBefore}
 							showStockData={orgHasStockTracking}
 							onRecount={canAdjustInventory(userMembership.permissoes) ? () => setRecountingProductId(product.id) : undefined}
+							quickEditQueryKey={canEditProducts(userMembership.permissoes) ? queryKey : undefined}
 						/>
 					))
 				) : (
@@ -298,14 +325,19 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 
 // canViewCosts (dadosSensiveis.visualizarCustos): esconde as visões de margem — o servidor já as recusa.
 function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
-	const initialStartDate = dayjs().startOf("month");
-	const initialEndDate = dayjs().endOf("month");
-	const [filters, setFilters] = useState<TGetProductsOverallStatsInput>({
-		periodAfter: initialStartDate.toDate(),
-		periodBefore: initialEndDate.toDate(),
-		comparingPeriodAfter: initialStartDate.subtract(1, "month").toDate(),
-		comparingPeriodBefore: initialEndDate.subtract(1, "month").toDate(),
-	});
+	// Período na URL (nuqs); sem ele, o mês corrente. A comparação é o mesmo intervalo um mês antes.
+	const [period, setPeriod] = useQueryStates(productsStatsParsers, { history: "replace" });
+	const filters: TGetProductsOverallStatsInput = useMemo(() => {
+		const hasPeriod = !!period.periodAfter || !!period.periodBefore;
+		const periodAfter = hasPeriod ? period.periodAfter : dayjs().startOf("month").toDate();
+		const periodBefore = hasPeriod ? period.periodBefore : dayjs().endOf("month").toDate();
+		return {
+			periodAfter,
+			periodBefore,
+			comparingPeriodAfter: periodAfter ? dayjs(periodAfter).subtract(1, "month").toDate() : null,
+			comparingPeriodBefore: periodBefore ? dayjs(periodBefore).subtract(1, "month").toDate() : null,
+		};
+	}, [period.periodAfter, period.periodBefore]);
 
 	const { data: productsOverallStats, isLoading: productsOverallStatsLoading } = useProductsOverallStats({
 		periodAfter: filters.periodAfter,
@@ -345,13 +377,10 @@ function ProductsStatsView({ canViewCosts }: { canViewCosts: boolean }) {
 						before: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
 					}}
 					handleChange={(value) =>
-						setFilters((prev) => ({
-							...prev,
+						void setPeriod({
 							periodAfter: value.after ? new Date(value.after) : null,
 							periodBefore: value.before ? new Date(value.before) : null,
-							comparingPeriodAfter: value.after ? dayjs(value.after).subtract(1, "month").toDate() : null,
-							comparingPeriodBefore: value.before ? dayjs(value.before).subtract(1, "month").toDate() : null,
-						}))
+						})
 					}
 				/>
 			</div>
@@ -643,6 +672,7 @@ function ProductCard({
 	periodBefore,
 	showStockData,
 	onRecount,
+	quickEditQueryKey,
 }: {
 	product: TGetProductsOutputDefault["products"][number];
 	periodAfter: Date | null;
@@ -650,6 +680,9 @@ function ProductCard({
 	showStockData: boolean;
 	// Ausente = membro sem `estoque.ajustar`: o botão não aparece.
 	onRecount?: () => void;
+	// Chave da página na cache, para a edição rápida otimista (situação e grupo). Ausente = membro sem
+	// `produtos.editar`: situação e grupo só informam.
+	quickEditQueryKey?: QueryKey;
 }) {
 	const [showMoreMetrics, setShowMoreMetrics] = useState(false);
 	// Calculate stock status
@@ -729,7 +762,12 @@ function ProductCard({
 	return (
 		<div className={cn("bg-card border-border flex w-full flex-col sm:flex-row gap-2 rounded-xl border px-3 py-4 shadow-2xs")}>
 			<div className="flex items-start justify-center">
-				<div className="relative h-16 max-h-16 min-h-16 w-16 max-w-16 min-w-16 overflow-hidden rounded-lg">
+				<div
+					className={cn(
+						"relative h-16 max-h-16 min-h-16 w-16 max-w-16 min-w-16 overflow-hidden rounded-lg transition-[filter,opacity] duration-200 ease-out",
+						!product.ativo && "opacity-60 grayscale",
+					)}
+				>
 					{product.imagemCapaUrl ? (
 						<Image src={product.imagemCapaUrl} alt="Imagem de capa do produto" fill={true} objectFit="cover" />
 					) : (
@@ -743,17 +781,11 @@ function ProductCard({
 				<div className="w-full flex items-start flex-col md:flex-row justify-between gap-2">
 					<div className="flex flex-col gap-0.5">
 						<div className="flex items-center gap-2 flex-wrap">
-							<h1 className="text-xs font-bold tracking-tight lg:text-sm">{product.nome}</h1>
+							<h1 className={cn("text-xs font-bold tracking-tight lg:text-sm", !product.ativo && "text-foreground/70")}>{product.nome}</h1>
 							<div className="flex items-center gap-1">
 								<Code className="w-4 h-4 min-w-4 min-h-4" />
 								<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.codigo}</h1>
 							</div>
-							{product.grupo ? (
-								<div className="flex items-center gap-1">
-									<Diamond className="w-4 h-4 min-w-4 min-h-4" />
-									<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.grupo}</h1>
-								</div>
-							) : null}
 							{product.fornecedorPrincipal ? (
 								<div className="flex min-w-0 items-center gap-1" title="Fornecedor principal">
 									<Truck className="w-4 h-4 min-w-4 min-h-4" />
@@ -768,7 +800,10 @@ function ProductCard({
 							</h1>
 						</div>
 					</div>
-					<div className="flex items-center gap-1.5">
+					<div className="flex flex-wrap items-center gap-1.5">
+						<ProductStatusButton product={product} queryKey={quickEditQueryKey} />
+						<ProductGroupPicker product={product} queryKey={quickEditQueryKey} />
+						<span aria-hidden className="mx-1 hidden h-4 w-px bg-border md:block" />
 						{showStockData && onRecount ? (
 							<Button variant="ghost" className="flex items-center gap-1.5" size="sm" onClick={onRecount}>
 								<ClipboardList className="w-3 min-w-3 h-3 min-h-3" />

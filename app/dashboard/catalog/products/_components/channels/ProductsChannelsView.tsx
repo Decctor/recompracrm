@@ -18,8 +18,9 @@ import {
 import { cn } from "@/lib/utils";
 import { useSalesChannelMatrixEditor } from "@/state-hooks/use-sales-channel-matrix-state";
 import { AlertCircle, Search } from "lucide-react";
-import { parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { productsChannelsParsers } from "@/lib/products/products-url-state";
+import { useQueryStates } from "nuqs";
+import { useMemo } from "react";
 import ChannelMatrixGroupPanel from "./ChannelMatrixGroupPanel";
 import { type TMatrixCellAccessors, type TMatrixChannelColumn, type TMatrixMerchantLinks, matrixLinkKey } from "./ChannelMatrixTable";
 
@@ -74,33 +75,45 @@ function ChannelMatrixEditor({ matrix }: { matrix: TSalesChannelMatrix }) {
 	const hasIfood = channels.some((channel) => channel.canal === "IFOOD");
 	const merchantNames = useIfoodMerchantNames({ enabled: hasIfood });
 
-	const [channelParam, setChannelParam] = useQueryState("channel", parseAsString);
+	// Foco, colunas ocultas e busca na URL (nuqs): o link copiado abre a grade como estava. Ver
+	// `lib/products/products-url-state.ts`.
+	const [{ channel: channelParam, hiddenChannels: hiddenChannelsParam, channelSearch: search }, setUrlState] = useQueryStates(
+		productsChannelsParsers,
+		{ history: "replace" },
+	);
 	const focusedChannel = resolveFocusedChannel(channels, channelParam);
 
-	// Sem persistência: a URL diz qual canal está em foco, e o foco nasce visível. Chegando pela
-	// vitrine (`?channel=SHOP`) a grade abre só com a loja, como a vitrine era; sem parâmetro,
-	// abre com tudo.
-	const [hiddenChannelIds, setHiddenChannelIds] = useState<Set<string>>(() => {
-		if (!channelParam || !focusedChannel) return new Set();
-		return new Set(channels.filter((channel) => channel.id !== focusedChannel.id).map((channel) => channel.id));
-	});
+	// Sem `hiddenChannels` na URL, quem chega pela vitrine (`?channel=SHOP`) vê só a loja, como a
+	// vitrine era; sem parâmetro nenhum, vê tudo. O canal em foco nunca fica oculto.
+	const hiddenChannelIds = useMemo(() => {
+		const hidden =
+			hiddenChannelsParam ??
+			(channelParam && focusedChannel ? channels.filter((channel) => channel.id !== focusedChannel.id).map((channel) => channel.id) : []);
+		return new Set(hidden.filter((id) => id !== focusedChannel?.id));
+	}, [channelParam, channels, focusedChannel, hiddenChannelsParam]);
 	const toggleChannel = (canalVendaId: string) => {
 		if (focusedChannel?.id === canalVendaId) return;
-		setHiddenChannelIds((prev) => {
-			const next = new Set(prev);
-			if (next.has(canalVendaId)) next.delete(canalVendaId);
-			else next.add(canalVendaId);
-			return next;
-		});
+		const next = new Set(hiddenChannelIds);
+		if (next.has(canalVendaId)) next.delete(canalVendaId);
+		else next.add(canalVendaId);
+		void setUrlState({ hiddenChannels: [...next] });
 	};
 	const focusChannel = (canalVendaId: string) => {
-		setChannelParam(canalVendaId);
-		setHiddenChannelIds((prev) => {
-			const next = new Set(prev);
-			next.delete(canalVendaId);
-			return next;
-		});
+		void setUrlState({ channel: canalVendaId, hiddenChannels: [...hiddenChannelIds].filter((id) => id !== canalVendaId) });
 	};
+	const setSearch = (value: string) => void setUrlState({ channelSearch: value || null });
+
+	// Medida pelo cardápio inteiro, não pelo filtrado: a coluna do produto não muda de largura a
+	// cada letra digitada na busca.
+	const widestName = useMemo(() => {
+		let widest = "";
+		for (const product of matrix.products) {
+			for (const name of [product.nome, ...product.variantes.map((variant) => variant.nome)]) {
+				if (name.length > widest.length) widest = name;
+			}
+		}
+		return widest;
+	}, [matrix.products]);
 
 	const links = useMemo(() => {
 		const map = new Map<string, TSalesChannelMatrixLink>();
@@ -139,7 +152,6 @@ function ChannelMatrixEditor({ matrix }: { matrix: TSalesChannelMatrix }) {
 	);
 	const focusedColumn = columns.find((column) => column.channel.id === focusedChannel?.id) ?? null;
 
-	const [search, setSearch] = useState("");
 	const filteredProducts = useMemo(() => matrix.products.filter((product) => matchesSearch(product, search.trim())), [matrix.products, search]);
 	const focusedOrder = focusedChannel ? (editor.state.channels.get(focusedChannel.id)?.ordemGrupos ?? []) : [];
 	const focusedProductOrder = focusedChannel ? (editor.state.channels.get(focusedChannel.id)?.ordemProdutos ?? []) : [];
@@ -269,6 +281,7 @@ function ChannelMatrixEditor({ matrix }: { matrix: TSalesChannelMatrix }) {
 							editor.moveChannelProduct({ canalVendaId: focusedChannel.id, displayed: group.produtos.map((product) => product.id), produtoId, direction });
 						}}
 						renameGroup={editor.renameGroup}
+						widestName={widestName}
 					/>
 				))}
 

@@ -99,7 +99,7 @@ export default function SelectProductGroup({
 	);
 }
 
-type GroupOptionsListProps = {
+export type GroupOptionsListProps = {
 	groups: string[];
 	isLoading: boolean;
 	value: string;
@@ -108,7 +108,7 @@ type GroupOptionsListProps = {
 	selectGroup: (grupo: string) => void;
 };
 
-function GroupOptionsList({ groups, isLoading, value, search, setSearch, selectGroup }: GroupOptionsListProps) {
+export function GroupOptionsList({ groups, isLoading, value, search, setSearch, selectGroup }: GroupOptionsListProps) {
 	const typed = search.trim();
 	// Só oferece criar quando o texto não é um grupo existente. A comparação ignora acento e caixa
 	// de propósito: se o usuário digita "acai" e já existe "Açaí", o caminho certo é escolher o que

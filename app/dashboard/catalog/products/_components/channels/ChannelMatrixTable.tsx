@@ -57,16 +57,16 @@ export function matrixLinkKey(merchantId: string, produtoId: string, produtoVari
 
 const EMPTY_SET = new Set<string>();
 
-const FIXED_COLUMNS = "minmax(0,28fr) minmax(0,10fr) minmax(0,9fr)";
-const CHANNEL_COLUMNS = "minmax(0,15fr) minmax(0,14fr) minmax(0,12fr)";
+// A coluna do produto mede o nome mais longo (até o teto de `PRODUCT_NAME_MAX_WIDTH`, acima do
+// qual o nome quebra em linhas): truncar deixava produtos parecidos ("Milk Shake ...")
+// indistinguíveis. As demais colunas têm piso em rem; abaixo dele a grade rola na horizontal em
+// vez de espremer as pílulas de disponibilidade contra o preço.
+const FIXED_COLUMNS = "max-content minmax(7rem,10fr) minmax(6.5rem,9fr)";
+const CHANNEL_COLUMNS = "minmax(6.5rem,15fr) minmax(6rem,14fr) minmax(5.5rem,12fr)";
+const PRODUCT_NAME_MAX_WIDTH = "max-w-[26rem]";
 
 function gridStyle(channelCount: number): CSSProperties {
-	return {
-		gridTemplateColumns: `${FIXED_COLUMNS} ${Array.from({ length: channelCount }, () => CHANNEL_COLUMNS).join(" ")}`,
-		// Abaixo disso as pílulas de disponibilidade colidem com o preço; a partir daqui a grade
-		// rola horizontalmente em vez de espremer as colunas.
-		minWidth: `${34 + channelCount * 18}rem`,
-	};
+	return { gridTemplateColumns: `${FIXED_COLUMNS} ${Array.from({ length: channelCount }, () => CHANNEL_COLUMNS).join(" ")}` };
 }
 
 function ProductThumb({ imageUrl, label }: { imageUrl?: string | null; label: string }) {
@@ -222,7 +222,7 @@ function RowIdentity({ row, compact }: { row: MatrixRow; compact: boolean }) {
 			<div className="flex min-w-0 items-center gap-2 px-1 pl-4">
 				<CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
 				<span className="flex min-w-0 flex-1 flex-col">
-					<span className={cn("truncate", compact ? "text-xs" : "text-sm")}>{row.variant.nome}</span>
+					<span className={cn("break-words", PRODUCT_NAME_MAX_WIDTH, compact ? "text-xs" : "text-sm")}>{row.variant.nome}</span>
 					{row.variant.codigo ? <span className="truncate text-[0.65rem] text-muted-foreground">{row.variant.codigo}</span> : null}
 				</span>
 			</div>
@@ -232,7 +232,7 @@ function RowIdentity({ row, compact }: { row: MatrixRow; compact: boolean }) {
 		<div className="flex min-w-0 items-center gap-2 px-1">
 			<ProductThumb imageUrl={row.product.imagemCapaUrl} label={row.product.nome} />
 			<span className="flex min-w-0 flex-1 flex-col">
-				<span className={cn("truncate font-medium", compact ? "text-xs" : "text-sm")}>{row.product.nome}</span>
+				<span className={cn("break-words font-medium", PRODUCT_NAME_MAX_WIDTH, compact ? "text-xs" : "text-sm")}>{row.product.nome}</span>
 				{row.product.codigo ? <span className="truncate text-[0.65rem] text-muted-foreground">{row.product.codigo}</span> : null}
 			</span>
 		</div>
@@ -254,6 +254,8 @@ type ChannelMatrixTableProps = {
 	/** Canal mostrado no cartão mobile (um por vez, escolhido pelo seletor de foco). */
 	focusedColumn: TMatrixChannelColumn | null;
 	accessors: TMatrixCellAccessors;
+	/** Nome mais longo do cardápio inteiro: dimensiona a coluna do produto igual em todos os grupos. */
+	widestName: string;
 };
 
 export default function ChannelMatrixTable({
@@ -263,6 +265,7 @@ export default function ChannelMatrixTable({
 	accessors,
 	reorderProductsEnabled,
 	moveProduct,
+	widestName,
 }: ChannelMatrixTableProps) {
 	const rows = useMemo(() => buildRows(produtos), [produtos]);
 	const gridBounds: SpreadsheetGridBounds = useMemo(
@@ -296,49 +299,44 @@ export default function ChannelMatrixTable({
 
 	return (
 		<div {...{ [SPREADSHEET_TABLE_ATTR]: "true" }} className="flex w-full flex-col">
-			{/* Desktop: a grade rola na horizontal quando há canais demais para a largura. */}
+			{/* Desktop: um grid só, com cabeçalhos e linhas em subgrid, para que a coluna do produto
+			    tenha a mesma largura em todas as linhas. Rola na horizontal quando há canais demais. */}
 			<div className="hidden w-full overflow-x-auto lg:block">
-				<div
-					className="grid min-h-9 items-center gap-x-1 border-b border-border bg-background px-2 py-1.5 text-[0.68rem] font-medium uppercase text-muted-foreground"
-					style={style}
-				>
-					<p className="min-w-0 px-1 text-start">Produto</p>
-					<p className="min-w-0 px-1 text-center">Preço base</p>
-					<p className="min-w-0 px-1 text-center">Adicionais</p>
-					{columns.map((column) => (
-						<div key={column.channel.id} className="col-span-3 min-w-0 border-l border-border/60">
-							<ChannelHeaderMenu
-								channel={column.channel}
-								label={column.label}
-								catalogoModo={column.catalogoModo}
-								linkedCount={column.linkedCount}
-								divergentCount={column.divergentCount}
-								onCatalogModeChange={(catalogoModo) => accessors.setChannelCatalogMode(column.channel.id, catalogoModo)}
-							/>
-						</div>
-					))}
-				</div>
-				<div
-					className="grid items-center gap-x-1 border-b border-border bg-muted/30 px-2 py-1 text-[0.6rem] font-medium uppercase tracking-wide text-muted-foreground"
-					style={style}
-				>
-					<span />
-					<span />
-					<span />
-					{columns.map((column) => (
-						<SubHeader key={column.channel.id} />
-					))}
-				</div>
-				<div className="flex w-full flex-col bg-background" style={{ minWidth: style.minWidth }}>
+				<div className="grid gap-x-1 bg-background" style={style}>
+					<ProductColumnSizer widestName={widestName} />
+					<div className="col-span-full grid min-h-9 grid-cols-subgrid items-center border-b border-border px-2 py-1.5 text-[0.68rem] font-medium uppercase text-muted-foreground">
+						<p className="min-w-0 px-1 text-start">Produto</p>
+						<p className="min-w-0 px-1 text-center">Preço base</p>
+						<p className="min-w-0 px-1 text-center">Adicionais</p>
+						{columns.map((column) => (
+							<div key={column.channel.id} className="col-span-3 min-w-0 border-l border-border/60">
+								<ChannelHeaderMenu
+									channel={column.channel}
+									label={column.label}
+									catalogoModo={column.catalogoModo}
+									linkedCount={column.linkedCount}
+									divergentCount={column.divergentCount}
+									onCatalogModeChange={(catalogoModo) => accessors.setChannelCatalogMode(column.channel.id, catalogoModo)}
+								/>
+							</div>
+						))}
+					</div>
+					<div className="col-span-full grid grid-cols-subgrid items-center border-b border-border bg-muted/30 px-2 py-1 text-[0.6rem] font-medium uppercase tracking-wide text-muted-foreground">
+						<span />
+						<span />
+						<span />
+						{columns.map((column) => (
+							<SubHeader key={column.channel.id} />
+						))}
+					</div>
 					{rows.map((row, index) => (
 						<div
 							key={row.key}
 							className={cn(
-								"grid min-h-11 items-center gap-x-1 border-t border-border px-2 py-1 text-xs transition-colors hover:bg-muted/40",
+								"col-span-full grid min-h-11 grid-cols-subgrid items-center border-t border-border px-2 py-1 text-xs transition-colors hover:bg-muted/40",
 								index % 2 === 1 && "bg-muted/10",
 								row.variant && "border-t-border/40",
 							)}
-							style={style}
 						>
 							<div className="flex min-w-0 items-center justify-between gap-1">
 								{orderingControls(row)}
@@ -381,6 +379,26 @@ export default function ChannelMatrixTable({
 						) : null}
 					</div>
 				))}
+			</div>
+		</div>
+	);
+}
+
+/**
+ * Linha invisível com o nome mais longo do cardápio, na mesma estrutura da célula de produto
+ * (setas, miniatura, nome, link do cadastro). Cada grupo é um grid próprio; sem ela, a coluna do
+ * produto mediria só o grupo e os canais mudariam de posição de um painel para o outro.
+ */
+function ProductColumnSizer({ widestName }: { widestName: string }) {
+	return (
+		<div aria-hidden className="invisible col-span-full grid h-0 grid-cols-subgrid overflow-visible px-2">
+			<div className="flex items-center gap-1">
+				<span className="w-16 shrink-0" />
+				<span className="flex items-center gap-2 px-1">
+					<span className="h-6 w-6 shrink-0" />
+					<span className={cn("break-words text-xs font-medium", PRODUCT_NAME_MAX_WIDTH)}>{widestName}</span>
+				</span>
+				<span className="w-7 shrink-0" />
 			</div>
 		</div>
 	);

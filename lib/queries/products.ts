@@ -1,5 +1,5 @@
 import { buildProductsSearchParams } from "@/lib/products/search-params";
-import { useProductSearchFilters } from "@/lib/hooks/use-product-search-filters";
+import { useControlledProductSearchFilters, useProductSearchFilters } from "@/lib/hooks/use-product-search-filters";
 import type { TGetProductsByIdInput, TGetProductsDefaultInput, TGetProductsOutput, TGetProductsOutputStock } from "@/app/api/products/route";
 import type { TGetProductVariantsOutput } from "@/app/api/products/variants/route";
 import type { TGetProductAddOnsOutput } from "@/app/api/products/add-ons/route";
@@ -59,33 +59,12 @@ export function useProductById({ id }: { id: string }) {
 }
 
 type UseProductsParams = {
-	initialFilters?: Partial<TGetProductsDefaultInput>;
+	/** Filtros guardados fora do hook (a página guarda na URL). */
+	filters: TGetProductsDefaultInput;
+	setFilters: (changes: Partial<TGetProductsDefaultInput>) => void;
 };
-export function useProducts({ initialFilters }: UseProductsParams) {
-	const { filters, updateFilters, debouncedFilters } = useProductSearchFilters<TGetProductsDefaultInput>({
-		page: initialFilters?.page || 1,
-		pageSize: initialFilters?.pageSize ?? DEFAULT_PAGE_SIZE,
-		search: initialFilters?.search || [],
-		groups: initialFilters?.groups || [],
-		statsSellerIds: initialFilters?.statsSellerIds || [],
-		statsPeriodBefore: initialFilters?.statsPeriodBefore || null,
-		statsPeriodAfter: initialFilters?.statsPeriodAfter || null,
-		statsIntegrationsIds: initialFilters?.statsIntegrationsIds || [],
-		statsExcludedSalesIds: initialFilters?.statsExcludedSalesIds || [],
-		statsTotalMin: initialFilters?.statsTotalMin || null,
-		statsTotalMax: initialFilters?.statsTotalMax || null,
-		stockStatus: initialFilters?.stockStatus || [],
-		sellability: initialFilters?.sellability || [],
-		trackedOnly: initialFilters?.trackedOnly ?? false,
-		mainSupplierIds: initialFilters?.mainSupplierIds || [],
-		withoutMainSupplier: initialFilters?.withoutMainSupplier ?? false,
-		priceMin: initialFilters?.priceMin || null,
-		priceMax: initialFilters?.priceMax || null,
-		abcClasses: initialFilters?.abcClasses || [],
-		resultLimit: initialFilters?.resultLimit ?? null,
-		orderByField: initialFilters?.orderByField || "nome",
-		orderByDirection: initialFilters?.orderByDirection || "asc",
-	});
+export function useProducts({ filters: controlledFilters, setFilters }: UseProductsParams) {
+	const { filters, updateFilters, debouncedFilters } = useControlledProductSearchFilters<TGetProductsDefaultInput>(controlledFilters, setFilters);
 	return {
 		...useQuery({
 			queryKey: ["products", debouncedFilters],
@@ -163,6 +142,7 @@ export function useProductsStock({ initialFilters, enabled = true }: UseProducts
 		statsTotalMax: null,
 		stockStatus: initialFilters?.stockStatus || [],
 		sellability: initialFilters?.sellability || [],
+		activeState: initialFilters?.activeState || [],
 		trackedOnly: initialFilters?.trackedOnly ?? false,
 		mainSupplierIds: initialFilters?.mainSupplierIds || [],
 		withoutMainSupplier: initialFilters?.withoutMainSupplier ?? false,
