@@ -15,7 +15,8 @@ import { useSaleQueryFilterOptions } from "@/lib/queries/stats/utils";
 import { useSupplierOptions } from "@/lib/queries/suppliers";
 import type { TGetProductsDefaultInput } from "@/app/api/products/route";
 import { Button } from "@/components/ui/button";
-import { BadgeDollarSign, Calendar, CircleCheck, ListFilter, RotateCcw, Truck } from "lucide-react";
+import type { ReactNode } from "react";
+import { BadgeDollarSign, Calendar, CircleCheck, ListFilter, RotateCcw, ShoppingBag, Truck } from "lucide-react";
 
 type ProductsInlineFiltersProps = {
 	filters: TGetProductsDefaultInput;
@@ -55,7 +56,7 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 	] satisfies InteractiveFilterOption<string>[];
 	const sellabilityOptions = [
 		{ id: "sellable", label: "VENDÁVEIS", value: "sellable" },
-		{ id: "internal", label: "USO INTERNO", value: "internal" },
+		{ id: "internal", label: "NÃO VENDÁVEIS", value: "internal" },
 	] satisfies InteractiveFilterOption<"sellable" | "internal">[];
 	const activeStateOptions = [
 		{ id: "active", label: "ATIVOS", value: "active" },
@@ -88,8 +89,6 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 	const hasIntegrations = (filters.statsIntegrationsIds ?? []).length > 0;
 	const hasSellers = (filters.statsSellerIds ?? []).length > 0;
 	const hasStock = (filters.stockStatus ?? []).length > 0;
-	const hasSellability = (filters.sellability ?? []).length > 0;
-	const hasActiveState = (filters.activeState ?? []).length > 0;
 	const hasMainSupplier = mainSupplierValue.length > 0;
 	const hasABCClasses = (filters.abcClasses ?? []).length > 0;
 	const hasPrice = filters.priceMin != null || filters.priceMax != null;
@@ -118,6 +117,23 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>
+
+			{/* Situação e venda ficam sempre à vista: são os recortes do dia a dia do catálogo (o que está
+			    fora dos canais, o que é insumo), e escondê-los em "adicionar filtro" custava dois cliques. */}
+			<ProductsChoiceFilter
+				label="SITUAÇÃO"
+				icon={<CircleCheck className="h-4 w-4" />}
+				options={activeStateOptions}
+				value={filters.activeState ?? []}
+				onChange={(activeState) => updateFilters({ activeState, page: 1 })}
+			/>
+			<ProductsChoiceFilter
+				label="VENDÁVEL"
+				icon={<ShoppingBag className="h-4 w-4" />}
+				options={sellabilityOptions}
+				value={filters.sellability ?? []}
+				onChange={(sellability) => updateFilters({ sellability, page: 1 })}
+			/>
 
 			{hasGroups ? (
 				<ProductsMultiFilter
@@ -153,24 +169,6 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 					value={filters.stockStatus ?? []}
 					onChange={(stockStatus) => updateFilters({ stockStatus, page: 1 })}
 					onClear={() => updateFilters({ stockStatus: [], page: 1 })}
-				/>
-			) : null}
-			{hasSellability ? (
-				<ProductsMultiFilter
-					label="VENDA"
-					options={sellabilityOptions}
-					value={filters.sellability ?? []}
-					onChange={(sellability) => updateFilters({ sellability: sellability as ("sellable" | "internal")[], page: 1 })}
-					onClear={() => updateFilters({ sellability: [], page: 1 })}
-				/>
-			) : null}
-			{hasActiveState ? (
-				<ProductsMultiFilter
-					label="SITUAÇÃO"
-					options={activeStateOptions}
-					value={filters.activeState ?? []}
-					onChange={(activeState) => updateFilters({ activeState: activeState as ("active" | "inactive")[], page: 1 })}
-					onClear={() => updateFilters({ activeState: [], page: 1 })}
 				/>
 			) : null}
 			{showMainSupplierFilter && hasMainSupplier ? (
@@ -266,28 +264,6 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 									value={filters.stockStatus ?? []}
 									onChange={(stockStatus) => updateFilters({ stockStatus, page: 1 })}
 									onClear={() => updateFilters({ stockStatus: [], page: 1 })}
-									clearLabel="TODOS"
-								/>
-							</InteractiveFilter.AddFilterItem>
-						) : null}
-						{!hasSellability ? (
-							<InteractiveFilter.AddFilterItem id="sellability" label="VENDA" icon={<ListFilter className="h-4 w-4" />}>
-								<InteractiveFilter.MultiContent
-									options={sellabilityOptions}
-									value={filters.sellability ?? []}
-									onChange={(sellability) => updateFilters({ sellability: sellability as ("sellable" | "internal")[], page: 1 })}
-									onClear={() => updateFilters({ sellability: [], page: 1 })}
-									clearLabel="TODOS"
-								/>
-							</InteractiveFilter.AddFilterItem>
-						) : null}
-						{!hasActiveState ? (
-							<InteractiveFilter.AddFilterItem id="activeState" label="SITUAÇÃO" icon={<CircleCheck className="h-4 w-4" />}>
-								<InteractiveFilter.MultiContent
-									options={activeStateOptions}
-									value={filters.activeState ?? []}
-									onChange={(activeState) => updateFilters({ activeState: activeState as ("active" | "inactive")[], page: 1 })}
-									onClear={() => updateFilters({ activeState: [], page: 1 })}
 									clearLabel="TODOS"
 								/>
 							</InteractiveFilter.AddFilterItem>
@@ -416,6 +392,47 @@ function ProductsExcludedSalesFilterContent({ filters, updateFilters }: Products
 			onReset={() => updateFilters({ statsExcludedSalesIds: [], page: 1 })}
 			resetOptionLabel="VENDAS EXCLUÍDAS"
 		/>
+	);
+}
+
+/**
+ * Filtro de duas opções que fica sempre na barra: escolhe uma ou "TODOS". A API recebe lista (as
+ * duas opções juntas também valem "todos"), então a escolha vira uma lista de um item.
+ */
+function ProductsChoiceFilter<T extends string>({
+	label,
+	icon,
+	options,
+	value,
+	onChange,
+}: {
+	label: string;
+	icon: ReactNode;
+	options: InteractiveFilterOption<T>[];
+	value: T[];
+	onChange: (value: T[]) => void;
+}) {
+	const selected = value.length === 1 ? value[0] : null;
+	return (
+		<InteractiveFilter.Root className="w-fit">
+			<InteractiveFilter.Trigger>
+				<InteractiveFilter.Icon>
+					{icon}
+					<InteractiveFilter.Label>{label}</InteractiveFilter.Label>
+				</InteractiveFilter.Icon>
+				<InteractiveFilter.Value>{formatInteractiveOptionSummary(options, selected ? [selected] : [])}</InteractiveFilter.Value>
+				{selected ? <InteractiveFilter.Clear onClear={() => onChange([])} /> : null}
+			</InteractiveFilter.Trigger>
+			<InteractiveFilter.Content className="w-56 p-0">
+				<InteractiveFilter.SingleContent
+					options={options}
+					value={selected}
+					onChange={(option) => onChange([option])}
+					onClear={() => onChange([])}
+					clearLabel="TODOS"
+				/>
+			</InteractiveFilter.Content>
+		</InteractiveFilter.Root>
 	);
 }
 
