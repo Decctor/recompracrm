@@ -4,11 +4,12 @@ import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { canManageIntegrations, canViewIntegrations, maskIntegrationConfig } from "@/lib/integrations/mask";
 import { encryptIntegrationSecret } from "@/lib/integrations/secrets";
-import { createBradescoClient } from "@/lib/integrations/bradesco/client";
-import { certificateWarning } from "@/lib/integrations/bradesco/contracts";
+import { BradescoRequestError, createBradescoClient } from "@/lib/integrations/bradesco/client";
+import { BRADESCO_WEBHOOK_ALREADY_REGISTERED_CODE, BRADESCO_WEBHOOK_URL_MAX_LENGTH, certificateWarning } from "@/lib/integrations/bradesco/contracts";
+import { buildBradescoWebhookRegistration } from "@/lib/integrations/bradesco/mapping";
 import { randomBytes } from "node:crypto";
 import { hashPaymentChargeToken } from "@/lib/payment-charges/tokens";
-import { BradescoCobrancaIntegrationConfigSchema } from "@/schemas/integrations";
+import { BradescoCobrancaIntegrationConfigSchema, type TBradescoCobrancaIntegrationConfig } from "@/schemas/integrations";
 import { db } from "@/services/drizzle";
 import { integrations, paymentCharges, financialAccounts } from "@/services/drizzle/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -31,6 +32,12 @@ const CreateBradescoIntegrationInputSchema = BradescoCobrancaIntegrationConfigSc
 		.max(2_800_000)
 		.regex(/^[A-Za-z0-9+/]+={0,2}$/, "PFX base64 inválido."),
 	certificadoSenha: z.string({ required_error: "Senha não informada.", invalid_type_error: "Senha inválida." }).max(512),
+	negociacao: z
+		.string({ required_error: "Negociação não informada.", invalid_type_error: "Negociação inválida." })
+		.regex(/^\d{4}0{7}\d{7}$/, "Negociação deve ter 18 dígitos: agência (4), 7 zeros e conta (7)."),
+	documentoBeneficiario: z
+		.string({ required_error: "CPF/CNPJ do beneficiário não informado.", invalid_type_error: "CPF/CNPJ do beneficiário inválido." })
+		.regex(/^\d{11}$|^\d{14}$/, "Informe o CPF ou CNPJ do beneficiário somente com dígitos."),
 });
 export type TCreateBradescoIntegrationInput = z.infer<typeof CreateBradescoIntegrationInputSchema>;
 const DeleteBradescoIntegrationInputSchema = z.object({
@@ -64,6 +71,28 @@ async function getBradescoIntegrations({ session }: { session: TAuthUserSession 
 	};
 }
 export type TGetBradescoIntegrationsOutput = Awaited<ReturnType<typeof getBradescoIntegrations>>;
+/** The bank keeps one webhook URL per beneficiary document and posts every payment of it there,
+ * so a second negotiation of the same CNPJ overwrites ("A") the first one's URL. The route then
+ * picks the integration by the negotiation in the payload. Never blocks the connection: polling
+ * (hourly, every 15 minutes near the due date) still observes every title. */
+async function registerBradescoWebhook(config: TBradescoCobrancaIntegrationConfig, url: string) {
+	if (url.length > BRADESCO_WEBHOOK_URL_MAX_LENGTH)
+		return { cadastrado: false, aviso: `O Bradesco aceita URLs de até ${BRADESCO_WEBHOOK_URL_MAX_LENGTH} caracteres.` };
+	const client = createBradescoClient(config);
+	try {
+		await client.registerWebhook(buildBradescoWebhookRegistration(config, url, "I"));
+		return { cadastrado: true, aviso: null };
+	} catch (error) {
+		try {
+			if (!(error instanceof BradescoRequestError) || error.code !== BRADESCO_WEBHOOK_ALREADY_REGISTERED_CODE) throw error;
+			await client.registerWebhook(buildBradescoWebhookRegistration(config, url, "A"));
+			return { cadastrado: true, aviso: null };
+		} catch (failure) {
+			console.error("[bradesco] Cadastro do webhook não concluído.", failure);
+			return { cadastrado: false, aviso: failure instanceof Error ? failure.message : "Não foi possível cadastrar o webhook." };
+		}
+	}
+}
 async function createBradescoIntegration({ input, session }: { input: TCreateBradescoIntegrationInput; session: TAuthUserSession }) {
 	if (new Date(input.certificadoValidade).getTime() <= Date.now() + 60 * 86_400_000)
 		throw new createHttpError.BadRequest("O certificado deve ter mais de 60 dias de validade.");
@@ -76,7 +105,8 @@ async function createBradescoIntegration({ input, session }: { input: TCreateBra
 	});
 	await createBradescoClient(config).validateCredentials();
 	const account = { id: input.negociacao };
-	const webhookToken = randomBytes(32).toString("base64url");
+	// 24 bytes keep the URL under the bank's 100 characters; the hash locates the integration.
+	const webhookToken = randomBytes(24).toString("base64url");
 	const id = await db.transaction(async (tx) => {
 		const orgId = session.membership!.organizacao.id;
 		const existing = await tx.query.integrations.findFirst({
@@ -105,8 +135,10 @@ async function createBradescoIntegration({ input, session }: { input: TCreateBra
 		else await tx.insert(integrations).values({ ...values, id, organizacaoId: orgId, tipo: "BRADESCO_COBRANCA", autorId: session.user.id });
 		return id;
 	});
+	const webhookUrl = new URL(`/api/integrations/bradesco/webhook/${webhookToken}`, process.env.NEXT_PUBLIC_APP_URL).href;
+	const webhook = await registerBradescoWebhook(config, webhookUrl);
 	return {
-		data: { id, webhookPath: `/api/integrations/bradesco/webhook/${id}/${webhookToken}` },
+		data: { id, webhook: { url: webhookUrl, ...webhook } },
 		message: "Bradesco conectado com sucesso.",
 	};
 }

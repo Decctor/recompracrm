@@ -4,17 +4,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { TBradescoCobrancaIntegrationConfig } from "@/schemas/integrations";
 import { decryptIntegrationSecret } from "@/lib/integrations/secrets";
-import { PaymentChargeProviderError } from "@/lib/payment-charges/providers/errors";
 import { BRADESCO_HOSTS, BRADESCO_PATHS, isBradescoMaintenance } from "./contracts";
+import { BradescoRequestError, readBradescoErrorBody } from "./errors";
 
-export class BradescoRequestError extends PaymentChargeProviderError {
-	constructor(
-		public readonly status: number,
-		public readonly code: string | null = null,
-	) {
-		super(`Não foi possível consultar o Bradesco (${status}).`, (status === 400 || status === 422) && code !== "69");
-	}
-}
+export { BradescoRequestError, isBradescoTitleNotFound } from "./errors";
 export type BradescoTransport = (
 	url: string,
 	options: { agent: Agent; headers: Record<string, string>; body: string },
@@ -30,10 +23,13 @@ const transport: BradescoTransport = (url, options) =>
 				if (body.length > 1_000_000) req.destroy(new Error("Resposta Bradesco excedeu o limite."));
 			});
 			res.on("end", () => {
+				const status = res.statusCode ?? 500;
 				try {
-					resolve({ status: res.statusCode ?? 500, data: body ? JSON.parse(body) : {} });
+					resolve({ status, data: body ? JSON.parse(body) : {} });
 				} catch {
-					reject(new Error("Resposta Bradesco inválida."));
+					// Gateways answer errors in plain text or HTML; keep the status, drop the body.
+					if (status >= 400) resolve({ status, data: {} });
+					else reject(new Error("Resposta Bradesco inválida."));
 				}
 			});
 		});
@@ -47,12 +43,11 @@ export function createBradescoClient(config: TBradescoCobrancaIntegrationConfig,
 	const cacheKey = createHash("sha256")
 		.update(JSON.stringify([config.ambiente, config.clientId, config.clientSecret, config.certificado, config.certificadoSenha]))
 		.digest("hex");
+	const paths = BRADESCO_PATHS[config.ambiente];
 	function guard() {
 		if (isBradescoMaintenance(clock())) throw new Error("Bradesco em manutenção. As consultas serão retomadas após 03h.");
 		if (new Date(config.certificadoValidade) <= clock()) throw new Error("Certificado A1 vencido.");
-		const host = BRADESCO_HOSTS[config.ambiente];
-		if (!host) throw new Error("Host Bradesco de produção aguarda homologação.");
-		return host;
+		return BRADESCO_HOSTS[config.ambiente];
 	}
 	async function post(path: string, body: string, headers: Record<string, string>) {
 		const host = guard();
@@ -63,9 +58,9 @@ export function createBradescoClient(config: TBradescoCobrancaIntegrationConfig,
 		});
 		const response = await send(`${host}${path}`, { agent, body, headers });
 		if (response.status < 200 || response.status >= 300) {
-			const error = z.object({ codigo: z.union([z.string(), z.number()]).optional() }).safeParse(response.data);
 			if (response.status === 401) tokens.delete(cacheKey);
-			throw new BradescoRequestError(response.status, error.success && error.data.codigo !== undefined ? String(error.data.codigo) : null);
+			const error = readBradescoErrorBody(response.data);
+			throw new BradescoRequestError(response.status, error.code, error.message);
 		}
 		return response.data;
 	}
@@ -80,7 +75,7 @@ export function createBradescoClient(config: TBradescoCobrancaIntegrationConfig,
 		});
 		const result = z
 			.object({ access_token: z.string().min(1), expires_in: z.coerce.number().positive().max(86400) })
-			.parse(await post(BRADESCO_PATHS.token, payload.toString(), { "Content-Type": "application/x-www-form-urlencoded" }));
+			.parse(await post(paths.token, payload.toString(), { "Content-Type": "application/x-www-form-urlencoded" }));
 		if (tokens.size >= 100) tokens.delete(tokens.keys().next().value!);
 		tokens.set(cacheKey, { token: result.access_token, expiresAt: clock().getTime() + Math.max(0, result.expires_in - 60) * 1000 });
 		return result.access_token;
@@ -94,9 +89,11 @@ export function createBradescoClient(config: TBradescoCobrancaIntegrationConfig,
 	}
 	return {
 		validateCredentials: token,
-		query: (body: unknown) => request(BRADESCO_PATHS.query, body),
-		register: (body: unknown) => request(BRADESCO_PATHS.register, body),
-		cancel: (body: unknown) => request(BRADESCO_PATHS.cancel, body),
-		alter: (body: unknown, txid: string) => request(BRADESCO_PATHS.alter, body, txid),
+		query: (body: unknown) => request(paths.query, body),
+		register: (body: unknown) => request(paths.register, body),
+		cancel: (body: unknown) => request(paths.cancel, body),
+		alter: (body: unknown, txid: string) => request(paths.alter, body, txid),
+		registerWebhook: (body: unknown) => request(paths.webhook, body),
 	};
 }
+export type TBradescoClient = ReturnType<typeof createBradescoClient>;

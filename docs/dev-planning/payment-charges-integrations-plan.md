@@ -790,9 +790,9 @@ moram nas `capabilities`, não em colunas.
   lida não confirma assinatura nem autenticação do webhook; um segredo por integração no caminho,
   comparado com `webhookSegredoHash`, barra o ruído. A segurança real é a decisão 8: o evento só
   dispara uma consulta com a chave da loja. O payload traz `account.id`, que confere com `refExterno`.
-- **Bradesco:** `POST /api/integrations/bradesco/webhook/[integrationId]/[segredo]`, cadastrado pela
-  loja ou pelo suporte com `governancaapis@bradesco.com.br`. Sem autenticação e sem valor no
-  payload: só dispara a consulta do título.
+- **Bradesco:** `POST /api/integrations/bradesco/webhook/[segredo]`, cadastrado pela própria conexão
+  na API de webhook do banco (uma URL por CNPJ do beneficiário, até 100 caracteres). Sem autenticação
+  documentada; o payload só identifica o título e dispara a consulta autenticada.
 - Os dois arquivam o corpo em `external_events` antes de processar e respondem 200 rápido. O
   processamento roda em `waitUntil`.
 

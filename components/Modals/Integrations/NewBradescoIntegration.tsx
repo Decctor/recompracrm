@@ -9,17 +9,17 @@ import SelectInput from "@/components/Inputs/SelectInput";
 import NumberInput from "@/components/Inputs/NumberInput";
 import DateInput from "@/components/Inputs/DateInput";
 import { BradescoCertificateInput } from "@/components/Modals/Integrations/BradescoCertificateInput";
-import { WebhookSetupInstructions } from "@/components/Modals/Integrations/WebhookSetupInstructions";
 import { useBradescoIntegrationState } from "@/state-hooks/use-bradesco-integration-state";
 import { createBradescoIntegration } from "@/lib/mutations/bradesco";
+import type { TCreateBradescoIntegrationOutput } from "@/app/api/integrations/bradesco/route";
 import type { TGetFinancialAccountsOutput } from "@/app/api/finances/financial-accounts/route";
 import { getErrorMessage } from "@/lib/errors";
-import { Banknote, Info, KeyRound, Landmark } from "lucide-react";
+import { Banknote, Info, KeyRound, Landmark, Webhook } from "lucide-react";
 import { toast } from "sonner";
 
 const BRADESCO_ENVIRONMENT_OPTIONS = [
 	{ id: "SANDBOX", value: "SANDBOX", label: "SANDBOX (TESTES)" },
-	{ id: "PRODUCAO", value: "PRODUCAO", label: "PRODUÇÃO (AGUARDA HOMOLOGAÇÃO)" },
+	{ id: "PRODUCAO", value: "PRODUCAO", label: "PRODUÇÃO" },
 ];
 const INTEREST_OPTIONS = [
 	{ id: "NENHUM", value: "NENHUM", label: "SEM JUROS" },
@@ -29,7 +29,7 @@ const INTEREST_OPTIONS = [
 
 export default function NewBradescoIntegration({ closeModal, onSuccess }: { closeModal: () => void; onSuccess: () => void }) {
 	const { state, updateIntegration } = useBradescoIntegrationState();
-	const [webhook, setWebhook] = useState<string | null>(null);
+	const [webhook, setWebhook] = useState<TCreateBradescoIntegrationOutput["data"]["webhook"] | null>(null);
 	const accounts = useQuery({
 		queryKey: ["bradesco-bank-accounts"],
 		queryFn: async () =>
@@ -40,7 +40,7 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 	const mutation = useMutation({
 		mutationFn: createBradescoIntegration,
 		onSuccess: (response) => {
-			setWebhook(`${window.location.origin}${response.data.webhookPath}`);
+			setWebhook(response.data.webhook);
 			updateIntegration({ clientSecret: "", certificado: "", certificadoSenha: "" });
 			onSuccess();
 		},
@@ -59,14 +59,29 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 			closeMenu={closeModal}
 		>
 			{webhook ? (
-				<WebhookSetupInstructions provider="Bradesco" url={webhook} />
+				<ResponsiveMenuSection title="AVISOS DE PAGAMENTO" icon={<Webhook className="w-4 h-4" />}>
+					{webhook.cadastrado ? (
+						<p className="text-sm text-muted-foreground">
+							Webhook cadastrado no Bradesco. Pagamentos por boleto chegam na hora e os por Pix em até 20 minutos.
+						</p>
+					) : (
+						<>
+							<p className="text-sm text-muted-foreground">
+								Não foi possível cadastrar o webhook no Bradesco. Os boletos continuam sendo consultados a cada hora (a cada 15 minutos perto do vencimento);
+								peça ao suporte do banco para cadastrar o endereço abaixo.
+							</p>
+							{webhook.aviso ? <p className="text-sm text-destructive">{webhook.aviso}</p> : null}
+							<p className="break-all rounded-lg bg-muted p-3 text-sm">{webhook.url}</p>
+						</>
+					)}
+				</ResponsiveMenuSection>
 			) : (
 				<>
 					<ResponsiveMenuSection title="ANTES DE COMEÇAR" icon={<Info className="w-4 h-4" />}>
 						<p className="text-sm text-muted-foreground">
-							Tenha uma conta PJ, contrato de cobrança com indicadores 175 e 182, novo convênio para a API, chave Pix, certificado A1 com mais de 60 dias de
-							validade e aplicativo próprio da empresa no portal (client ID e secret). Produção aguarda confirmação do host e homologação do contrato pelo
-							banco.
+							Tenha conta PJ, contrato de cobrança com os indicadores 175 (registro via webservice) e 182 (QR Code), chave Pix cadastrada no convênio,
+							primeiro acesso ao Net Empresa feito e certificado A1 da empresa com mais de 60 dias de validade. O client ID e o secret saem da aplicação que
+							a empresa cria no Bradesco Developers, com o certificado público cadastrado nela.
 						</p>
 					</ResponsiveMenuSection>
 					<ResponsiveMenuSection title="ACESSO À API" icon={<KeyRound className="w-4 h-4" />}>
@@ -133,6 +148,13 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 							/>
 						</div>
 						<TextInput
+							label="CPF/CNPJ DO TITULAR DO CONVÊNIO"
+							autoComplete="off"
+							value={state.documentoBeneficiario}
+							placeholder="Somente números"
+							handleChange={(value) => updateIntegration({ documentoBeneficiario: value.replace(/\D/g, "") })}
+						/>
+						<TextInput
 							label="NEGOCIAÇÃO (18 DÍGITOS)"
 							autoComplete="off"
 							value={state.negociacao}
@@ -140,7 +162,7 @@ export default function NewBradescoIntegration({ closeModal, onSuccess }: { clos
 							handleChange={(negociacao) => updateIntegration({ negociacao })}
 						/>
 						<TextInput
-							label="CHAVE PIX"
+							label="CHAVE PIX DO CONVÊNIO"
 							autoComplete="off"
 							value={state.chavePix}
 							placeholder="Chave Pix da conta"

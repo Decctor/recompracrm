@@ -178,8 +178,8 @@ export async function synchronizePaymentChargeOrder(organizationId: string, orde
 			if (ref.configuracao.baixarAposPagamentoPix && observation.status === "PAGO" && observation.metodo === "PIX") {
 				// Do not reinterpret baixa as refund or overwrite the principal-payment evidence.
 				const { createBradescoClient } = await import("@/lib/integrations/bradesco/client");
-				const { buildBradescoQuery } = await import("@/lib/integrations/bradesco/mapping");
-				await createBradescoClient(ref.configuracao).cancel({ ...buildBradescoQuery(ref.configuracao, ref.numeroProvedor), codigoBaixa: 57 });
+				const { buildBradescoWriteOff } = await import("@/lib/integrations/bradesco/mapping");
+				await createBradescoClient(ref.configuracao).cancel(buildBradescoWriteOff(ref.configuracao, ref.numeroProvedor));
 			}
 			await db
 				.update(paymentChargeOrders)

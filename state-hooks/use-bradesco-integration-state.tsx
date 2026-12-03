@@ -13,6 +13,7 @@ export function useBradescoIntegrationState() {
 		conta: "",
 		carteira: "",
 		negociacao: "",
+		documentoBeneficiario: "",
 		chavePix: "",
 		contaFinanceiraId: "",
 		baixarAposPagamentoPix: false,

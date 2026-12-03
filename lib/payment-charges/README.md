@@ -263,94 +263,101 @@ a provedor foi executado. Testes locais: `npm run test:payment-attempts` e
   cashback e troco. Os testes usam fixtures e mocks, sem carregar `.env`, banco ou transportes HTTP.
   Homologação visual e concorrência PostgreSQL real dependem de ambiente isolado.
 
-## Fase 3 — Bradesco híbrido (aguarda homologação bancária)
+## Fase 3 — Bradesco híbrido
 
-Implementação sem chamadas reais ou acesso a banco nesta etapa. Não há mudança de schema SQL:
-certificado, senha cifrada, hash do webhook e `baixarAposPagamentoPix` vivem no JSONB existente.
-Nenhum arquivo 0167 é necessário. Nenhuma dependência nova ou alteração de lockfile.
+O contrato vem do manual oficial **Cobrança com QR Code 1.0.6 (06/11/2026)** e dos OpenAPI do
+produto no Bradesco Developers, conferidos campo a campo em 2026-12-03. Nenhuma chamada real ao banco
+foi feita ainda: os testes usam os exemplos do manual como fixtures. Sem mudança de schema SQL —
+certificado, senha cifrada, hash do webhook, documento do beneficiário e `baixarAposPagamentoPix`
+vivem no JSONB da integração.
 
 ### Conexão assistida
 
-1. Conta PJ; contrato com indicadores **175** (registro) e **182** (QR).
-2. Novo convênio exclusivo para API, chave Pix e app próprio da empresa no portal do banco.
-   Nunca compartilhar credencial da plataforma entre empresas.
-3. Client ID/secret, agência, conta, carteira e negociação de 18 dígitos.
-4. A1 `.pfx` e senha, ambos cifrados separadamente com AES-GCM. Node HTTPS usa o PFX diretamente;
-   não há parser PKCS#12 nas dependências. A validade é informada pelo operador no formulário,
-   exigindo mais de 60 dias; o handshake mTLS valida o certificado quando conecta.
-5. Escolher conta financeira **BANCO** ativa da organização; configurar prazo, limite após vencer,
-   juros, multa, início de encargos, instruções e tarifa fixa estimada opcional.
-6. A conexão valida por token OAuth2 mTLS. O código foi testado com transporte falso, nunca executado
-   contra o banco. Copiar a URL do webhook mostrada uma vez e cadastrar no portal/suporte bancário.
-7. Alertas de certificado em até 30 dias aparecem em Integrações e no admin de cobranças (inclusive
-   cobranças abertas sem outro erro). Não foi escolhido canal de mensagem externo: a validade é
-   autodeclarada e não deve gerar disparos para clientes ou alertas repetidos sem deduplicação.
+1. Conta PJ; contrato de cobrança com indicadores **175** (registro via webservice) e **182** (QR Code);
+   chave Pix **cadastrada na negociação** (o registro não envia chave: `ialiasAdsaoCta` vai vazio);
+   primeiro acesso ao Net Empresa feito.
+2. A empresa cria a **própria aplicação** no Bradesco Developers (assina o produto, cadastra a parte
+   pública do certificado A1 e gera client ID/secret). Nunca compartilhar credencial da plataforma
+   entre empresas: o certificado é o do CNPJ do beneficiário.
+3. Client ID/secret, **CPF/CNPJ do titular do convênio** (vai em toda chamada), agência, conta,
+   carteira e negociação de 18 dígitos no formato `AAAA` + `0000000` + `CCCCCCC`.
+4. A1 `.pfx` e senha, cifrados separadamente com AES-GCM. Node HTTPS usa o PFX diretamente. A validade
+   é informada pelo operador (> 60 dias); o handshake mTLS valida o certificado.
+5. Conta financeira **BANCO** ativa; prazo, decurso após vencimento, juros, multa, início de encargos,
+   instruções e tarifa estimada.
+6. A conexão valida por token OAuth2 (`client_credentials` + mTLS em `/auth/server-mtls/v2/token`) e
+   **cadastra o webhook pela API** (`tipoCadastro` I; `CBCA0226` → A). Falha no cadastro não bloqueia a
+   conexão: o modal mostra o motivo e a URL, e o polling continua cobrindo os títulos.
+7. Alertas de certificado em até 30 dias aparecem em Integrações e no admin de cobranças.
+
+### Contrato com o banco
+
+- Hosts: sandbox `openapisandbox.prebanco.com.br`, produção `openapi.bradesco.com.br`. Registro,
+  consulta e baixa têm o mesmo caminho nos dois; **alteração e cadastro de webhook mudam por ambiente**
+  (`BRADESCO_PATHS` em `contracts.ts`).
+- Negociação: o registro leva os 18 dígitos (`cnegocCobr`, como string — passa do inteiro seguro do
+  JS); consulta, baixa e alteração levam agência (4) + conta (7) = 11 dígitos (`negotiationParts`).
+- Registro (`gerarBoleto`): todos os campos como string, fixos do manual (`APISERVIC`, `tipoAcesso` 2,
+  banco 237, moeda 6, `cformaEmisPplta` 02, `fase` 1, `cindcdCobrMisto` S), espécie 02 (DM), datas
+  `DD.MM.AAAA` no fuso de São Paulo, valor em centavos, percentuais com cinco casas. Juros vão só em
+  percentual mensal (diário × 30), nunca valor e percentual juntos. Início de juros e multa =
+  `max(1, diasAposVencimentoParaEncargos)` (mínimo do banco é 1; sem N+1), zero quando não há encargo.
+- Consulta (`consultar`) não devolve nosso número nem txid; devolve `codStatus`, `linhaDig`,
+  `dataVencto` (`DD/MM/AAAA`), `semvQrcode` e `codMensagem` (`CBTT0000` = sucesso). O txid vem do
+  registro e é persistido nos artefatos; a alteração o exige no header.
+- `codBarras`/`codBarras10` são o padrão de barras em EBCDIC (112 caracteres), não os 44 dígitos: o
+  código de barras é sempre reconstruído da linha digitável.
+- "Título inexistente" é **só** `CBTT0552` (o manual devolve em 400, o OpenAPI em 404). 404 sem esse
+  código (gateway, caminho errado) é erro ambíguo e nunca libera registro.
+- Situação: 13/51/61/62 = pago (51 é Pix; 13 é "pago no dia" para os dois canais, e o Pix aparece
+  primeiro como 13); 57 = baixa a pedido (CANCELADO); 53 = decurso de prazo (EXPIRADO); 1–12, 14–35
+  e 99 = em aberto ou sob instrução (REGISTRADO). Outras baixas (duplicidade, judicial, protestado,
+  transferido...) lançam erro de conferência manual em vez de chutar um estado.
+- Erros: `readBradescoErrorBody` lê todos os envelopes do manual (`codMensagem`, `causa`,
+  `errorMessage`/`errors`, `listaErros`). 400/412/422 são definitivos, exceto mensagens de
+  indisponibilidade (`DB2`, "tente novamente", `CBTT9100`, `CBCA0080`...).
 
 ### Operação e financeiro
 
-- PDV oferece **Emitir boleto** só com conexão ativa. Exige cliente, documento e endereço, oferece
-  atalho ao cadastro e vencimento inicial pelos padrões. A transação permanece `BOLETO`, pendente,
-  sem sessão de caixa, na conta bancária configurada; métodos aceitos são `BOLETO` e `PIX`.
-- Registro usa o mesmo nosso número de até 11 dígitos em toda tentativa. Sempre consulta antes
-  de registrar; apenas resposta explícita de inexistência permite emissão. Timeout ou código 69
-  reconsulta; erro ambíguo preserva a outbox. Não existe HTTP dentro dos locks.
-- Janela 00h–03h de São Paulo impede todas as chamadas, inclusive token. Consulta de títulos
-  registrados a cada hora, ou 15 minutos nos dois dias antes/depois do vencimento. Backoff do núcleo
-  recupera falhas. Webhook com segredo válido é arquivado em `external_events`, origem `BRADESCO`,
-  e apenas dispara a consulta autenticada em `waitUntil`.
-- Códigos 13/51/61/62 confirmam pagamento; 51 identifica Pix, demais identificam boleto. A política
-  financeira do plano usa o **valor nominal imutável do registro local**: a API não informa o recebido,
-  a data de crédito nem encargos. Não inventamos data de pagamento. `dataEfetivacao` segue o instante
-  de consumo do núcleo; diferenças reais de juros, multa, crédito e tarifa exigem conciliação.
-  Sem principal local confiável, a observação não autoriza consumo.
-- O evento `ABERTA -> PAGA` continua identificando o registro principal. Consumo, cashback e fiscal
-  usam o núcleo existente. A tarifa configurada usa `fetchFees` e o lançamento idempotente existente
-  `taxas-cobranca:<cobrancaId>`/`taxasCobranca`, gerando SAIDA efetivada no banco. O cron retoma taxas.
-- Conciliação de pendência com Bradesco consulta/consome a cobrança antes do match; sem pagamento
-  confirmado, retorna conflito e mantém a pendência. Não contorna o executor via efetivação manual.
-- Página pública exibe boleto, linha digitável, I25 em SVG (padrão de quiet zone dos visual-kits),
-  QR Pix/copia-e-cola e impressão pelo navegador. Nenhum segredo/config integral vai ao público.
-- Alteração só persiste vencimento/previsão depois que a consulta ecoa o novo vencimento; reemissão
-  confirma baixa 57 antes de criar outro registro. O link da cobrança permanece igual.
-- Cancelamento aberto reutiliza o gate existente e confirma baixa antes de cancelar a venda.
-  Pagamento observado interrompe o cancelamento e passa pelo consumo.
-- Provedor sem `capabilities.estorno`: cancelar venda consumida exige declaração da devolução já
-  realizada (conta ativa da organização, Pix/transferência e referência do comprovante). A SAIDA
-  manual e evento `DEVOLUCAO_MANUAL` são gravados na transação do estorno da venda, sob lock da
-  cobrança; nenhuma transferência é executada. Gaveta/dinheiro não entra nesse caminho.
-- `baixarAposPagamentoPix` é **false** por padrão. Quando habilitado na configuração, solicita baixa
-  após observar Pix sem sobrescrever a evidência principal como cancelada/estornada. Não há toggle
-  na UI até confirmação do banco sobre fechamento automático da perna código de barras.
+- PDV oferece **Emitir boleto** só com conexão ativa. Exige cliente, documento e endereço. A transação
+  permanece `BOLETO`, pendente, sem sessão de caixa, na conta bancária configurada.
+- Registro usa o mesmo nosso número de até 11 dígitos em toda tentativa e **sempre consulta antes**.
+  Depois de qualquer falha no envio (timeout, "título já cadastrado", recusa) consulta de novo: se o
+  título existe, ele vale; só com `CBTT0552` o erro original prevalece. Não existe HTTP dentro dos locks.
+- Janela 00h–03h de São Paulo impede todas as chamadas, inclusive token. Consulta a cada hora, ou 15
+  minutos nos dois dias antes/depois do vencimento.
+- Webhook: `POST /api/integrations/bradesco/webhook/[segredo]` (segredo de 24 bytes; a URL precisa
+  caber nos 100 caracteres de `urlEnvio`). O hash SHA-256 do segredo localiza a integração. O banco
+  guarda **uma URL por documento do beneficiário**, então o aviso é casado pela `negociacao` do payload
+  entre as integrações Bradesco da organização. O payload só identifica o título e dispara a consulta
+  autenticada; valores e datas dele nunca são usados.
+- A política financeira usa o **valor nominal imutável do registro local**. A consulta traz
+  `vlrPagto`/`dtPagto`, mas sem escala ou formato documentados; não são usados até a homologação.
+- Tarifa configurada via `fetchFees` (`taxas-cobranca:<cobrancaId>`), SAIDA efetivada no banco.
+- Alteração só persiste vencimento depois que a consulta ecoa a nova data; reemissão confirma baixa 57
+  antes de criar outro registro. Cancelamento confirma baixa antes de cancelar a venda.
+- Provedor sem `capabilities.estorno`: devolução declarada manualmente (ver plano).
+- **Renovar certificado** atualiza só as credenciais, validando novo token antes do commit e
+  preservando convênio, conta, padrões, webhook e cobranças vivas; não precisa desconectar.
+- `baixarAposPagamentoPix` é **false** por padrão e sem toggle na UI. O manual diz que o Pix é
+  registrado como "pago no dia" e o boleto é baixado no processamento noturno, então não deve ser
+  necessário.
 
-### Homologação obrigatória / hipóteses isoladas
+### Ainda depende do banco
 
-O host de produção é deliberadamente `null` em `bradesco/contracts.ts`: **produção fica bloqueada**
-até obter o host oficial. `contracts.ts` e `mapping.ts` concentram caminhos/layout candidato,
-centavos, cinco decimais, encargos N+1, textos ASCII, limites 40/40/30, CPF/CNPJ e negociação.
-Os nomes de campos e o layout completo (inclusive zeros/brancos) precisam ser conferidos com o
-manual oficial. Fixtures são exemplos manuais, não capturas certificadas do banco.
+- Primeira chamada real em sandbox: o sandbox só responde cenários fixos e não simula pagamento.
+- Caminho da alteração no sandbox (manual: `/boleto/cobranca-altera/v1/alterar`; um OpenAPI do sandbox
+  mostra `/alteraBoletoConsulta`). Usamos o do manual.
+- Autenticação da chamada do webhook: o manual não documenta header, assinatura nem token. Em produção o
+  banco exige que o **servidor que recebe o webhook** tenha certificado SSL **EV ou OV** (DV não é
+  aceito) com o domínio no CN, enviado zipado a governancaapis@bradesco.com.br, e que a cadeia do
+  Bradesco seja confiável. É um passo da plataforma, não da loja.
+- Escala de `vlrPagto` e formato de `dtPagto`; corpo real do erro de duplicidade no registro.
+- **Primeiro pagamento real deve ser um boleto de baixo valor em produção**, acompanhado pelo gerente:
+  pagar via Pix (13 → 51), conferir a baixa noturna do boleto, extrato, tarifa e consumo único; repetir
+  pagando pelo código de barras e com baixa/alteração.
 
-Confirmar também: resposta explícita de título inexistente (candidato HTTP 404), código 69,
-nosso número enviado/retornado, situação de título aberto (candidato 1), raiz da resposta,
-aliases de linha/código de barras/vencimento, negociação 18→11 (candidato últimos 11), baixa,
-txId obrigatório na alteração, unidade centavos, validade/identidade do certificado e forma do
-webhook. Hoje o parser recebe `ctitloCobrCdent` na raiz; payload diferente falha fechado.
-Consultas que omitirem artefatos não devem apagar os artefatos previamente registrados.
-
-O sandbox só responde cenários fixos e não simula pagamento. Após validar contrato/mTLS/registro/
-consulta/alteração/baixa em sandbox, o **primeiro pagamento real deve ser um boleto de baixo valor
-em produção**, com acompanhamento do gerente: pagar Pix, conferir se o código de barras fecha,
-conferir status 51, extrato, tarifa, consumo único e tentativa de consulta repetida. Repetir com
-pagamento pelo código de barras e com baixa/alteração; simular timeout usando transporte local.
-Confirmar que um segundo pagamento do mesmo híbrido é detectável no extrato; ele não é outra ordem
-e depende de conciliação humana. **Renovar certificado** atualiza somente as credenciais, validando
-novo token antes do commit, preservando convênio/conta/padrões/webhook e cobranças vivas; não precisa
-desconectar a integração. O commit confere a configuração original sob lock para evitar atualização
-perdida durante a validação externa.
-
-Testes locais sem `.env`, rede ou banco: `npm run test:bradesco`, além das suítes de cobranças e
-tentativas. Concorrência PostgreSQL real, homologação e QA de impressão/mobile permanecem manuais
-em ambiente isolado.
+Testes locais sem `.env`, rede ou banco: `npm run test:bradesco`, além de `npm run test:payment-charges`.
 
 ## Stripe Connect
 

@@ -265,6 +265,11 @@ export const BradescoCobrancaIntegrationConfigSchema = z.object({
 	conta: chargeText("Conta"),
 	carteira: chargeText("Carteira"),
 	negociacao: chargeText("Negociação").regex(/^\d{18}$/, "Negociação deve ter 18 dígitos."),
+	/** Holder of the collection contract, sent on every call. Optional only for connections made
+	 * before it existed; the adapter refuses to call the bank without it. */
+	documentoBeneficiario: chargeText("CPF/CNPJ do beneficiário")
+		.regex(/^\d{11}$|^\d{14}$/, "Informe o CPF ou CNPJ do beneficiário somente com dígitos.")
+		.optional(),
 	chavePix: chargeText("Chave Pix"),
 	contaFinanceiraId: chargeText("Conta financeira"),
 	cobranca: z.object(
