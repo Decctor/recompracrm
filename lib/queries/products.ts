@@ -142,6 +142,7 @@ export function useProductsStock({ initialFilters, enabled = true }: UseProducts
 		statsTotalMax: null,
 		stockStatus: initialFilters?.stockStatus || [],
 		sellability: initialFilters?.sellability || [],
+		activeState: initialFilters?.activeState || [],
 		trackedOnly: initialFilters?.trackedOnly ?? false,
 		mainSupplierIds: initialFilters?.mainSupplierIds || [],
 		withoutMainSupplier: initialFilters?.withoutMainSupplier ?? false,

@@ -15,7 +15,7 @@ import { useSaleQueryFilterOptions } from "@/lib/queries/stats/utils";
 import { useSupplierOptions } from "@/lib/queries/suppliers";
 import type { TGetProductsDefaultInput } from "@/app/api/products/route";
 import { Button } from "@/components/ui/button";
-import { BadgeDollarSign, Calendar, ListFilter, RotateCcw, Truck } from "lucide-react";
+import { BadgeDollarSign, Calendar, CircleCheck, ListFilter, RotateCcw, Truck } from "lucide-react";
 
 type ProductsInlineFiltersProps = {
 	filters: TGetProductsDefaultInput;
@@ -57,6 +57,10 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 		{ id: "sellable", label: "VENDÁVEIS", value: "sellable" },
 		{ id: "internal", label: "USO INTERNO", value: "internal" },
 	] satisfies InteractiveFilterOption<"sellable" | "internal">[];
+	const activeStateOptions = [
+		{ id: "active", label: "ATIVOS", value: "active" },
+		{ id: "inactive", label: "INATIVOS", value: "inactive" },
+	] satisfies InteractiveFilterOption<"active" | "inactive">[];
 	const abcClassOptions = [
 		{ id: "A", label: "A", value: "A" },
 		{ id: "B", label: "B", value: "B" },
@@ -85,6 +89,7 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 	const hasSellers = (filters.statsSellerIds ?? []).length > 0;
 	const hasStock = (filters.stockStatus ?? []).length > 0;
 	const hasSellability = (filters.sellability ?? []).length > 0;
+	const hasActiveState = (filters.activeState ?? []).length > 0;
 	const hasMainSupplier = mainSupplierValue.length > 0;
 	const hasABCClasses = (filters.abcClasses ?? []).length > 0;
 	const hasPrice = filters.priceMin != null || filters.priceMax != null;
@@ -157,6 +162,15 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 					value={filters.sellability ?? []}
 					onChange={(sellability) => updateFilters({ sellability: sellability as ("sellable" | "internal")[], page: 1 })}
 					onClear={() => updateFilters({ sellability: [], page: 1 })}
+				/>
+			) : null}
+			{hasActiveState ? (
+				<ProductsMultiFilter
+					label="SITUAÇÃO"
+					options={activeStateOptions}
+					value={filters.activeState ?? []}
+					onChange={(activeState) => updateFilters({ activeState: activeState as ("active" | "inactive")[], page: 1 })}
+					onClear={() => updateFilters({ activeState: [], page: 1 })}
 				/>
 			) : null}
 			{showMainSupplierFilter && hasMainSupplier ? (
@@ -263,6 +277,17 @@ export default function ProductsInlineFilters({ filters, updateFilters, showMain
 									value={filters.sellability ?? []}
 									onChange={(sellability) => updateFilters({ sellability: sellability as ("sellable" | "internal")[], page: 1 })}
 									onClear={() => updateFilters({ sellability: [], page: 1 })}
+									clearLabel="TODOS"
+								/>
+							</InteractiveFilter.AddFilterItem>
+						) : null}
+						{!hasActiveState ? (
+							<InteractiveFilter.AddFilterItem id="activeState" label="SITUAÇÃO" icon={<CircleCheck className="h-4 w-4" />}>
+								<InteractiveFilter.MultiContent
+									options={activeStateOptions}
+									value={filters.activeState ?? []}
+									onChange={(activeState) => updateFilters({ activeState: activeState as ("active" | "inactive")[], page: 1 })}
+									onClear={() => updateFilters({ activeState: [], page: 1 })}
 									clearLabel="TODOS"
 								/>
 							</InteractiveFilter.AddFilterItem>

@@ -30,6 +30,7 @@ export const productsDatabaseParsers = {
 	mainSupplierIds: parseAsArrayOf(parseAsString).withDefault([]),
 	withoutMainSupplier: parseAsBoolean.withDefault(false),
 	sellability: parseAsArrayOf(parseAsStringEnum<"sellable" | "internal">(["sellable", "internal"])).withDefault([]),
+	activeState: parseAsArrayOf(parseAsStringEnum<"active" | "inactive">(["active", "inactive"])).withDefault([]),
 	trackedOnly: parseAsBoolean.withDefault(false),
 	abcClasses: parseAsArrayOf(parseAsString).withDefault([]),
 	priceMin: parseAsFloat,

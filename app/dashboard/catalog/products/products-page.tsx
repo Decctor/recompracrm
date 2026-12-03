@@ -1,5 +1,5 @@
 "use client";
-import { canCreateProducts } from "@/lib/permissions/products";
+import { canCreateProducts, canEditProducts } from "@/lib/permissions/products";
 import { canViewCosts } from "@/lib/permissions/sensitive-data";
 import { canAdjustInventory } from "@/lib/permissions/inventory";
 import { resolveProductExportPermissions } from "@/lib/products/export-fields";
@@ -15,6 +15,7 @@ import ProductsAddOnsView from "@/app/dashboard/catalog/products/_components/Pro
 import ProductsChannelsView from "@/app/dashboard/catalog/products/_components/channels/ProductsChannelsView";
 import ProductsGraphs from "@/app/dashboard/catalog/products/_components/ProductsGraphs";
 import ProductsInlineFilters from "@/app/dashboard/catalog/products/_components/ProductsInlineFilters";
+import { ProductActiveSwitch } from "@/app/dashboard/catalog/products/_components/ProductActiveSwitch";
 import ProductsRanking from "@/app/dashboard/catalog/products/_components/ProductsRanking";
 import ProductAddOnsRanking from "@/app/dashboard/catalog/products/_components/ProductAddOnsRanking";
 import ProductsPortfolioAnalysisSection from "@/app/dashboard/catalog/products/portfolio-analysis-section";
@@ -50,7 +51,7 @@ import { useProducts, useProductsOverallStats } from "@/lib/queries/products";
 import { cn } from "@/lib/utils";
 import type { TGetProductsDefaultInput, TGetProductsOutputDefault } from "@/app/api/products/route";
 import type { TGetProductsOverallStatsInput, TGetProductsOverallStatsOutput } from "@/app/api/products/stats/overall/route";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
 	Activity,
@@ -60,6 +61,7 @@ import {
 	CheckCircle2,
 	ChevronDown,
 	ChevronUp,
+	CircleOff,
 	ClipboardList,
 	Code,
 	Coins,
@@ -280,6 +282,7 @@ function ProductsDatabaseList({ user, userMembership, organization, storageKey, 
 							periodBefore={filters.statsPeriodBefore}
 							showStockData={orgHasStockTracking}
 							onRecount={canAdjustInventory(userMembership.permissoes) ? () => setRecountingProductId(product.id) : undefined}
+							activationQueryKey={canEditProducts(userMembership.permissoes) ? queryKey : undefined}
 						/>
 					))
 				) : (
@@ -670,6 +673,7 @@ function ProductCard({
 	periodBefore,
 	showStockData,
 	onRecount,
+	activationQueryKey,
 }: {
 	product: TGetProductsOutputDefault["products"][number];
 	periodAfter: Date | null;
@@ -677,6 +681,9 @@ function ProductCard({
 	showStockData: boolean;
 	// Ausente = membro sem `estoque.ajustar`: o botão não aparece.
 	onRecount?: () => void;
+	// Chave da página na cache, para a troca otimista. Ausente = membro sem `produtos.editar`: sem
+	// interruptor, só o chip de inativo.
+	activationQueryKey?: QueryKey;
 }) {
 	const [showMoreMetrics, setShowMoreMetrics] = useState(false);
 	// Calculate stock status
@@ -756,7 +763,12 @@ function ProductCard({
 	return (
 		<div className={cn("bg-card border-border flex w-full flex-col sm:flex-row gap-2 rounded-xl border px-3 py-4 shadow-2xs")}>
 			<div className="flex items-start justify-center">
-				<div className="relative h-16 max-h-16 min-h-16 w-16 max-w-16 min-w-16 overflow-hidden rounded-lg">
+				<div
+					className={cn(
+						"relative h-16 max-h-16 min-h-16 w-16 max-w-16 min-w-16 overflow-hidden rounded-lg transition-[filter,opacity] duration-200 ease-out",
+						!product.ativo && "opacity-60 grayscale",
+					)}
+				>
 					{product.imagemCapaUrl ? (
 						<Image src={product.imagemCapaUrl} alt="Imagem de capa do produto" fill={true} objectFit="cover" />
 					) : (
@@ -770,7 +782,15 @@ function ProductCard({
 				<div className="w-full flex items-start flex-col md:flex-row justify-between gap-2">
 					<div className="flex flex-col gap-0.5">
 						<div className="flex items-center gap-2 flex-wrap">
-							<h1 className="text-xs font-bold tracking-tight lg:text-sm">{product.nome}</h1>
+							<h1 className={cn("text-xs font-bold tracking-tight lg:text-sm", !product.ativo && "text-foreground/70")}>{product.nome}</h1>
+							{product.ativo ? null : (
+								<Chip.Root variant="muted" size="xs" shape="pill" className="text-foreground/70" title="Fora de todos os canais de venda">
+									<Chip.Icon>
+										<CircleOff />
+									</Chip.Icon>
+									<Chip.Label>INATIVO</Chip.Label>
+								</Chip.Root>
+							)}
 							<div className="flex items-center gap-1">
 								<Code className="w-4 h-4 min-w-4 min-h-4" />
 								<h1 className="py-0.5 text-center text-[0.65rem] font-medium italic text-foreground/80">{product.codigo}</h1>
@@ -795,7 +815,10 @@ function ProductCard({
 							</h1>
 						</div>
 					</div>
-					<div className="flex items-center gap-1.5">
+					<div className="flex flex-wrap items-center gap-1.5">
+						{activationQueryKey ? (
+							<ProductActiveSwitch productId={product.id} productName={product.nome} ativo={product.ativo} queryKey={activationQueryKey} />
+						) : null}
 						{showStockData && onRecount ? (
 							<Button variant="ghost" className="flex items-center gap-1.5" size="sm" onClick={onRecount}>
 								<ClipboardList className="w-3 min-w-3 h-3 min-h-3" />

@@ -197,6 +197,7 @@ async function getProductsRoute(request: NextRequest) {
 		stockStatus: request.nextUrl.searchParams.get("stockStatus") ?? undefined,
 		trackedOnly: request.nextUrl.searchParams.get("trackedOnly") ?? undefined,
 		sellability: request.nextUrl.searchParams.get("sellability") ?? undefined,
+		activeState: request.nextUrl.searchParams.get("activeState") ?? undefined,
 		mainSupplierIds: request.nextUrl.searchParams.get("mainSupplierIds") ?? undefined,
 		withoutMainSupplier: request.nextUrl.searchParams.get("withoutMainSupplier") ?? undefined,
 		abcClasses: request.nextUrl.searchParams.get("abcClasses") ?? undefined,

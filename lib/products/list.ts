@@ -96,6 +96,13 @@ export const GetProductsDefaultInputSchema = z.object({
 		.optional()
 		.nullable()
 		.transform((val) => (val ? val.split(",").filter((item): item is "sellable" | "internal" => item === "sellable" || item === "internal") : [])),
+	// Ativos ("active") e/ou inativos ("inactive": `ativo` falso, fora de todos os canais de venda).
+	// Vazio ou as duas opções = todos.
+	activeState: z
+		.string({ invalid_type_error: "Tipo não válido para o filtro de situação do produto." })
+		.optional()
+		.nullable()
+		.transform((val) => (val ? val.split(",").filter((item): item is "active" | "inactive" => item === "active" || item === "inactive") : [])),
 	// Só produtos com rastreamento de estoque ativo: sem isso, quantidade nula vira "sem estoque".
 	trackedOnly: z
 		.string({ invalid_type_error: "Tipo não válido para o filtro de rastreamento." })
@@ -153,6 +160,11 @@ export function buildProductFilterConditions(input: TGetProductsDefaultInput, us
 	if (input.trackedOnly) conditions.push(eq(products.rastreamentoEstoqueAtivo, true));
 	const sellability = new Set(input.sellability ?? []);
 	if (sellability.size === 1) conditions.push(eq(products.vendavel, sellability.has("sellable")));
+	// `ativo` é anulável e nasce verdadeiro: só `false` é inativo.
+	const activeState = new Set(input.activeState ?? []);
+	if (activeState.size === 1) {
+		conditions.push(activeState.has("inactive") ? eq(products.ativo, false) : sql`${products.ativo} IS DISTINCT FROM false`);
+	}
 	if (input.stockStatus && input.stockStatus.length > 0) {
 		const stockConditions = [];
 		for (const status of input.stockStatus) {
@@ -239,6 +251,7 @@ export async function queryProductsList(
 		.select({
 			// Campos do produto
 			productId: products.id,
+			ativo: products.ativo,
 			codigo: products.codigo,
 			nome: products.nome,
 			descricao: products.descricao,
@@ -284,6 +297,7 @@ export async function queryProductsList(
 	// Mesmas colunas em todas as camadas (ABC, corte por resultLimit, página); só a fonte muda.
 	const pickProductFields = <T extends Record<string, any>>(source: T) => ({
 		productId: source.productId,
+		ativo: source.ativo,
 		codigo: source.codigo,
 		nome: source.nome,
 		descricao: source.descricao,
@@ -389,6 +403,7 @@ export async function queryProductsList(
 
 		return {
 			id: row.productId,
+			ativo: row.ativo !== false,
 			codigo: row.codigo,
 			nome: row.nome,
 			descricao: row.descricao,
