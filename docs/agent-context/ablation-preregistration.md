@@ -31,7 +31,7 @@ The prompt is the commit message rewritten as an issue, plus the public names th
 
 ## Replicates
 
-3 per condition per task (18 runs). Worker: `claude -p` (Sonnet), `--permission-mode bypassPermissions`,
+3 per condition per task (18 runs). Worker: `claude -p` (Sonnet), `--permission-mode acceptEdits + allowlist (Read, Edit, Write, search, npm run/test, node --test, npx tsx, read-only git and shell)`,
 `--setting-sources project,local`, no MCP servers, 45-minute timeout, $15 budget per run. Same prompt in every run.
 
 ## Scoring (per run, 0–10)
