@@ -25,7 +25,7 @@
 		"format:check": "oxfmt --check .",
 		"test": "node scripts/checks/run-tests.mjs",
 		"check:conventions": "tsx scripts/checks/check-conventions.ts",
-		"check": "next typegen && npm run typecheck && npm run lint && npm run check:conventions && npm test",
+		"check": "next typegen && npm run typecheck && npm run lint && npm run check:conventions && npm run check:changed-code-tests && npm test",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
@@ -164,7 +164,8 @@
 		"test:chats-inbox": "node --import tsx --test lib/chats/inbox-filters.test.ts lib/chats/burst-coalescer.test.ts",
 		"test:ai-agent": "node --import tsx --test lib/chats/attendance-policy.test.ts lib/ai/providers/warnings.test.ts lib/ai/providers/model-selection.test.ts lib/ai/triage/message-triage.test.ts lib/ai/agent/follow-up-schedule.test.ts lib/chats/ai-presence.test.ts lib/chats/ai-pre-run-failure.test.ts lib/chats/ai-response-validity.test.ts lib/ai/providers/pricing.test.ts lib/ai/agent/spend.test.ts lib/ai/agent/attachment.test.ts lib/ai/agent/turn-validation.test.ts lib/ai/agent/run-memory.test.ts lib/ai/agent/context.test.ts lib/ai/agent/provisioning.test.ts",
 		"test:control-lifecycle": "node --import tsx --test lib/control/lifecycle.test.ts",
-		"test:campaign-events": "node --conditions=react-server --import tsx --import ./lib/campaigns/events/test-env.ts --test lib/campaigns/events/events.test.ts lib/campaigns/engine/triggers.test.ts"
+		"test:campaign-events": "node --conditions=react-server --import tsx --import ./lib/campaigns/events/test-env.ts --test lib/campaigns/events/events.test.ts lib/campaigns/engine/triggers.test.ts",
+		"check:changed-code-tests": "tsx scripts/checks/check-changed-code-tests.ts"
 	},
 	"dependencies": {
 		"@ai-sdk/react": "^4.0.96",

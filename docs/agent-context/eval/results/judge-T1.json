@@ -1,0 +1,74 @@
+{
+ "T1-C-1": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Saves the disconnection to every phone of the WABA before the health check and passes it into resolveNextWhatsappPhoneHealth, the same flow as the reference; tests cover all the new behaviour.",
+  "label": "X914",
+  "judge": 3
+ },
+ "T1-A-1": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 1,
+  "notes": "Wiring is complete with the update inline in the handler, but there is a formatting slip (`}):{`) and the tests skip the healthy-check case.",
+  "label": "X643",
+  "judge": 2.5
+ },
+ "T1-C-3": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Matches the reference flow with a separate recordWhatsappDisconnection helper; the only blemish is a small `as string` cast in pickWhatsappDisconnection.",
+  "label": "X370",
+  "judge": 3
+ },
+ "T1-A-2": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Saves the disconnection inline before the check and passes it into the health resolution; the parser is clean with a nonEmptyString helper, and tests are thorough.",
+  "label": "X366",
+  "judge": 3
+ },
+ "T1-A-3": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Saves the disconnection with one update per phone after listing them through the existing listMetaWhatsappPhones helper; this works and data flows end to end.",
+  "label": "X480",
+  "judge": 3
+ },
+ "T1-B-2": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Complete wiring, writing only to active phones; it changes the existing parser test but adds an ACCOUNT_OFFBOARDED case so the entry.id fallback is still covered.",
+  "label": "X754",
+  "judge": 3
+ },
+ "T1-B-1": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Clean version that matches the reference, with a separate helper that merges only the desconexao key into the metadata, plus good tests.",
+  "label": "X603",
+  "judge": 3
+ },
+ "T1-B-3": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Matches the reference wiring and has thorough tests, including the healthy-check case.",
+  "label": "X647",
+  "judge": 3
+ },
+ "T1-C-2": {
+  "wiring": 1,
+  "conventions": 1,
+  "scope": 1,
+  "notes": "Wired end to end with jsonb_set; it still skips entries whose entry.id is not a string even when waba_info is present, and the new functions sit in an odd spot among the type definitions.",
+  "label": "X620",
+  "judge": 3
+ }
+}

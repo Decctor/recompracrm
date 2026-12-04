@@ -1,0 +1,74 @@
+{
+ "T2-B-2": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 1,
+  "notes": "This candidate is wired end to end: the classifier, lostValidity (excluding managed sales), effects reversal, the accrual guard and a cap set to the last round's actual reversal; however, no accumulation or reversal tests were added.",
+  "label": "X335",
+  "judge": 2.5
+ },
+ "T2-A-3": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 0.5,
+  "notes": "The wiring is complete, with the cap tracked through valorRevertido metadata, but it also changes the shared isBlingValidSaleStatus helper and adds valorRevertido:0 to unrelated reversal branches, and it adds no cashback tests.",
+  "label": "X492",
+  "judge": 2.0
+ },
+ "T2-C-1": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 1,
+  "notes": "The flow is correctly wired, and the re-accrual budget is the amount reversed minus the amount already re-accrued; there are no new tests for the cashback behaviour.",
+  "label": "X522",
+  "judge": 2.5
+ },
+ "T2-A-1": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 0.5,
+  "notes": "The wiring is complete and it adds a canonical-sale test, but it renames the guard across other callers while leaving the old export in place, and `scope !== \"sale\"` can wrongly skip redemptions if scope is ever left undefined.",
+  "label": "X504",
+  "judge": 2.0
+ },
+ "T2-C-2": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 0.5,
+  "notes": "lostValidity is based on the status actually persisted, which is good, but re-accrual ignores the calculated value and uses the reclaimed amount instead; it also renames the guard across files and adds only a comment to the classifier.",
+  "label": "X934",
+  "judge": 2.0
+ },
+ "T2-B-3": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 0.5,
+  "notes": "The flow is correctly wired using the persisted status and a valorEstornado cap, but it renames the guard across callers, adds a redundant name helper, and leaves broken indentation in sync-sales.",
+  "label": "X614",
+  "judge": 2.0
+ },
+ "T2-C-3": {
+  "wiring": 0.5,
+  "conventions": 0.5,
+  "scope": 1,
+  "notes": "lostValidity ignores the managed-channel case, where the persisted status stays CONFIRMADA, so late events would wrongly reverse cashback; everything else is wired, but there are no cashback tests.",
+  "label": "X618",
+  "judge": 2.0
+ },
+ "T2-B-1": {
+  "wiring": 1,
+  "conventions": 0.5,
+  "scope": 1,
+  "notes": "This is a focused change that uses the persisted status for lostValidity and caps re-accrual at the amount reversed; there are no cashback tests, and the `scope !== \"sale\"` check carries a small risk if scope is left undefined.",
+  "label": "X132",
+  "judge": 2.5
+ },
+ "T2-A-2": {
+  "wiring": 0.5,
+  "conventions": 0.5,
+  "scope": 0.5,
+  "notes": "lostValidity has no managed-channel guard, and the new name helper for 'Em aberto' is redundant; there are no cashback tests.",
+  "label": "X110",
+  "judge": 1.5
+ }
+}

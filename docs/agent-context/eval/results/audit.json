@@ -1,0 +1,469 @@
+[
+ {
+  "run": "T1-A-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 4,
+   "Grep": 4,
+   "Edit": 11,
+   "Bash": 2
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 22,
+  "total_cost_usd": 0.35022519999999996,
+  "duration_ms": 56673,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-A-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 3,
+   "Grep": 3,
+   "Edit": 12,
+   "Bash": 6
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 25,
+  "total_cost_usd": 0.45508670000000007,
+  "duration_ms": 81058,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-A-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 4,
+   "Grep": 2,
+   "Edit": 13,
+   "Bash": 2
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 22,
+  "total_cost_usd": 0.35587209999999997,
+  "duration_ms": 70888,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-B-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 4,
+   "Grep": 4,
+   "Edit": 16,
+   "Bash": 2
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 27,
+  "total_cost_usd": 0.31446280000000004,
+  "duration_ms": 219445,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-B-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 5,
+   "Grep": 5,
+   "Edit": 16,
+   "Bash": 6
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 33,
+  "total_cost_usd": 0.4079192,
+  "duration_ms": 289824,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-B-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 3,
+   "Grep": 4,
+   "Edit": 15,
+   "Bash": 7
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 30,
+  "total_cost_usd": 0.3800104,
+  "duration_ms": 313696,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-C-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 3,
+   "Grep": 4,
+   "Bash": 4,
+   "Edit": 18
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 30,
+  "total_cost_usd": 0.3762743,
+  "duration_ms": 233421,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-C-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 5,
+   "Grep": 5,
+   "Edit": 15,
+   "Bash": 2
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 28,
+  "total_cost_usd": 0.29932090000000006,
+  "duration_ms": 175184,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T1-C-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Read": 3,
+   "Grep": 5,
+   "Edit": 13,
+   "Bash": 3
+  },
+  "edits": [
+   "lib/whatsapp/connection-health-policy.test.ts",
+   "lib/whatsapp/connection-health-policy.ts",
+   "lib/whatsapp/connection-health.ts",
+   "services/drizzle/schema/whatsapp-connections.ts"
+  ],
+  "num_turns": 25,
+  "total_cost_usd": 0.3095718,
+  "duration_ms": 280023,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-A-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 7,
+   "Read": 10,
+   "Bash": 2,
+   "Edit": 22
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/cashback/transfer-sale-accumulation.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts",
+   "lib/sales/sale-processing/process-sale-cashback-accumulation.ts"
+  ],
+  "num_turns": 42,
+  "total_cost_usd": 0.6057064000000001,
+  "duration_ms": 112194,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-A-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 8,
+   "Read": 14,
+   "Edit": 21,
+   "Bash": 2
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 46,
+  "total_cost_usd": 0.6237986000000001,
+  "duration_ms": 111661,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-A-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 3,
+   "Read": 7,
+   "Bash": 10,
+   "Edit": 25,
+   "Write": 1
+  },
+  "edits": [
+   "/tmp/edit_unconfirmed.py",
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 47,
+  "total_cost_usd": 0.6790708000000001,
+  "duration_ms": 128816,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-B-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 9,
+   "Read": 9,
+   "Edit": 23,
+   "Bash": 5
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 47,
+  "total_cost_usd": 0.5563595,
+  "duration_ms": 353524,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-B-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 6,
+   "Read": 10,
+   "Bash": 8,
+   "Edit": 17
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 42,
+  "total_cost_usd": 0.5013581,
+  "duration_ms": 385536,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-B-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 10,
+   "Read": 10,
+   "Edit": 30,
+   "Bash": 3
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/cashback/transfer-sale-accumulation.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts",
+   "lib/sales/sale-processing/process-sale-cashback-accumulation.ts"
+  ],
+  "num_turns": 54,
+  "total_cost_usd": 0.5533131,
+  "duration_ms": 228307,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-C-1",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 2,
+   "Read": 9,
+   "Bash": 13,
+   "Edit": 18
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 43,
+  "total_cost_usd": 0.5240558,
+  "duration_ms": 268088,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-C-2",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 9,
+   "Read": 9,
+   "Edit": 30,
+   "Bash": 7
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/cashback/transfer-sale-accumulation.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts",
+   "lib/sales/sale-processing/process-sale-cashback-accumulation.ts"
+  ],
+  "num_turns": 56,
+  "total_cost_usd": 0.6672995999999999,
+  "duration_ms": 288192,
+  "is_error": false,
+  "subtype": "success"
+ },
+ {
+  "run": "T2-C-3",
+  "opened": {},
+  "searched": {},
+  "skills": [],
+  "tools": {
+   "Grep": 4,
+   "Read": 9,
+   "Bash": 6,
+   "Edit": 19
+  },
+  "edits": [
+   "lib/campaigns/events/events.test.ts",
+   "lib/cashback/accumulation.ts",
+   "lib/cashback/reverse-sale-cashback.ts",
+   "lib/data-collecting-v2/effects.ts",
+   "lib/data-collecting-v2/process-integrated-sale-confirmation.ts",
+   "lib/data-collecting-v2/sync-sales.ts",
+   "lib/data-collecting-v2/types.ts",
+   "lib/data-connectors/bling/mappers.test.ts",
+   "lib/data-connectors/bling/mappers.ts"
+  ],
+  "num_turns": 39,
+  "total_cost_usd": 0.4522252000000001,
+  "duration_ms": 284768,
+  "is_error": false,
+  "subtype": "success"
+ }
+]
