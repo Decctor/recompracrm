@@ -183,7 +183,7 @@ function BairrosChipInput({ values, autoFocus, onAdd, onRemove }: BairrosChipInp
 						id="location-bairros"
 						autoFocus={autoFocus}
 						value={draft}
-						placeholder="Ex: Pinheiros — pressione Enter para adicionar"
+						placeholder="Ex.: Pinheiros (Enter para adicionar)"
 						onChange={(e) => setDraft(e.target.value)}
 						onKeyDown={(e) => {
 							if (e.key === "Enter") {

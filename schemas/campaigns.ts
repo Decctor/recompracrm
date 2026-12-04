@@ -8,6 +8,7 @@ import {
 	RecurrenceFrequencyEnum,
 	TimeDurationUnitsEnum,
 	CustomFieldFilterOperatorEnum,
+	CampaignClientMetricEnum,
 } from "./enums";
 
 export const CampaignFilterLogicOperatorEnum = z.enum(["AND", "OR", "NOT"], {
@@ -128,6 +129,58 @@ export const CampaignCustomFieldFilterConfigSchema = z
 	});
 export type TCampaignCustomFieldFilterConfig = z.infer<typeof CampaignCustomFieldFilterConfigSchema>;
 
+// Faixa numérica sobre uma métrica do cliente; limites inclusivos, ao menos um deles. Quem não tem
+// o dado (ticket médio de quem nunca comprou, saldo de quem não está no clube) não satisfaz
+// nenhuma faixa — "nunca comprou" é TOTAL_PEDIDOS com máximo 0.
+export const CampaignClientMetricFilterConfigSchema = z
+	.object({
+		metrica: CampaignClientMetricEnum,
+		minimo: z
+			.number({
+				required_error: "Mínimo do filtro não informado.",
+				invalid_type_error: "Tipo não válido para o mínimo do filtro.",
+			})
+			.min(0, "O mínimo do filtro não pode ser negativo.")
+			.optional()
+			.nullable(),
+		maximo: z
+			.number({
+				required_error: "Máximo do filtro não informado.",
+				invalid_type_error: "Tipo não válido para o máximo do filtro.",
+			})
+			.min(0, "O máximo do filtro não pode ser negativo.")
+			.optional()
+			.nullable(),
+	})
+	.superRefine((value, ctx) => {
+		const hasMin = typeof value.minimo === "number";
+		const hasMax = typeof value.maximo === "number";
+		if (!hasMin && !hasMax) {
+			ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Informe o mínimo, o máximo ou os dois.", path: ["minimo"] });
+		}
+		if (hasMin && hasMax && (value.minimo as number) > (value.maximo as number)) {
+			ctx.addIssue({ code: z.ZodIssueCode.custom, message: "O mínimo não pode ser maior que o máximo.", path: ["maximo"] });
+		}
+	});
+export type TCampaignClientMetricFilterConfig = z.infer<typeof CampaignClientMetricFilterConfigSchema>;
+
+// Cliente com ao menos uma das tags. "Sem a tag" é a mesma condição dentro de um grupo NÃO.
+export const CampaignTagFilterConfigSchema = z.object({
+	tagIds: z
+		.array(
+			z.string({
+				required_error: "Tag do filtro não informada.",
+				invalid_type_error: "Tipo não válido para a tag do filtro.",
+			}),
+			{
+				required_error: "Tags do filtro não informadas.",
+				invalid_type_error: "Tipo não válido para as tags do filtro.",
+			},
+		)
+		.min(1, "Selecione ao menos uma tag para o filtro."),
+});
+export type TCampaignTagFilterConfig = z.infer<typeof CampaignTagFilterConfigSchema>;
+
 export const CampaignFilterConditionSchema = z.discriminatedUnion("tipo", [
 	z.object({
 		id: z
@@ -158,6 +211,26 @@ export const CampaignFilterConditionSchema = z.discriminatedUnion("tipo", [
 			.optional(),
 		tipo: z.literal("CAMPO_PERSONALIZADO"),
 		configuracao: CampaignCustomFieldFilterConfigSchema,
+	}),
+	z.object({
+		id: z
+			.string({
+				required_error: "ID da condição do filtro não informado.",
+				invalid_type_error: "Tipo não válido para o ID da condição do filtro.",
+			})
+			.optional(),
+		tipo: z.literal("METRICA_CLIENTE"),
+		configuracao: CampaignClientMetricFilterConfigSchema,
+	}),
+	z.object({
+		id: z
+			.string({
+				required_error: "ID da condição do filtro não informado.",
+				invalid_type_error: "Tipo não válido para o ID da condição do filtro.",
+			})
+			.optional(),
+		tipo: z.literal("TAG"),
+		configuracao: CampaignTagFilterConfigSchema,
 	}),
 ]);
 export type TCampaignFilterCondition = z.infer<typeof CampaignFilterConditionSchema>;

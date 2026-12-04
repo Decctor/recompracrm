@@ -12,8 +12,8 @@ import type { TGetCampaignGraphInput, TGetCampaignGraphOutput } from "@/app/api/
 import type { TGetCampaignStatsOverallInput, TGetCampaignStatsOverallOutput } from "@/app/api/campaigns/stats/overall/route";
 import type { TGetCampaignSurveyResultsOutput } from "@/app/api/campaigns/surveys/results/route";
 import type { TGetCampaignRankingInput, TGetCampaignRankingOutput } from "@/app/api/campaigns/stats/ranking/route";
-import { useQuery } from "@tanstack/react-query";
-import axios from "axios";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import axios, { isAxiosError } from "axios";
 import { useState } from "react";
 import { useDebounceMemo } from "../hooks/use-debounce";
 import type { TPreviewSegmentationAudienceOutput } from "@/app/api/campaigns/utils/preview-segmentation-audience/route";
@@ -374,6 +374,10 @@ export function useCampaignUtilPreviewAudience(input: TPreviewAudienceInput) {
 		queryKey: ["campaign-util-preview-audience", input],
 		queryFn: async () => await fetchCampaignUtilPreviewAudience(input),
 		staleTime: 30_000,
+		// Mantém o número anterior enquanto recalcula: a cada filtro, a prévia não pisca em "carregando".
+		placeholderData: keepPreviousData,
+		// Árvore recusada (400) não melhora com nova tentativa; só erro de rede/servidor tenta de novo.
+		retry: (failureCount, error) => !(isAxiosError(error) && (error.response?.status ?? 500) < 500) && failureCount < 2,
 	});
 }
 

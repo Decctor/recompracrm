@@ -57,7 +57,7 @@ export default function CustomFieldEditor({ initialValue, onConfirm, closeModal 
 	return (
 		<ResponsiveMenu
 			menuTitle="CAMPO PERSONALIZADO"
-			menuDescription="Filtre clientes pela resposta gravada num campo de escolha — respostas de pesquisa ou dados do cadastro."
+			menuDescription="Filtre clientes pela resposta gravada num campo de escolha: respostas de pesquisa ou dados do cadastro."
 			menuActionButtonText="CONFIRMAR"
 			menuCancelButtonText="CANCELAR"
 			actionFunction={handleConfirm}
@@ -101,13 +101,7 @@ export default function CustomFieldEditor({ initialValue, onConfirm, closeModal 
 					<Label className="text-sm font-medium tracking-tight text-foreground/80">CONDIÇÃO</Label>
 					<div className="flex flex-wrap items-center gap-2">
 						{OPERATOR_ORDER.map((option) => (
-							<Button
-								key={option}
-								type="button"
-								variant={operador === option ? "brand" : "outline"}
-								size="sm"
-								onClick={() => setOperador(option)}
-							>
+							<Button key={option} type="button" variant={operador === option ? "brand" : "outline"} size="sm" onClick={() => setOperador(option)}>
 								{CUSTOM_FIELD_FILTER_OPERATOR_LABELS[option]}
 							</Button>
 						))}

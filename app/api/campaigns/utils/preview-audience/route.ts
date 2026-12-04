@@ -41,7 +41,6 @@ async function previewAudience({ input, session }: { input: TPreviewAudienceInpu
 			bySegment: preview.bySegment,
 			totalClients: preview.totalClients,
 			clientsWithoutRfm: preview.clientsWithoutRfm,
-			matchedClientIds: preview.clientIds,
 		},
 		message: "Audiência pré-visualizada com sucesso.",
 	};

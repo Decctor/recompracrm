@@ -23,6 +23,16 @@ export type TCampaignTriggerTypeEnum = z.infer<typeof CampaignTriggerTypeEnum>;
 // (docs/dev-planning/survey-campaigns-plan.md §9). IGUAL em ESCOLHA_MULTIPLA = "contém ao menos um".
 export const CustomFieldFilterOperatorEnum = z.enum(["IGUAL", "DIFERENTE", "PREENCHIDO", "NAO_PREENCHIDO"]);
 export type TCustomFieldFilterOperatorEnum = z.infer<typeof CustomFieldFilterOperatorEnum>;
+// Métricas do filtro de audiência por faixa numérica (lib/campaigns/audience-sql.ts). Todas são
+// lidas de colunas mantidas a cada venda (ou do saldo do clube): nenhuma soma vendas na hora.
+export const CampaignClientMetricEnum = z.enum(
+	["TOTAL_PEDIDOS", "VALOR_TOTAL", "TICKET_MEDIO", "DIAS_DESDE_ULTIMA_COMPRA", "DIAS_DESDE_PRIMEIRA_COMPRA", "SALDO_CASHBACK"],
+	{
+		required_error: "Métrica do filtro não informada.",
+		invalid_type_error: "Tipo não válido para a métrica do filtro.",
+	},
+);
+export type TCampaignClientMetricEnum = z.infer<typeof CampaignClientMetricEnum>;
 // Como uma resposta de pesquisa foi correlacionada ao envio: PAYLOAD (Meta, exato), CONTEXTO
 // (wamid citado), TEXTO (gateway interno: rótulo do botão contra o último envio ao cliente).
 export const SurveyReplySourceEnum = z.enum(["PAYLOAD", "CONTEXTO", "TEXTO"]);

@@ -1,7 +1,8 @@
 import { type DBTransaction, db } from "@/services/drizzle";
-import { clientCustomFieldValues, clients, customFields, productClientReferences } from "@/services/drizzle/schema";
-import type { TCampaignFilterCondition, TCampaignFilterTreeNode, TCampaignFilters } from "@/schemas/campaigns";
-import { and, count, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { clients, customFields } from "@/services/drizzle/schema";
+import type { TCampaignFilters } from "@/schemas/campaigns";
+import { buildCampaignFilterCondition, collectCustomFieldIds } from "@/lib/campaigns/audience-sql";
+import { and, count, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 type TCampaignAudienceExecutor = typeof db | DBTransaction;
 
@@ -14,9 +15,8 @@ type TResolveCampaignAudienceClientIdsParams = {
 	 * Restringe a resolução a estes clientes. Quem só precisa saber se UM cliente pertence à
 	 * audiência (gatilhos de venda no POI e na ingestão) não deve materializar a organização
 	 * inteira — antes, cada venda baixava todos os ids da org uma vez por campanha, e isso era a
-	 * maior fonte de egress do banco. Toda folha da árvore é interseccionada com este conjunto;
-	 * como ∩, ∪ e "universo menos filho" distribuem sobre a interseção, o resultado é exatamente
-	 * `audiência completa ∩ restrição` — pertencimento idêntico para qualquer cliente restrito.
+	 * maior fonte de egress do banco. A restrição entra no mesmo WHERE do predicado da árvore, então
+	 * o resultado é exatamente `audiência completa ∩ restrição`.
 	 * Ausente = audiência completa (expansão de disparo, preview, públicos da Meta).
 	 */
 	restrictToClientIds?: string[] | null;
@@ -26,7 +26,6 @@ type TCampaignAudiencePreview = {
 	totalClients: number;
 	bySegment: Record<string, number>;
 	clientsWithoutRfm: number;
-	clientIds: string[];
 };
 
 type TCampaignAudienceSource = {
@@ -35,32 +34,8 @@ type TCampaignAudienceSource = {
 	filtros?: TCampaignFilters | null;
 };
 
-type TCampaignAudienceResolutionContext = {
-	executor: TCampaignAudienceExecutor;
-	organizationId: string;
-	// Null = sem restrição. Nunca vazio aqui: o chamador curto-circuita antes de consultar.
-	restrictToClientIds: string[] | null;
-	allOrganizationClientIdsPromise?: Promise<string[]>;
-};
-
-function clientIdRestriction(context: Pick<TCampaignAudienceResolutionContext, "restrictToClientIds">) {
-	return context.restrictToClientIds ? [inArray(clients.id, context.restrictToClientIds)] : [];
-}
-
 function uniqueNonEmptyStrings(values: Array<string | null | undefined>) {
 	return Array.from(new Set(values.map((value) => value?.trim()).filter((value): value is string => !!value)));
-}
-
-function intersectSets(left: Set<string>, right: Set<string>) {
-	return new Set(Array.from(left).filter((value) => right.has(value)));
-}
-
-function unionSets(sets: Set<string>[]) {
-	const result = new Set<string>();
-	for (const set of sets) {
-		for (const value of set) result.add(value);
-	}
-	return result;
 }
 
 async function mapWithConcurrency<TInput, TOutput>(items: TInput[], concurrency: number, mapper: (item: TInput) => Promise<TOutput>) {
@@ -72,187 +47,55 @@ async function mapWithConcurrency<TInput, TOutput>(items: TInput[], concurrency:
 	return results;
 }
 
-function isEffectivelyEmptyFilters(filters: TCampaignFilters | null | undefined) {
+function isEffectivelyEmptyFilters(filters: TCampaignFilters | null | undefined): filters is null | undefined {
 	return !filters || filters.itens.length === 0;
 }
 
-async function getAllOrganizationClientIds(context: TCampaignAudienceResolutionContext) {
-	if (!context.allOrganizationClientIdsPromise) {
-		context.allOrganizationClientIdsPromise = context.executor
-			.select({ id: clients.id })
-			.from(clients)
-			.where(and(eq(clients.organizacaoId, context.organizationId), ...clientIdRestriction(context)))
-			.then((rows) => rows.map((row) => row.id));
-	}
-
-	return context.allOrganizationClientIdsPromise;
-}
-
-async function getSegmentedClientIds({ segmentations, context }: { segmentations: string[]; context: TCampaignAudienceResolutionContext }) {
-	if (segmentations.length === 0) return getAllOrganizationClientIds(context);
-
-	const rows = await context.executor
-		.select({ id: clients.id })
-		.from(clients)
-		.where(and(eq(clients.organizacaoId, context.organizationId), inArray(clients.analiseRFMTitulo, segmentations), ...clientIdRestriction(context)));
-
-	return rows.map((row) => row.id);
-}
-
-async function resolveConditionClientIds(condition: TCampaignFilterCondition, context: TCampaignAudienceResolutionContext) {
-	if (condition.tipo === "LOCALIZAÇÃO") {
-		const conditions = [eq(clients.organizacaoId, context.organizationId), ...clientIdRestriction(context)];
-		if (condition.configuracao.estados?.length) conditions.push(inArray(clients.localizacaoEstado, condition.configuracao.estados));
-		if (condition.configuracao.cidades?.length) conditions.push(inArray(clients.localizacaoCidade, condition.configuracao.cidades));
-		if (condition.configuracao.bairros?.length) conditions.push(inArray(clients.localizacaoBairro, condition.configuracao.bairros));
-
-		const rows = await context.executor
-			.select({ id: clients.id })
-			.from(clients)
-			.where(and(...conditions));
-
-		return new Set(rows.map((row) => row.id));
-	}
-
-	if (condition.tipo === "CAMPO_PERSONALIZADO") {
-		return resolveCustomFieldConditionClientIds(condition.configuracao, context);
-	}
-
-	const rows = await context.executor
-		.select({ clientId: productClientReferences.clienteId })
-		.from(productClientReferences)
-		.where(
-			and(
-				eq(productClientReferences.organizacaoId, context.organizationId),
-				eq(productClientReferences.produtoId, condition.configuracao.produtoId),
-				eq(productClientReferences.janela, condition.configuracao.janela),
-				gt(productClientReferences.rankingValor, 0),
-				lte(productClientReferences.rankingValor, condition.configuracao.top),
-				...(context.restrictToClientIds ? [inArray(productClientReferences.clienteId, context.restrictToClientIds)] : []),
-			),
-		);
-
-	return new Set(rows.map((row) => row.clientId));
-}
-
 /**
- * Campo personalizado de escolha (docs/dev-planning/survey-campaigns-plan.md §9.1). O tipo do
- * campo decide o SQL sobre o jsonb `valor`: string em ESCOLHA_UNICA, array em ESCOLHA_MULTIPLA.
- * PREENCHIDO = existe linha; NAO_PREENCHIDO = universo menos quem tem linha (como o grupo NOT).
+ * Predicado completo da audiência sobre `clients`: organização, restrição, segmentações RFM e a
+ * árvore de filtros compilada (lib/campaigns/audience-sql.ts). A única leitura extra é o tipo dos
+ * campos personalizados citados, e só quando a árvore cita algum.
  */
-async function resolveCustomFieldConditionClientIds(
-	configuracao: Extract<TCampaignFilterCondition, { tipo: "CAMPO_PERSONALIZADO" }>["configuracao"],
-	context: TCampaignAudienceResolutionContext,
-) {
-	const field = await context.executor.query.customFields.findFirst({
-		where: and(eq(customFields.id, configuracao.campoId), eq(customFields.organizacaoId, context.organizationId)),
-		columns: { id: true, tipo: true },
-	});
-	// Campo apagado/de outra organização: ninguém satisfaz, e a negação vale para todos.
-	if (!field) {
-		return configuracao.operador === "NAO_PREENCHIDO" ? new Set(await getAllOrganizationClientIds(context)) : new Set<string>();
-	}
-
-	const baseConditions = [
-		eq(clientCustomFieldValues.organizacaoId, context.organizationId),
-		eq(clientCustomFieldValues.campoId, field.id),
-		...(context.restrictToClientIds ? [inArray(clientCustomFieldValues.clienteId, context.restrictToClientIds)] : []),
-	];
-
-	if (configuracao.operador === "PREENCHIDO" || configuracao.operador === "NAO_PREENCHIDO") {
-		const rows = await context.executor
-			.select({ clientId: clientCustomFieldValues.clienteId })
-			.from(clientCustomFieldValues)
-			.where(and(...baseConditions));
-		const filled = new Set(rows.map((row) => row.clientId));
-		if (configuracao.operador === "PREENCHIDO") return filled;
-		const universe = new Set(await getAllOrganizationClientIds(context));
-		for (const clientId of filled) universe.delete(clientId);
-		return universe;
-	}
-
-	const valores = configuracao.valores.map((valor) => valor.trim()).filter(Boolean);
-	if (valores.length === 0) return new Set<string>();
-	const matchesValues =
-		field.tipo === "ESCOLHA_MULTIPLA"
-			? sql`${clientCustomFieldValues.valor} ?| ${valores}::text[]`
-			: sql`(${clientCustomFieldValues.valor} #>> '{}') IN (${sql.join(
-					valores.map((valor) => sql`${valor}`),
-					sql`, `,
-				)})`;
-
-	const rows = await context.executor
-		.select({ clientId: clientCustomFieldValues.clienteId })
-		.from(clientCustomFieldValues)
-		.where(and(...baseConditions, configuracao.operador === "IGUAL" ? matchesValues : sql`NOT (${matchesValues})`));
-	return new Set(rows.map((row) => row.clientId));
-}
-
-async function resolveFilterNodeClientIds(
-	node: TCampaignFilters | TCampaignFilterTreeNode,
-	context: TCampaignAudienceResolutionContext,
-): Promise<Set<string>> {
-	if (node.tipo === "CONDICAO") {
-		return resolveConditionClientIds(node.condicao, context);
-	}
-
-	if (node.itens.length === 0) {
-		return new Set(await getAllOrganizationClientIds(context));
-	}
-
-	if (node.operador === "NOT") {
-		const universe = new Set(await getAllOrganizationClientIds(context));
-		const [child] = node.itens;
-		if (!child) return universe;
-		const childSet = await resolveFilterNodeClientIds(child, context);
-		for (const clientId of childSet) universe.delete(clientId);
-		return universe;
-	}
-
-	const childSets = await Promise.all(node.itens.map((child) => resolveFilterNodeClientIds(child, context)));
-	if (childSets.length === 0) return new Set(await getAllOrganizationClientIds(context));
-
-	if (node.operador === "OR") {
-		return unionSets(childSets);
-	}
-
-	let result = childSets[0] ?? new Set<string>();
-	for (let index = 1; index < childSets.length; index += 1) {
-		result = intersectSets(result, childSets[index] ?? new Set<string>());
-	}
-	return result;
-}
-
-export async function resolveCampaignAudienceClientIds({
+export async function buildCampaignAudienceWhere({
 	executor = db,
 	organizationId,
 	segmentations,
 	filters,
 	restrictToClientIds,
 }: TResolveCampaignAudienceClientIdsParams) {
-	// Restrição vazia = audiência vazia por construção; não vale nenhuma consulta.
-	if (restrictToClientIds && restrictToClientIds.length === 0) return [];
+	const conditions: SQL[] = [eq(clients.organizacaoId, organizationId)];
+	if (restrictToClientIds) conditions.push(inArray(clients.id, restrictToClientIds));
 
 	const normalizedSegmentations = uniqueNonEmptyStrings(segmentations ?? []);
-	const context: TCampaignAudienceResolutionContext = {
-		executor,
-		organizationId,
-		restrictToClientIds: restrictToClientIds ?? null,
-	};
+	if (normalizedSegmentations.length > 0) conditions.push(inArray(clients.analiseRFMTitulo, normalizedSegmentations));
 
-	// O universo só é materializado quando é a base (sem segmentação) ou quando a árvore de
-	// filtros o exige (nó vazio / NOT) — com segmentação e sem filtros ele era baixado e descartado.
-	const [segmentationClientIds, filterClientIds] = await Promise.all([
-		normalizedSegmentations.length > 0
-			? getSegmentedClientIds({ segmentations: normalizedSegmentations, context })
-			: Promise.resolve<string[] | null>(null),
-		isEffectivelyEmptyFilters(filters) ? Promise.resolve<Set<string> | null>(null) : resolveFilterNodeClientIds(filters as TCampaignFilters, context),
-	]);
+	if (!isEffectivelyEmptyFilters(filters)) {
+		const customFieldIds = collectCustomFieldIds(filters);
+		const customFieldRows =
+			customFieldIds.length > 0
+				? await executor
+						.select({ id: customFields.id, tipo: customFields.tipo })
+						.from(customFields)
+						.where(and(eq(customFields.organizacaoId, organizationId), inArray(customFields.id, customFieldIds)))
+				: [];
+		conditions.push(
+			buildCampaignFilterCondition(filters, {
+				organizationId,
+				customFieldTypes: new Map(customFieldRows.map((row) => [row.id, row.tipo])),
+			}),
+		);
+	}
 
-	const baseSet = segmentationClientIds ? new Set(segmentationClientIds) : new Set(await getAllOrganizationClientIds(context));
-	if (!filterClientIds) return Array.from(baseSet);
+	return and(...conditions) as SQL;
+}
 
-	return Array.from(intersectSets(baseSet, filterClientIds));
+export async function resolveCampaignAudienceClientIds(params: TResolveCampaignAudienceClientIdsParams) {
+	// Restrição vazia = audiência vazia por construção; não vale nenhuma consulta.
+	if (params.restrictToClientIds && params.restrictToClientIds.length === 0) return [];
+	const executor = params.executor ?? db;
+	const where = await buildCampaignAudienceWhere(params);
+	const rows = await executor.select({ id: clients.id }).from(clients).where(where);
+	return rows.map((row) => row.id);
 }
 
 /**
@@ -351,39 +194,29 @@ export function campaignAudienceHasClient(audiencesByCampaignId: Map<string, Set
 }
 
 export async function countCampaignAudienceClients(params: TResolveCampaignAudienceClientIdsParams) {
-	const clientIds = await resolveCampaignAudienceClientIds(params);
-	return clientIds.length;
+	if (params.restrictToClientIds && params.restrictToClientIds.length === 0) return 0;
+	const executor = params.executor ?? db;
+	const [row] = await executor
+		.select({ qty: count() })
+		.from(clients)
+		.where(await buildCampaignAudienceWhere(params));
+	return Number(row?.qty ?? 0);
 }
 
+/** Contagem por segmento direto no banco: a prévia não baixa nenhum id. */
 export async function previewCampaignAudience({
 	executor = db,
 	organizationId,
 	segmentations,
 	filters,
 }: TResolveCampaignAudienceClientIdsParams): Promise<TCampaignAudiencePreview> {
-	const clientIds = await resolveCampaignAudienceClientIds({
-		executor,
-		organizationId,
-		segmentations,
-		filters,
-	});
-
-	if (clientIds.length === 0) {
-		return {
-			totalClients: 0,
-			bySegment: {},
-			clientsWithoutRfm: 0,
-			clientIds: [],
-		};
-	}
-
 	const grouped = await executor
 		.select({
 			titulo: clients.analiseRFMTitulo,
 			qty: count(),
 		})
 		.from(clients)
-		.where(and(eq(clients.organizacaoId, organizationId), inArray(clients.id, clientIds)))
+		.where(await buildCampaignAudienceWhere({ executor, organizationId, segmentations, filters }))
 		.groupBy(clients.analiseRFMTitulo);
 
 	const bySegment: Record<string, number> = {};
@@ -401,10 +234,5 @@ export async function previewCampaignAudience({
 		bySegment[row.titulo] = qty;
 	}
 
-	return {
-		totalClients,
-		bySegment,
-		clientsWithoutRfm,
-		clientIds,
-	};
+	return { totalClients, bySegment, clientsWithoutRfm };
 }
