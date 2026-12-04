@@ -4,6 +4,7 @@ import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Switch } from "@/components/ui/switch";
 import { getErrorMessage } from "@/lib/errors";
 import { formatNameAsInitials } from "@/lib/formatting";
@@ -82,7 +83,7 @@ export default function HandoffBlock({ state, updateHandoffSettings }: HandoffBl
 		<div className="flex w-full flex-col gap-4">
 			{!transferEnabled ? (
 				<p className="text-xs text-muted-foreground">
-					A transferência para atendente está desligada em "O que o agente pode consultar". A configuração abaixo só vale quando ela estiver habilitada.
+					A transferência para atendente está desligada em "O que o agente pode fazer". A configuração abaixo só vale quando ela estiver habilitada.
 				</p>
 			) : null}
 
@@ -122,13 +123,16 @@ export default function HandoffBlock({ state, updateHandoffSettings }: HandoffBl
 				) : null}
 
 				{inList.length === 0 ? (
-					<div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-						<TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-						<span>
-							Ninguém na lista: quando o agente transferir, a conversa vai para a fila da equipe, sem responsável, e o cliente é avisado de que alguém vai
-							continuar o atendimento.
-						</span>
-					</div>
+					<Callout.Root tone="warning">
+						<Callout.Title>
+							<TriangleAlert className="size-3.5" />
+							Ninguém na lista
+						</Callout.Title>
+						<Callout.Description>
+							Quando o agente transferir, a conversa vai para a fila da equipe, sem responsável, e o cliente é avisado de que alguém vai continuar o
+							atendimento.
+						</Callout.Description>
+					</Callout.Root>
 				) : null}
 
 				{withoutPermission.length > 0 ? (

@@ -112,6 +112,7 @@ export const appRoutes = {
 		stats: () => "/dashboard/conversations/stats",
 	},
 	channels: {
+		aiAgent: () => "/dashboard/channels/ai-agent",
 		paidMedia: () => "/dashboard/channels/paid-media",
 		visualKits: () => "/dashboard/channels/visual-kits",
 		newVisualKit: () => "/dashboard/channels/visual-kits/new",

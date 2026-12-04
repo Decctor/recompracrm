@@ -36,6 +36,7 @@ export const dashboardCapabilities = {
 	sellers: "sellers",
 	partners: "partners",
 	whatsapp: "whatsapp",
+	aiAgent: "aiAgent",
 	pointOfInteraction: "pointOfInteraction",
 	store: "store",
 	paidMedia: "paidMedia",
@@ -119,6 +120,10 @@ export function canAccessDashboardCapability(capability: TDashboardCapability, c
 			return permissions.empresa.visualizar;
 		case "whatsapp":
 			return organization.configuracao.recursos.hubAtendimentos.acesso && permissions.atendimentos.visualizar;
+		// Agente de IA: recurso do plano (o mesmo que os webhooks checam antes de executar) e ver a
+		// empresa, como o GET do agente. Editar exige empresa.editar, checado na página e no PUT.
+		case "aiAgent":
+			return organization.configuracao.recursos.iaAtendimento.acesso && permissions.empresa.visualizar;
 		case "store":
 			return erp;
 		case "paidMedia":
