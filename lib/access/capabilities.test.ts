@@ -29,11 +29,11 @@ function createContext({
 	} as TCapabilityContext;
 }
 
-test("shows sales results only for results viewers in ERP organizations", () => {
+test("shows sales results to results viewers whether or not the organization has the ERP", () => {
 	assert.equal(canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true })), true);
 	assert.equal(
 		canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true, erpEnabled: false })),
-		false,
+		true,
 	);
 	assert.equal(canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: false })), false);
 });

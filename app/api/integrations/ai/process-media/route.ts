@@ -12,7 +12,7 @@ const ProcessMediaInputSchema = z.object({
 	mediaType: z.enum(["IMAGEM", "VIDEO", "AUDIO", "DOCUMENTO"]),
 });
 
-export type ProcessMediaInput = z.infer<typeof ProcessMediaInputSchema>;
+export type TProcessMediaInput = z.infer<typeof ProcessMediaInputSchema>;
 
 const ProcessMediaOutputSchema = z.union([
 	z.object({
