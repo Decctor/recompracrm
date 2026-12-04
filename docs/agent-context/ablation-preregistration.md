@@ -46,6 +46,13 @@ no paths outside the code, run ids shuffled) and scores 0–3: wiring beyond the
 (persistence/effects actually call the new logic), repository conventions (code English / data Portuguese,
 Portuguese user text, no stray changes), and scope discipline.
 
+### Amendment (before the first replicate)
+
+Calibration on the untouched baselines: the hidden files already contain tests that pass before the feature
+(T1 6/11, T2 8/14), and so do some stress tests (T1 1/5, T2 2/4). The hidden and stress fractions are therefore
+`(passing − baseline passing) / (total − baseline passing)`, clipped to [0, 1]. A run that breaks a test that
+passed before loses that credit. Nothing else changes.
+
 ## Prune rule
 
 `Score(X) = median_T1(X) + median_T2(X)`, range 0–20.
