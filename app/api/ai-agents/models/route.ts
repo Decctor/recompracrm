@@ -76,9 +76,8 @@ async function getAiAgentModelsRoute(_request: NextRequest) {
 	if (!session.membership.organizacao.configuracao?.recursos?.iaAtendimento?.acesso) {
 		throw new createHttpError.Forbidden("O recurso de atendimento com IA não está disponível no plano da sua organização.");
 	}
-	if (!session.membership.permissoes.empresa.editar) {
-		throw new createHttpError.Forbidden("Você não tem permissão para configurar o agente de IA.");
-	}
+	// Preço por token é custo da plataforma, não da loja: só o admin escolhe modelo.
+	if (!session.user.admin) throw new createHttpError.Forbidden("Somente a equipe da plataforma escolhe o modelo do agente.");
 
 	const result = await getAiAgentModels();
 	return NextResponse.json(result);

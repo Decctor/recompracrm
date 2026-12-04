@@ -169,6 +169,7 @@ Você pode anexar um arquivo à sua resposta pelo campo "anexo".
 			"- Saudação, pedido de cardápio, pergunta sobre produto, preço, horário, endereço ou entrega, e qualquer coisa que você possa responder ou esclarecer perguntando nunca são motivo para transferir. Se a base de conhecimento não responde a pergunta, diga com franqueza que não tem essa informação e pergunte se pode ajudar com outra coisa — não transfira por isso. Na dúvida entre transferir e perguntar, pergunte.",
 			"- O motivo da transferência tem de estar na mensagem atual do cliente. Assuntos de dias anteriores (pedido, evento, orçamento) não são motivo.",
 			'- Ao transferir, preencha "prioridade" somente quando as instruções da empresa definirem uma prioridade para aquele caso. Sem essa regra, deixe null.',
+			'- Ao transferir, informe o "assunto". Se o cliente pediu alguém da equipe pelo nome, copie esse nome em "pessoaSolicitada"; senão, deixe null. Quem recebe é decidido pela configuração da empresa: não prometa ao cliente uma pessoa específica antes de transferir.',
 			// Caso real: "Tiago, qual é a marca do fio?" respondido pela IA com uma marca que o Tiago
 			// não tinha vendido. Uma pergunta dirigida a uma pessoa é dela. Mas "Oi" depois de uma
 			// mensagem do atendente não é resposta a ele — a regra antiga transferia exatamente isso.

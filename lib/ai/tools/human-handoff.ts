@@ -1,4 +1,4 @@
-import { ChatAssignmentPriorityEnum } from "@/schemas/enums";
+import { AiAgentHandoffSubjectEnum, ChatAssignmentPriorityEnum } from "@/schemas/enums";
 import z from "zod";
 import { transferChatToHuman } from "../agent/transfer-to-human";
 import { defineAgentTool } from "./define-tool";
@@ -32,6 +32,19 @@ além de avisá-lo de que um atendente vai continuar.`,
 			.describe(
 				"Prioridade do atendimento na fila da equipe. Preencha somente quando as instruções da empresa definirem uma prioridade para este caso; caso contrário, null.",
 			),
+		// Chave das regras "assunto → pessoa" da organização. Opcional: sem ele, vale a lista.
+		assunto: AiAgentHandoffSubjectEnum.nullable()
+			.optional()
+			.describe(
+				"Assunto da transferência: RECLAMACAO (problema, insatisfação, troca ou reembolso), ORCAMENTO_OU_PEDIDO (fechar compra ou orçamento), NEGOCIACAO (desconto, condição ou preço especial), PEDIU_ATENDENTE (cliente pediu uma pessoa) ou OUTRO.",
+			),
+		pessoaSolicitada: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				'Nome da pessoa da equipe que o cliente pediu explicitamente, como ele escreveu (ex.: "Roberto"). null se ele não pediu ninguém pelo nome.',
+			),
 	}),
 	async execute(input, context) {
 		// No playground não há atendente real para receber o chat de teste: simulamos o
@@ -40,7 +53,13 @@ além de avisá-lo de que um atendente vai continuar.`,
 			return {
 				success: true,
 				message: "Transferência simulada (playground). Em produção, o atendimento seria transferido a um atendente humano.",
-				result: { simulado: true, motivo: input.motivo, prioridade: input.prioridade ?? null },
+				result: {
+					simulado: true,
+					motivo: input.motivo,
+					prioridade: input.prioridade ?? null,
+					assunto: input.assunto ?? null,
+					pessoaSolicitada: input.pessoaSolicitada ?? null,
+				},
 			};
 		}
 
@@ -58,20 +77,33 @@ além de avisá-lo de que um atendente vai continuar.`,
 		// Antes de gravar: o vigia da run não pode ler a posse que esta transferência acabou de
 		// tirar da IA como um humano assumindo (ver `watchForStaleRun`).
 		context.effects.handoffStarted = true;
-		const { atendimentoId, usuarioDestinoNome } = await transferChatToHuman({
+		const { atendimentoId, usuarioDestinoNome, criterio } = await transferChatToHuman({
 			db: context.db,
 			organizacaoId: context.organizacaoId,
 			chatId: context.chat.id,
 			motivo: input.motivo,
 			resumoConversa: input.resumoConversa,
+			transferencia: context.capacidades.transferencia,
+			assunto: input.assunto ?? null,
+			pessoaSolicitada: input.pessoaSolicitada ?? null,
 			prioridade: input.prioridade ?? null,
 		});
 		if (atendimentoId) context.effects.handoffAttendanceId = atendimentoId;
 
+		// Na fila não há nome para prometer: o aviso ao cliente fica genérico.
+		if (!usuarioDestinoNome) {
+			return {
+				success: true,
+				message:
+					"Atendimento enviado para a fila da equipe. Avise o cliente de que alguém da equipe vai continuar o atendimento, sem prometer prazo nem citar nomes.",
+				result: { atendimentoId, criterio },
+			};
+		}
+
 		return {
 			success: true,
 			message: `Atendimento transferido para ${usuarioDestinoNome}. Avise o cliente de que um atendente vai continuar em seguida.`,
-			result: { atendimentoId },
+			result: { atendimentoId, criterio },
 		};
 	},
 });

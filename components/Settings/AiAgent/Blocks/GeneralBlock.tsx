@@ -1,18 +1,15 @@
 import TextInput from "@/components/Inputs/TextInput";
 import { Switch } from "@/components/ui/switch";
 import type { TUseInternalAiAgentState } from "@/state-hooks/use-internal-ai-agent-state";
-import ModelSelectorField from "./ModelSelectorField";
 
 type GeneralBlockProps = {
 	state: TUseInternalAiAgentState["state"];
 	updateAgent: TUseInternalAiAgentState["updateAgent"];
-	updateModelConfig: TUseInternalAiAgentState["updateModelConfig"];
 };
 
-/** Identidade, estado e modelo. Um agente PAUSADO segue editável, mas não é executado. */
-export default function GeneralBlock({ state, updateAgent, updateModelConfig }: GeneralBlockProps) {
+/** Identidade e estado. Um agente PAUSADO segue editável, mas não é executado. */
+export default function GeneralBlock({ state, updateAgent }: GeneralBlockProps) {
 	const isActive = state.agente.status === "ATIVO";
-	const temperature = state.agente.modeloConfig.temperatura ?? 1;
 
 	return (
 		<div className="flex w-full flex-col gap-4">
@@ -36,29 +33,6 @@ export default function GeneralBlock({ state, updateAgent, updateModelConfig }: 
 				value={state.agente.nome}
 				handleChange={(value) => updateAgent({ nome: value })}
 			/>
-
-			<ModelSelectorField value={state.agente.modeloConfig.modelo} onChange={(modelo) => updateModelConfig({ modelo })} />
-
-			<div className="flex w-full flex-col gap-2">
-				<div className="flex items-center justify-between">
-					<span className="text-sm font-medium tracking-tight">CRIATIVIDADE</span>
-					<span className="text-sm font-bold text-primary">{temperature.toFixed(1)}</span>
-				</div>
-				<input
-					type="range"
-					min={0}
-					max={2}
-					step={0.1}
-					value={temperature}
-					onChange={(event) => updateModelConfig({ temperatura: Number(event.target.value) })}
-					className="w-full accent-primary"
-					aria-label="Criatividade do agente"
-				/>
-				<p className="text-xs text-muted-foreground">
-					Valores baixos deixam as respostas mais previsíveis e literais; valores altos, mais variadas. Para atendimento, entre 0,3 e 0,8 costuma funcionar
-					melhor.
-				</p>
-			</div>
 		</div>
 	);
 }

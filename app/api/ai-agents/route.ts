@@ -57,10 +57,29 @@ async function getAiAgent({ organizacaoId }: { organizacaoId: string }) {
 }
 export type TGetAiAgentOutput = Awaited<ReturnType<typeof getAiAgent>>;
 
-async function updateAiAgent({ input, organizacaoId }: { input: TUpdateAiAgentInput; organizacaoId: string }) {
+async function updateAiAgent({
+	input,
+	organizacaoId,
+	canChooseModel,
+}: {
+	input: TUpdateAiAgentInput;
+	organizacaoId: string;
+	/** Escolher modelo é da plataforma: a loja não vê preço de modelo e não troca o que roda (e quanto custa). */
+	canChooseModel: boolean;
+}) {
 	const agent = await ensureOrganizationAgent(db, organizacaoId);
 	const currentModelConfig = parseJsonbWithFallback(AiAgentModelConfigSchema, agent.modeloConfig);
-	if (getUnsupportedAgentModelSelections(input.agente.modeloConfig, currentModelConfig).length > 0) {
+	// Da loja vale só o que ela vê na tela (criatividade); os modelos ficam como estão.
+	const modeloConfig = canChooseModel
+		? input.agente.modeloConfig
+		: {
+				...input.agente.modeloConfig,
+				modelo: currentModelConfig.modelo,
+				modeloAssistencia: currentModelConfig.modeloAssistencia,
+				modeloEconomico: currentModelConfig.modeloEconomico,
+				maxTokensSaida: currentModelConfig.maxTokensSaida,
+			};
+	if (getUnsupportedAgentModelSelections(modeloConfig, currentModelConfig).length > 0) {
 		throw new createHttpError.BadRequest("Escolha um dos modelos disponíveis para configurar o agente.");
 	}
 
@@ -71,7 +90,7 @@ async function updateAiAgent({ input, organizacaoId }: { input: TUpdateAiAgentIn
 				nome: input.agente.nome,
 				status: input.agente.status,
 				instrucoes: input.agente.instrucoes,
-				modeloConfig: input.agente.modeloConfig,
+				modeloConfig,
 				capacidades: input.agente.capacidades,
 				escopo: input.agente.escopo,
 			})
@@ -125,7 +144,7 @@ async function updateAiAgentRoute(request: NextRequest) {
 	if (!membership.permissoes.empresa.editar) throw new createHttpError.Forbidden("Você não tem permissão para editar o agente de IA.");
 
 	const input = UpdateAiAgentInputSchema.parse(await request.json());
-	const result = await updateAiAgent({ input, organizacaoId: membership.organizacao.id });
+	const result = await updateAiAgent({ input, organizacaoId: membership.organizacao.id, canChooseModel: session?.user.admin === true });
 	return NextResponse.json(result);
 }
 

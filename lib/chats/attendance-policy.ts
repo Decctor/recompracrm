@@ -16,7 +16,7 @@ const HOUR_MS = 60 * 60 * 1000;
 export const UNANSWERED_ATTENDANCE_TAKEOVER_REASON = "RESPONSAVEL_SEM_RESPOSTA";
 
 /** Prefixo que `transferChatToHuman` grava no motivo: é como se reconhece um handoff feito pela IA. */
-const AI_HANDOFF_REASON_PREFIX = "HUMAN_HANDOFF:";
+export const AI_HANDOFF_REASON_PREFIX = "HUMAN_HANDOFF:";
 
 /**
  * Teto de idade da mensagem pendente para a cobertura. Sem ele, ligar a opção numa organização com

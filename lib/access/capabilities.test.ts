@@ -30,12 +30,21 @@ function createContext({
 }
 
 test("shows sales results only for results viewers in ERP organizations", () => {
-	assert.equal(canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true })), true);
 	assert.equal(
-		canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true, erpEnabled: false })),
+		canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true })),
+		true,
+	);
+	assert.equal(
+		canAccessDashboardCapability(
+			"salesResults",
+			createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: true, erpEnabled: false }),
+		),
 		false,
 	);
-	assert.equal(canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: false })), false);
+	assert.equal(
+		canAccessDashboardCapability("salesResults", createContext({ cashSessionsEnabled: false, canViewSales: true, canViewResults: false })),
+		false,
+	);
 });
 
 test("keeps cash sessions hidden without both the organization setting and sales access", () => {
@@ -50,9 +59,18 @@ test("shows new sale only for members who can create sales in ERP organizations"
 		false,
 	);
 	assert.equal(canAccessDashboardCapability("newSale", createContext({ cashSessionsEnabled: false, canViewSales: true })), true);
-	assert.equal(
-		canAccessDashboardCapability("newSale", createContext({ cashSessionsEnabled: false, canViewSales: true, erpEnabled: false })),
-		false,
-	);
+	assert.equal(canAccessDashboardCapability("newSale", createContext({ cashSessionsEnabled: false, canViewSales: true, erpEnabled: false })), false);
 	assert.equal(canAccessDashboardCapability("newSale", createContext({ cashSessionsEnabled: false, canViewSales: false })), false);
+});
+
+test("shows the AI agent only with the plan resource and company view access", () => {
+	function context(iaAtendimento: boolean, canViewCompany: boolean) {
+		return {
+			organization: { configuracao: { recursos: { erp: { acesso: false }, iaAtendimento: { acesso: iaAtendimento } }, preferencias: {} } },
+			permissions: { empresa: { visualizar: canViewCompany } },
+		} as TCapabilityContext;
+	}
+	assert.equal(canAccessDashboardCapability("aiAgent", context(true, true)), true);
+	assert.equal(canAccessDashboardCapability("aiAgent", context(false, true)), false);
+	assert.equal(canAccessDashboardCapability("aiAgent", context(true, false)), false);
 });

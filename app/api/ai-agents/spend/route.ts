@@ -28,9 +28,8 @@ export type TGetAiAgentSpendOutput = Awaited<ReturnType<typeof getAiAgentSpend>>
 async function getAiAgentSpendRoute(_request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session?.membership) throw new createHttpError.Unauthorized("Sessão não encontrada.");
-	if (!session.membership.permissoes.empresa.visualizar) {
-		throw new createHttpError.Forbidden("Você não tem permissão para visualizar o gasto com o agente de IA.");
-	}
+	// O gasto é da plataforma: a loja nunca vê quanto o agente custa.
+	if (!session.user.admin) throw new createHttpError.Forbidden("Somente a equipe da plataforma vê o gasto com o agente de IA.");
 
 	const result = await getAiAgentSpend({
 		organizacaoId: session.membership.organizacao.id,

@@ -41,7 +41,16 @@ export type TGetAiAgentRunsInput = z.infer<typeof GetAiAgentRunsInputSchema>;
 // SERVICES
 // ============================================================================
 
-async function getAiAgentRuns({ input, organizacaoId }: { input: TGetAiAgentRunsInput; organizacaoId: string }) {
+async function getAiAgentRuns({
+	input,
+	organizacaoId,
+	includeUsage,
+}: {
+	input: TGetAiAgentRunsInput;
+	organizacaoId: string;
+	/** Tokens, custo e modelo só para o admin da plataforma: a loja nunca vê quanto o agente gasta. */
+	includeUsage: boolean;
+}) {
 	// Modo por id: a execução com a timeline completa de chamadas de ferramenta.
 	if (input.id) {
 		const run = await db.query.aiAgentRuns.findFirst({
@@ -76,7 +85,7 @@ async function getAiAgentRuns({ input, organizacaoId }: { input: TGetAiAgentRuns
 		});
 
 		return {
-			data: { byId: { ...run, chamadasFerramentas: toolCalls }, default: null },
+			data: { byId: { ...run, uso: includeUsage ? run.uso : null, chamadasFerramentas: toolCalls }, default: null },
 			message: "Execução carregada com sucesso.",
 		};
 	}
@@ -114,7 +123,7 @@ async function getAiAgentRuns({ input, organizacaoId }: { input: TGetAiAgentRuns
 		data: {
 			byId: null,
 			default: {
-				runs,
+				runs: runs.map((run) => ({ ...run, uso: includeUsage ? run.uso : null })),
 				pagination: { page, totalPages: Math.max(1, Math.ceil(total / RUNS_PAGE_SIZE)), total },
 			},
 		},
@@ -146,7 +155,7 @@ async function getAiAgentRunsRoute(request: NextRequest) {
 		chatId: searchParams.get("chatId"),
 	});
 
-	const result = await getAiAgentRuns({ input, organizacaoId: session.membership.organizacao.id });
+	const result = await getAiAgentRuns({ input, organizacaoId: session.membership.organizacao.id, includeUsage: session.user.admin === true });
 	return NextResponse.json(result);
 }
 

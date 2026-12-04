@@ -28,8 +28,7 @@ export default function TriageBlock({ state, updateTriageSettings }: TriageBlock
 				/>
 				<p className="text-xs text-muted-foreground">
 					Um classificador rápido lê a mensagem do cliente antes do agente e decide se ela precisa de resposta, se é para a equipe e que tipo de pedido é.
-					Custa uma fração de centavo e evita rodar o modelo principal em "ok", "obrigado" e reclamações. A categoria do atendimento nas estatísticas vem
-					daqui.
+					Evita que o agente responda a "ok", "obrigado" e reclamações que são da equipe. A categoria do atendimento nas estatísticas vem daqui.
 				</p>
 
 				{triagem.habilitada ? (

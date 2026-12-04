@@ -84,15 +84,20 @@ export default function AgentRunDrawer({ runId, closeModal }: AgentRunDrawerProp
 							<SectionLabel>QUANDO</SectionLabel>
 							<span className="text-sm font-bold">{formatDateAsLocale(run.dataInsercao, true)}</span>
 						</div>
-						<div className="flex flex-col">
-							<SectionLabel>TOKENS</SectionLabel>
-							<span className="text-sm font-bold">{run.uso?.tokensTotal ?? "—"}</span>
-						</div>
-						<div className="flex flex-col">
-							<SectionLabel>CUSTO ESTIMADO</SectionLabel>
-							<span className="text-sm font-bold">{formatUsd(run.uso?.custoUsd)}</span>
-							{run.uso?.modelo ? <span className="text-xs text-muted-foreground">{run.uso.modelo}</span> : null}
-						</div>
+						{/* `uso` só chega para o admin da plataforma (a rota zera para a loja). */}
+						{run.uso ? (
+							<>
+								<div className="flex flex-col">
+									<SectionLabel>TOKENS</SectionLabel>
+									<span className="text-sm font-bold">{run.uso.tokensTotal ?? "—"}</span>
+								</div>
+								<div className="flex flex-col">
+									<SectionLabel>CUSTO ESTIMADO</SectionLabel>
+									<span className="text-sm font-bold">{formatUsd(run.uso.custoUsd)}</span>
+									{run.uso.modelo ? <span className="text-xs text-muted-foreground">{run.uso.modelo}</span> : null}
+								</div>
+							</>
+						) : null}
 					</div>
 
 					{run.erro ? (
@@ -100,8 +105,8 @@ export default function AgentRunDrawer({ runId, closeModal }: AgentRunDrawerProp
 							<SectionLabel>ERRO</SectionLabel>
 							<p className="text-sm font-medium text-destructive">{run.erro}</p>
 							<p className="text-xs text-muted-foreground">
-								Nada foi enviado ao cliente. Verifique as ferramentas habilitadas e os limites do agente; se o erro persistir, reproduza o cenário na aba
-								Playground.
+								Nada foi enviado ao cliente. Verifique as ferramentas habilitadas e os limites do agente; se o erro persistir, reproduza o cenário em "Testar
+								o agente".
 							</p>
 						</div>
 					) : null}

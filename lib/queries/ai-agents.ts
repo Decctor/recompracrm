@@ -1,3 +1,4 @@
+import type { TGetAiAgentHandoffRecipientsOutput } from "@/app/api/ai-agents/handoff-recipients/route";
 import type { TGetAiAgentModelsOutput } from "@/app/api/ai-agents/models/route";
 import type { TGetAiAgentOutput } from "@/app/api/ai-agents/route";
 import type { TGetPlaygroundOutput } from "@/app/api/ai-agents/playground/route";
@@ -23,6 +24,24 @@ export function useOrganizationAiAgent({ enabled = true }: { enabled?: boolean }
 	return {
 		...useQuery({ queryKey: AI_AGENT_QUERY_KEY, queryFn: fetchOrganizationAiAgent, enabled }),
 		queryKey: AI_AGENT_QUERY_KEY,
+	};
+}
+
+// ============================================================================
+// EQUIPE (para quem o agente transfere)
+// ============================================================================
+
+async function fetchAiAgentHandoffRecipients() {
+	const { data } = await axios.get<TGetAiAgentHandoffRecipientsOutput>("/api/ai-agents/handoff-recipients");
+	return data.data.usuarios;
+}
+
+export const AI_AGENT_HANDOFF_RECIPIENTS_QUERY_KEY = ["ai-agent-handoff-recipients"] as const;
+
+export function useAiAgentHandoffRecipients({ enabled = true }: { enabled?: boolean } = {}) {
+	return {
+		...useQuery({ queryKey: AI_AGENT_HANDOFF_RECIPIENTS_QUERY_KEY, queryFn: fetchAiAgentHandoffRecipients, enabled }),
+		queryKey: AI_AGENT_HANDOFF_RECIPIENTS_QUERY_KEY,
 	};
 }
 
