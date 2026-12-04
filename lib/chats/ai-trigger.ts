@@ -1,4 +1,5 @@
 import { parseJsonbWithFallback } from "@/lib/ai/shared/json";
+import { isAiHandoffReason } from "@/lib/chats/attendance-policy";
 import { claimChatAttendanceForAgent, getCurrentChatAttendance, releaseChatAttendance } from "@/lib/chats/attendance-state";
 import { isOrganizationStaffPhone, resolveClientPhoneBase } from "@/lib/chats/staff-phone";
 import { AiAgentCapabilitiesSchema, AiAgentScopeSchema, isClientExplicitlyIncludedInAgentScope, isClientInAgentScope } from "@/schemas/ai-agents";
@@ -188,6 +189,12 @@ export async function claimChatForAi({
 	if (atual?.responsavelTipo === "EXTERNO") return { shouldRespond: false, reason: "Atendimento em andamento pelo telefone." };
 	// Já é da IA: o episódio segue, não precisa reivindicar de novo.
 	if (atual?.responsavelTipo === "AGENTE") return { shouldRespond: true, fresh: false };
+	// A IA passou a conversa para a fila (ninguém configurado para receber): reivindicar de novo
+	// devolveria o cliente a quem já disse que não resolve, e ela transferiria outra vez. Vale até
+	// alguém da equipe assumir ou o atendimento encerrar por inatividade.
+	if (atual?.responsavelTipo === "NAO_ATRIBUIDO" && isAiHandoffReason(atual.transferenciaMotivo)) {
+		return { shouldRespond: false, reason: "Conversa passada pela IA à fila da equipe." };
+	}
 
 	const claimed = await claimChatAttendanceForAgent(db, { organizacaoId: organizationId, chatId, agenteId: agentId });
 	if (!claimed) return { shouldRespond: false, reason: "Atendimento assumido por outra parte durante o claim." };

@@ -850,6 +850,20 @@ export const AiAgentAttendanceModeEnum = z.enum(["IMEDIATO", "RESERVA"]);
 export type TAiAgentAttendanceModeEnum = z.infer<typeof AiAgentAttendanceModeEnum>;
 
 /**
+ * Como o agente escolhe, na lista de quem recebe, a pessoa de uma transferência. MENOS_ABERTOS
+ * entrega a quem tem menos atendimentos em andamento; RODIZIO, a quem recebeu da IA há mais tempo.
+ */
+export const AiAgentHandoffDistributionEnum = z.enum(["MENOS_ABERTOS", "RODIZIO"]);
+export type TAiAgentHandoffDistributionEnum = z.infer<typeof AiAgentHandoffDistributionEnum>;
+
+/**
+ * Assunto de uma transferência da IA: é a chave das regras "assunto → pessoa". O agente informa o
+ * assunto na ferramenta; a triagem o deriva da intenção que classificou.
+ */
+export const AiAgentHandoffSubjectEnum = z.enum(["RECLAMACAO", "ORCAMENTO_OU_PEDIDO", "NEGOCIACAO", "PEDIU_ATENDENTE", "OUTRO"]);
+export type TAiAgentHandoffSubjectEnum = z.infer<typeof AiAgentHandoffSubjectEnum>;
+
+/**
  * Ciclo de vida de uma retomada de conversa agendada pelo agente. AGENDADA é o único estado
  * vivo; EXECUTADA cobre tanto o envio quanto a decisão de não enviar (o turno devolveu null);
  * EXPIRADA é a janela de 24h fechada no momento de executar.

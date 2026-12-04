@@ -10,6 +10,7 @@ import { Save } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import GeneralBlock from "./Blocks/GeneralBlock";
+import HandoffBlock from "./Blocks/HandoffBlock";
 import InstructionsBlock from "./Blocks/InstructionsBlock";
 import KnowledgeBlock from "./Blocks/KnowledgeBlock";
 import FollowUpsBlock from "./Blocks/FollowUpsBlock";
@@ -32,6 +33,7 @@ export default function AgentConfigForm() {
 		updateAttendanceSettings,
 		updateFollowUpSettings,
 		updateTriageSettings,
+		updateHandoffSettings,
 		updateScope,
 		updatePrices,
 		updateQuotes,
@@ -100,6 +102,11 @@ export default function AgentConfigForm() {
 					updateQuotes={updateQuotes}
 					updateStock={updateStock}
 				/>
+			</div>
+
+			<div className="flex w-full flex-col gap-4 border-t pt-6">
+				<h2 className="text-sm font-bold uppercase tracking-tight">PARA QUEM O AGENTE TRANSFERE</h2>
+				<HandoffBlock state={state} updateHandoffSettings={updateHandoffSettings} />
 			</div>
 
 			<div className="flex w-full flex-col gap-4 border-t pt-6">
