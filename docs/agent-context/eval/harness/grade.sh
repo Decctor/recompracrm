@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # grade.sh <workspace> <task>  -> writes results/grades/<id>.json and results/diffs/<id>.diff
 set -uo pipefail
-WS=$1; TASK=$2; ID=$(basename "$WS"); R=/home/user/eval/results; P=/home/user/eval/probes/$TASK
+WS=$1; TASK=$2; ID=$(basename "$WS"); R=/home/user/eval/results; P=${PROBES:-/home/user/eval/probes}/$TASK
 cd "$WS"
 git add -A >/dev/null 2>&1
 git diff --cached HEAD -- . ':(exclude)*.md' ':(exclude)AGENTS.md' > "$R/diffs/$ID.diff"
@@ -11,8 +11,9 @@ npm run -s typecheck > "$R/grades/$ID.typecheck.log" 2>&1; TC=$?
 npm run -s check:conventions > "$R/grades/$ID.conv.log" 2>&1; CONV=$?
 npm test > "$R/grades/$ID.test.log" 2>&1; SUITE=$?
 count() { # dir -> "pass fail"
-  local files; files=$(cd "$1" && find . -name '*.ts' | sed 's#^\./##')
-  for f in $files; do mkdir -p "$(dirname "$f")"; cp "$1/$f" "$f"; done
+  # Probes are stored as *.ts.probe so the repository's tsc and test runner ignore them.
+  local files; files=$(cd "$1" && find . -name '*.ts.probe' | sed 's#^\./##; s#\.probe$##')
+  for f in $files; do mkdir -p "$(dirname "$f")"; cp "$1/$f.probe" "$f"; done
   node --conditions=react-server --import tsx --import ./scripts/checks/test-env.mjs --test --test-reporter=tap $files 2>&1 \
     | tee -a "$R/grades/$ID.probes.log" | awk '/^# pass/{p=$3} /^# fail/{f=$3} END{print p+0, f+0}'
 }
