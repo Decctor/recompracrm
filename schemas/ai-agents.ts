@@ -3,7 +3,9 @@ import {
 	AiAgentAttachmentTypeEnum,
 	AiAgentAttendanceModeEnum,
 	AiAgentFollowUpStatusEnum,
+	AiAgentAddressFormEnum,
 	AiAgentHandoffDistributionEnum,
+	AiAgentVoiceToneEnum,
 	AiAgentHandoffSubjectEnum,
 	AiAgentRunStatusEnum,
 	AiAgentRunTriggerEnum,
@@ -11,6 +13,8 @@ import {
 	AiAgentStatusEnum,
 	AiAgentToolCallStatusEnum,
 	AiAgentToolNameEnum,
+	AiKnowledgeSubjectEnum,
+	AiKnowledgeSubjectOriginEnum,
 	ChatAssignmentPriorityEnum,
 } from "./enums";
 
@@ -193,6 +197,16 @@ export const AiAgentCapabilitiesSchema = z
 					.min(1, "O mínimo é 1 hora.")
 					.max(72, "O máximo é 72 horas.")
 					.default(24),
+			})
+			.default({}),
+		/**
+		 * Jeito de falar escolhido em "Personalidade". null deixa o tom e o tratamento com as
+		 * instruções da loja: agentes criados antes da escolha não mudam de voz sozinhos.
+		 */
+		personalidade: z
+			.object({
+				tom: AiAgentVoiceToneEnum.nullable().default(null),
+				tratamento: AiAgentAddressFormEnum.nullable().default(null),
 			})
 			.default({}),
 		/**
@@ -473,6 +487,9 @@ export const AiAgentKnowledgeSchema = z.object({
 		.max(8000, "O conteúdo do bloco deve ter no máximo 8000 caracteres."),
 	ativo: z.boolean({ invalid_type_error: "Tipo não válido para a ativação do bloco." }),
 	ordem: z.number({ invalid_type_error: "Tipo não válido para a ordem do bloco." }).int("A ordem do bloco deve ser inteira."),
+	/** null = ainda não classificado. Com origem IA, quem decide é o servidor (o PUT reclassifica). */
+	assunto: AiKnowledgeSubjectEnum.nullable().optional(),
+	assuntoOrigem: AiKnowledgeSubjectOriginEnum.nullable().optional(),
 	dataInsercao: z
 		.string()
 		.datetime()

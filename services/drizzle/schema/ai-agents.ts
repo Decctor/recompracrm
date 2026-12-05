@@ -1,5 +1,7 @@
 import type { TAiAgentCapabilities, TAiAgentConfigSnapshot, TAiAgentModelConfig, TAiAgentScope, TAiAgentUsage } from "@/schemas/ai-agents";
 import type {
+	TAiKnowledgeSubjectEnum,
+	TAiKnowledgeSubjectOriginEnum,
 	TAiAgentFollowUpStatusEnum,
 	TAiAgentRunTriggerEnum,
 	TAiAgentRunStatusEnum,
@@ -101,6 +103,11 @@ export const aiAgentKnowledge = newTable(
 		conteudo: text("conteudo").notNull(),
 		ativo: boolean("ativo").notNull().default(true),
 		ordem: integer("ordem").notNull().default(0),
+		// Assunto no catálogo de `AiKnowledgeSubjectEnum`: dá o ícone do bloco e diz o que o agente
+		// já sabe (as sugestões de "o que falta" comparam com o assunto das transferências). null =
+		// ainda não classificado. varchar para o catálogo crescer sem migração.
+		assunto: varchar("assunto", { length: 64 }).$type<TAiKnowledgeSubjectEnum>(),
+		assuntoOrigem: varchar("assunto_origem", { length: 16 }).$type<TAiKnowledgeSubjectOriginEnum>(),
 		dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
 		dataAtualizacao: timestamp("data_atualizacao").$onUpdate(() => new Date()),
 	},

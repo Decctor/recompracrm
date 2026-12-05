@@ -1,5 +1,11 @@
 import type { TChatMessageMetadata } from "@/schemas/chats";
-import type { TChatAssignmentPriority, TChatAssignmentResponsibleType, TChatAssignmentStatus, TChatOriginEnum } from "@/schemas/enums";
+import type {
+	TAiKnowledgeSubjectEnum,
+	TChatAssignmentPriority,
+	TChatAssignmentResponsibleType,
+	TChatAssignmentStatus,
+	TChatOriginEnum,
+} from "@/schemas/enums";
 import { relations, sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { clients } from "./clients";
@@ -156,6 +162,11 @@ export const chatAssignments = newTable(
 		transferenciaMotivo: text("transferencia_motivo"),
 		prioridade: varchar("prioridade", { length: 16 }).$type<TChatAssignmentPriority>(),
 		categoria: varchar("categoria", { length: 64 }),
+		// Assunto da última vez que a IA passou este atendimento para a equipe, no catálogo do
+		// conhecimento (`AiKnowledgeSubjectEnum`), e se ela passou por não ter a informação. É o par
+		// que a página do agente compara com a base de conhecimento para sugerir o que escrever.
+		assunto: varchar("assunto", { length: 64 }).$type<TAiKnowledgeSubjectEnum>(),
+		faltouInformacao: boolean("faltou_informacao"),
 		resumo: text("resumo"),
 		resultado: text("resultado"),
 		dataAtribuicao: timestamp("data_atribuicao").defaultNow().notNull(),
@@ -336,7 +347,9 @@ export const chatMessages = newTable(
 		// FKs para clientes (0162): o merge de clientes re-aponta as duas colunas e, sem índice,
 		// cada unificação varria a tabela inteira duas vezes.
 		index("idx_chat_messages_cliente_id").on(table.clienteId),
-		index("idx_chat_messages_autor_cliente_id").on(table.autorClienteId).where(sql`${table.autorClienteId} IS NOT NULL`),
+		index("idx_chat_messages_autor_cliente_id")
+			.on(table.autorClienteId)
+			.where(sql`${table.autorClienteId} IS NOT NULL`),
 	],
 );
 export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({

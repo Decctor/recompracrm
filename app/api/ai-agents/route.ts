@@ -1,6 +1,8 @@
+import { resolveKnowledgeSubjectDecisions } from "@/lib/ai/agent/knowledge-subjects";
 import { ensureOrganizationAgent } from "@/lib/ai/agent/provisioning";
 import { getUnsupportedAgentModelSelections } from "@/lib/ai/providers/model-selection";
 import { parseJsonbWithFallback } from "@/lib/ai/shared/json";
+import { classifyKnowledgeSubject } from "@/lib/ai/triage/subject-classification";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { handleSimpleChildRowsProcessing } from "@/lib/db-utils";
@@ -83,6 +85,8 @@ async function updateAiAgent({
 		throw new createHttpError.BadRequest("Escolha um dos modelos disponíveis para configurar o agente.");
 	}
 
+	const conhecimento = await resolveKnowledgeSubjects({ agenteId: agent.id, blocks: input.conhecimento });
+
 	await db.transaction(async (tx) => {
 		await tx
 			.update(aiAgents)
@@ -99,7 +103,7 @@ async function updateAiAgent({
 		await handleSimpleChildRowsProcessing({
 			trx: tx,
 			table: aiAgentKnowledge,
-			entities: input.conhecimento,
+			entities: conhecimento,
 			fatherEntityKey: "agenteId",
 			fatherEntityId: agent.id,
 			organizacaoId,
@@ -112,6 +116,34 @@ async function updateAiAgent({
 	};
 }
 export type TUpdateAiAgentOutput = Awaited<ReturnType<typeof updateAiAgent>>;
+
+/** Blocos classificados por save, no máximo: o resto fica sem assunto e entra no save seguinte. */
+const MAX_SUBJECT_CLASSIFICATIONS_PER_SAVE = 20;
+
+/**
+ * Assunto de cada bloco antes de gravar: só vai ao Jev o que é novo, mudou de texto ou nunca foi
+ * classificado (`resolveKnowledgeSubjectDecisions`). As chamadas correm em paralelo, cada uma com
+ * tempo máximo; uma falha deixa o bloco sem assunto, nunca impede o save.
+ */
+async function resolveKnowledgeSubjects({ agenteId, blocks }: { agenteId: string; blocks: TUpdateAiAgentInput["conhecimento"] }) {
+	const stored = await db.query.aiAgentKnowledge.findMany({
+		where: eq(aiAgentKnowledge.agenteId, agenteId),
+		columns: { id: true, titulo: true, conteudo: true, assunto: true, assuntoOrigem: true },
+	});
+	const decisions = resolveKnowledgeSubjectDecisions(blocks, stored);
+
+	let budget = MAX_SUBJECT_CLASSIFICATIONS_PER_SAVE;
+	return Promise.all(
+		blocks.map(async (block, index) => {
+			const decision = decisions[index];
+			if (decision.acao === "MANTER") return { ...block, assunto: decision.assunto, assuntoOrigem: decision.assuntoOrigem };
+			if (budget <= 0) return { ...block, assunto: null, assuntoOrigem: null };
+			budget -= 1;
+			const assunto = await classifyKnowledgeSubject(block);
+			return { ...block, assunto, assuntoOrigem: assunto ? ("IA" as const) : null };
+		}),
+	);
+}
 
 // ============================================================================
 // HANDLERS

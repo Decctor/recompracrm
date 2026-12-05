@@ -7,17 +7,17 @@ import { getCurrentChatAttendance, updateChatAttendanceCategory } from "@/lib/ch
 import { AiAgentCapabilitiesSchema, AiAgentModelConfigSchema, type TAiAgentCapabilities } from "@/schemas/ai-agents";
 import type { TAiAgentHandoffSubjectEnum } from "@/schemas/enums";
 import type { DB, DBTransaction } from "@/services/drizzle";
-import { type TAiAgentEntity, chatMessages, chats } from "@/services/drizzle/schema";
-import { and, desc, eq } from "drizzle-orm";
+import { type TAiAgentEntity, chats } from "@/services/drizzle/schema";
+import { eq } from "drizzle-orm";
 import {
 	TRIAGE_INTENT_CATEGORY,
-	TRIAGE_MESSAGE_WINDOW,
 	type TMessageTriage,
 	type TTriageDecision,
 	type TTriageIntent,
 	decideTriageAction,
 	triageIncomingMessage,
 } from "./message-triage";
+import { loadTriageConversationWindow } from "./conversation-window";
 
 type TDb = DB | DBTransaction;
 
@@ -61,12 +61,6 @@ export type TTriageGateResult =
 	| { acao: "MODELO_ECONOMICO"; modelo: string; triagem: TMessageTriage }
 	| { acao: "TURNO_COMPLETO"; triagem: TMessageTriage | null };
 
-function describeAuthor(autorTipo: string): string {
-	if (autorTipo === "CLIENTE") return "Cliente";
-	if (autorTipo === "AI") return "Assistente";
-	return "Atendente";
-}
-
 export async function runTriageGate(
 	db: TDb,
 	input: { organizacaoId: string; chatId: string; agent: TAiAgentEntity; triggerMessageId: string; deliver: TAgentMessageDeliverer },
@@ -74,28 +68,12 @@ export async function runTriageGate(
 	const capacidades = parseJsonbWithFallback(AiAgentCapabilitiesSchema, input.agent.capacidades);
 	if (!capacidades.triagem.habilitada) return { acao: "TURNO_COMPLETO", triagem: null };
 
-	const [messages, atendimento] = await Promise.all([
-		db.query.chatMessages.findMany({
-			where: and(eq(chatMessages.chatId, input.chatId), eq(chatMessages.organizacaoId, input.organizacaoId)),
-			orderBy: [desc(chatMessages.dataEnvio), desc(chatMessages.id)],
-			limit: TRIAGE_MESSAGE_WINDOW,
-			columns: { autorTipo: true, conteudoTexto: true, conteudoMidiaTipo: true, conteudoMidiaTextoProcessado: true },
-		}),
+	const [mensagens, atendimento] = await Promise.all([
+		loadTriageConversationWindow(db, { organizacaoId: input.organizacaoId, chatId: input.chatId }),
 		getCurrentChatAttendance(db, { organizacaoId: input.organizacaoId, chatId: input.chatId }),
 	]);
 
-	const triagem = await triageIncomingMessage({
-		mensagens: messages
-			.slice()
-			.reverse()
-			.map((message) => ({
-				autor: describeAuthor(message.autorTipo),
-				texto:
-					message.conteudoTexto || message.conteudoMidiaTextoProcessado || (message.conteudoMidiaTipo !== "TEXTO" ? `[${message.conteudoMidiaTipo}]` : ""),
-			}))
-			.filter((message) => message.texto.length > 0),
-		resumo: atendimento?.resumo ?? null,
-	});
+	const triagem = await triageIncomingMessage({ mensagens, resumo: atendimento?.resumo ?? null });
 
 	const decision = decideTriageAction({
 		triagem,

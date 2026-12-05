@@ -90,6 +90,16 @@ export function useInternalAiAgentState() {
 		}));
 	}, []);
 
+	const updatePersonality = useCallback((personalidade: Partial<TAiAgentCapabilities["personalidade"]>) => {
+		setState((prev) => ({
+			...prev,
+			agente: {
+				...prev.agente,
+				capacidades: { ...prev.agente.capacidades, personalidade: { ...prev.agente.capacidades.personalidade, ...personalidade } },
+			},
+		}));
+	}, []);
+
 	const updateHandoffSettings = useCallback((transferencia: Partial<TAiAgentCapabilities["transferencia"]>) => {
 		setState((prev) => ({
 			...prev,
@@ -200,17 +210,28 @@ export function useInternalAiAgentState() {
 		});
 	}, []);
 
-	const addKnowledgeBlock = useCallback(() => {
+	/** `inicial` vem das sugestões ("ensinar sobre trocas"): título e assunto já escolhidos. */
+	const addKnowledgeBlock = useCallback((inicial?: Pick<TUpdateAiAgentKnowledge, "titulo" | "assunto" | "assuntoOrigem">) => {
 		setState((prev) => ({
 			...prev,
-			conhecimento: [...prev.conhecimento, { titulo: "", conteudo: "", ativo: true, ordem: prev.conhecimento.length }],
+			conhecimento: [...prev.conhecimento, { titulo: "", conteudo: "", ativo: true, ordem: prev.conhecimento.length, ...inicial }],
 		}));
 	}, []);
 
+	/**
+	 * Mudar o texto de um bloco classificado pelo Jev apaga o assunto: a tela volta ao palpite pelo
+	 * título e o save reclassifica. O assunto escolhido pela loja fica.
+	 */
 	const updateKnowledgeBlock = useCallback((index: number, bloco: Partial<TUpdateAiAgentKnowledge>) => {
 		setState((prev) => ({
 			...prev,
-			conhecimento: prev.conhecimento.map((item, i) => (i === index ? { ...item, ...bloco } : item)),
+			conhecimento: prev.conhecimento.map((item, i) => {
+				if (i !== index) return item;
+				const textChanged =
+					(bloco.titulo !== undefined && bloco.titulo !== item.titulo) || (bloco.conteudo !== undefined && bloco.conteudo !== item.conteudo);
+				const clearsSubject = textChanged && item.assuntoOrigem !== "MANUAL" && bloco.assunto === undefined;
+				return { ...item, ...(clearsSubject ? { assunto: null, assuntoOrigem: null } : {}), ...bloco };
+			}),
 		}));
 	}, []);
 
@@ -253,6 +274,7 @@ export function useInternalAiAgentState() {
 		updateFollowUpSettings,
 		updateTriageSettings,
 		updateHandoffSettings,
+		updatePersonality,
 		updateScope,
 		toggleScopeClient,
 		updatePrices,

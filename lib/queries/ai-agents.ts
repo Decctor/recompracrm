@@ -1,4 +1,5 @@
 import type { TGetAiAgentHandoffRecipientsOutput } from "@/app/api/ai-agents/handoff-recipients/route";
+import type { TGetAiAgentKnowledgeGapsOutput } from "@/app/api/ai-agents/knowledge-gaps/route";
 import type { TGetAiAgentModelsOutput } from "@/app/api/ai-agents/models/route";
 import type { TGetAiAgentOutput } from "@/app/api/ai-agents/route";
 import type { TGetPlaygroundOutput } from "@/app/api/ai-agents/playground/route";
@@ -42,6 +43,25 @@ export function useAiAgentHandoffRecipients({ enabled = true }: { enabled?: bool
 	return {
 		...useQuery({ queryKey: AI_AGENT_HANDOFF_RECIPIENTS_QUERY_KEY, queryFn: fetchAiAgentHandoffRecipients, enabled }),
 		queryKey: AI_AGENT_HANDOFF_RECIPIENTS_QUERY_KEY,
+	};
+}
+
+// ============================================================================
+// O QUE FALTA ELE SABER
+// ============================================================================
+
+async function fetchAiAgentKnowledgeGaps() {
+	const { data } = await axios.get<TGetAiAgentKnowledgeGapsOutput>("/api/ai-agents/knowledge-gaps");
+	return data.data;
+}
+
+export const AI_AGENT_KNOWLEDGE_GAPS_QUERY_KEY = ["ai-agent-knowledge-gaps"] as const;
+
+/** Assuntos que o agente passou para a equipe por não saber. Muda devagar: cache de alguns minutos. */
+export function useAiAgentKnowledgeGaps({ enabled = true }: { enabled?: boolean } = {}) {
+	return {
+		...useQuery({ queryKey: AI_AGENT_KNOWLEDGE_GAPS_QUERY_KEY, queryFn: fetchAiAgentKnowledgeGaps, enabled, staleTime: 1000 * 60 * 5 }),
+		queryKey: AI_AGENT_KNOWLEDGE_GAPS_QUERY_KEY,
 	};
 }
 
