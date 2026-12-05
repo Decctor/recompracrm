@@ -1,13 +1,12 @@
 "use client";
 
+import { StagedFlowActionBar, type TStagedFlowMessage } from "@/components/StagedFlow/StagedFlowActionBar";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { ArrowLeft, ArrowRight, Calendar, CircleAlert, CircleCheck, Info, Loader2, Play, Pointer, RefreshCcw, type LucideIcon } from "lucide-react";
+import { ArrowRight, Calendar, CircleAlert, CircleCheck, Info, Loader2, Play, Pointer, RefreshCcw } from "lucide-react";
 import { formatPercent, formatQuantity } from "../helpers/format";
 import { useBuilder } from "./builder-provider";
-import { TONE_CLASSES, type TTone } from "./builder-ui";
 
-type TStepMessage = { tone: TTone; icon: LucideIcon; text: string };
+type TStepMessage = TStagedFlowMessage;
 
 const SALDO_COVERS_TARGET = "O saldo reincorporado cobre toda a quantidade a produzir. Aumente a quantidade ou reduza o saldo.";
 
@@ -62,20 +61,8 @@ export default function NextStepBar() {
 
 	const isReview = stage === "review";
 	const primaryDisabled = isReview ? !!reviewIssue || isSubmitting : stage === "recipe" ? !selection : !quantitiesReady;
-	const MessageIcon = message.icon;
-
 	return (
-		<div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-2.5 rounded-[18px] border border-border bg-card p-2 shadow-lg">
-			{stage !== "recipe" ? (
-				<Button type="button" variant="ghost" className="h-14 gap-2 rounded-full px-5 text-sm" onClick={back} disabled={isSubmitting}>
-					<ArrowLeft className="h-[18px] w-[18px]" />
-					VOLTAR
-				</Button>
-			) : null}
-			<div className={cn("flex min-h-14 min-w-[220px] flex-1 items-center gap-2.5 rounded-[14px] px-3.5 py-1.5", TONE_CLASSES[message.tone])}>
-				<MessageIcon className={cn("h-4 w-4 shrink-0", message.icon === Loader2 && "animate-spin")} />
-				<span className="text-sm font-semibold leading-snug">{message.text}</span>
-			</div>
+		<StagedFlowActionBar message={message} onBack={stage !== "recipe" ? back : undefined} backDisabled={isSubmitting}>
 			{isReview ? (
 				<Button
 					type="button"
@@ -106,6 +93,6 @@ export default function NextStepBar() {
 				)}
 				{isReview ? "INICIAR PRODUÇÃO" : "CONTINUAR"}
 			</Button>
-		</div>
+		</StagedFlowActionBar>
 	);
 }

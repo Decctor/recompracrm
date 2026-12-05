@@ -15,14 +15,17 @@ import { getErrorMessage } from "@/lib/errors";
 import { appRoutes } from "@/lib/navigation/routes";
 import { formatDecimalPlaces } from "@/lib/formatting";
 import { useProductStockTransactions } from "@/lib/queries/product-stock-transactions";
-import type { TStockMovementOriginEnum, TStockMovementTypeEnum } from "@/schemas/enums";
+import { InteractiveFilter, type InteractiveFilterOption } from "@/components/ui/interactive-filter";
+import { formatInteractiveOptionSummary } from "@/components/ui/interactive-filter-formatting";
+import { STOCK_MOVEMENT_NATURES, STOCK_MOVEMENT_NATURES_BY_DIRECTION } from "@/lib/stock/movement-natures";
+import type { TGetProductStockTransactionsOutputDefault } from "@/app/api/products/stock-transactions/route";
+import type { TStockMovementNatureEnum, TStockMovementOriginEnum, TStockMovementTypeEnum } from "@/schemas/enums";
 import dayjs from "dayjs";
-import NewStockTransaction from "@/components/Modals/StockTransactions/NewStockTransaction";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Boxes, ListChecks, Package, PackageSearch, Plus, Scale } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Boxes, Layers, ListChecks, Package, PackageSearch, Scale, Tag } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { NewStockMovementMenu } from "./_components/NewStockMovementMenu";
 import StockTransactionRow from "./_components/StockTransactionRow";
+import { NATURE_ICONS } from "./_module/builder/components/movement-ui";
 
 const MOVEMENT_TYPE_FILTERS: { label: string; types: TStockMovementTypeEnum[] }[] = [
 	{ label: "TODAS", types: [] },
@@ -38,13 +41,32 @@ const MOVEMENT_ORIGIN_FILTERS: { label: string; origin: TStockMovementOriginEnum
 	{ label: "MANUAIS", origin: "MANUAL" },
 ];
 
+const NATURE_OPTIONS: InteractiveFilterOption<TStockMovementNatureEnum>[] = [
+	...STOCK_MOVEMENT_NATURES_BY_DIRECTION.ENTRADA,
+	...STOCK_MOVEMENT_NATURES_BY_DIRECTION.SAIDA,
+].map((natureza) => {
+	const Icon = NATURE_ICONS[natureza];
+	return { id: natureza, value: natureza, label: STOCK_MOVEMENT_NATURES[natureza].label, startContent: <Icon className="h-4 w-4" /> };
+});
+
+type TStockTransaction = TGetProductStockTransactionsOutputDefault["transactions"][number];
+
+/** Junta as linhas vizinhas de um mesmo lançamento (`grupoId`): a página vem na ordem do lançamento. */
+function groupAdjacentTransactions(transactions: TStockTransaction[]) {
+	const groups: { key: string; grupoId: string | null; rows: TStockTransaction[] }[] = [];
+	for (const transaction of transactions) {
+		const last = groups.at(-1);
+		if (transaction.grupoId && last?.grupoId === transaction.grupoId) last.rows.push(transaction);
+		else groups.push({ key: transaction.id, grupoId: transaction.grupoId, rows: [transaction] });
+	}
+	return groups;
+}
+
 function isMovementFilterActive(active: TStockMovementTypeEnum[], filter: TStockMovementTypeEnum[]) {
 	return JSON.stringify([...active].sort()) === JSON.stringify([...filter].sort());
 }
 
-export default function StockTransactionsPage({ permissions, canViewCosts }: { permissions: TInventoryPermissions; canViewCosts: boolean }) {
-	const queryClient = useQueryClient();
-	const [newTransactionModalIsOpen, setNewTransactionModalIsOpen] = useState(false);
+export default function StockTransactionsPage({ permissions }: { permissions: TInventoryPermissions }) {
 	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useProductStockTransactions({
 		initialFilters: {
 			periodAfter: dayjs().startOf("month").toDate(),
@@ -53,6 +75,7 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 	});
 
 	const transactions = data?.transactions ?? [];
+	const hasFilters = !!filters.search || filters.types.length > 0 || filters.natures.length > 0 || !!filters.origin;
 	const resumo = data?.resumo;
 	const transactionsMatched = data?.transactionsMatched ?? 0;
 	const totalPages = data?.totalPages ?? 0;
@@ -113,12 +136,7 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 							})
 						}
 					/>
-					{permissions.movimentar ? (
-						<Button size="sm" className="shrink-0" onClick={() => setNewTransactionModalIsOpen(true)}>
-							<Plus className="h-4 w-4 min-h-4 min-w-4" />
-							NOVA MOVIMENTAÇÃO
-						</Button>
-					) : null}
+					{permissions.movimentar ? <NewStockMovementMenu className="shrink-0" /> : null}
 					<Button variant="outline" size="sm" className="shrink-0" asChild>
 						<Link href={appRoutes.inventory.root()}>
 							<Boxes className="h-4 w-4 min-h-4 min-w-4" />
@@ -151,6 +169,28 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 							{filter.label}
 						</Button>
 					))}
+					<span className="bg-border mx-1 h-4 w-px" aria-hidden />
+					<InteractiveFilter.Root>
+						<InteractiveFilter.Trigger>
+							<InteractiveFilter.Icon>
+								<Tag className="h-4 w-4" />
+								<InteractiveFilter.Label>MOTIVO</InteractiveFilter.Label>
+							</InteractiveFilter.Icon>
+							<InteractiveFilter.Value>{formatInteractiveOptionSummary(NATURE_OPTIONS, filters.natures)}</InteractiveFilter.Value>
+							{filters.natures.length > 0 ? <InteractiveFilter.Clear onClear={() => updateFilters({ natures: [], page: 1 })} /> : null}
+						</InteractiveFilter.Trigger>
+						<InteractiveFilter.Content>
+							<InteractiveFilter.MultiContent
+								options={NATURE_OPTIONS}
+								value={filters.natures}
+								onChange={(natures) => updateFilters({ natures, page: 1 })}
+								onClear={() => updateFilters({ natures: [], page: 1 })}
+								isCleared={filters.natures.length === 0}
+								clearLabel="TODOS"
+								searchPlaceholder="Buscar motivo..."
+							/>
+						</InteractiveFilter.Content>
+					</InteractiveFilter.Root>
 				</div>
 			</div>
 
@@ -174,43 +214,40 @@ export default function StockTransactionsPage({ permissions, canViewCosts }: { p
 			{isError ? <ErrorComponent msg={getErrorMessage(error)} /> : null}
 
 			{isSuccess && transactions.length > 0
-				? transactions.map((transaction) => <StockTransactionRow key={transaction.id} transaction={transaction} />)
+				? groupAdjacentTransactions(transactions).map((group) =>
+						group.rows.length > 1 ? (
+							<section key={group.key} className="flex flex-col gap-1.5 rounded-2xl bg-muted/40 p-1.5">
+								<span className="flex items-center gap-1.5 px-2 pt-1 text-[0.65rem] font-semibold uppercase tracking-wide text-muted-foreground">
+									<Layers className="h-3 w-3 min-h-3 min-w-3" />
+									Mesmo lançamento · {group.rows.length} itens
+								</span>
+								{group.rows.map((transaction) => (
+									<StockTransactionRow key={transaction.id} transaction={transaction} />
+								))}
+							</section>
+						) : (
+							<StockTransactionRow key={group.key} transaction={group.rows[0]} />
+						),
+					)
 				: null}
 
 			{isSuccess && transactions.length === 0 ? (
 				<Empty>
 					<EmptyHeader>
-						<EmptyMedia variant="icon">{filters.search || filters.types.length > 0 || filters.origin ? <PackageSearch /> : <ArrowLeftRight />}</EmptyMedia>
-						<EmptyTitle>
-							{filters.search || filters.types.length > 0 || filters.origin
-								? "Nenhuma movimentação corresponde aos filtros"
-								: "Nenhuma movimentação no período"}
-						</EmptyTitle>
+						<EmptyMedia variant="icon">{hasFilters ? <PackageSearch /> : <ArrowLeftRight />}</EmptyMedia>
+						<EmptyTitle>{hasFilters ? "Nenhuma movimentação corresponde aos filtros" : "Nenhuma movimentação no período"}</EmptyTitle>
 						<EmptyDescription>
-							{filters.search || filters.types.length > 0 || filters.origin
+							{hasFilters
 								? "Ajuste os filtros de tipo, período ou o termo pesquisado para ampliar a auditoria."
 								: "Compras, vendas, produções e ajustes de produtos com rastreamento de estoque aparecem aqui, com o saldo antes e depois de cada movimento."}
 						</EmptyDescription>
 					</EmptyHeader>
-					{filters.search || filters.types.length > 0 || filters.origin ? null : (
+					{hasFilters ? null : (
 						<EmptyContent>
 							<HelpGuideLink guide="estoque-acompanhar" location="inventory_movements_empty" />
 						</EmptyContent>
 					)}
 				</Empty>
-			) : null}
-
-			{newTransactionModalIsOpen ? (
-				<NewStockTransaction
-					closeModal={() => setNewTransactionModalIsOpen(false)}
-					canViewCosts={canViewCosts}
-					callbacks={{
-						onSuccess: () => {
-							queryClient.invalidateQueries({ queryKey: ["product-stock-transactions"] });
-							queryClient.invalidateQueries({ queryKey: ["product-stock-lots"] });
-						},
-					}}
-				/>
 			) : null}
 		</div>
 	);

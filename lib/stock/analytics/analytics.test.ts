@@ -108,6 +108,16 @@ test("motivo de perda inferido", () => {
 		inferStockLossReason({ tipo: "DESCARTE", dataMovimentacao: date, loteDataValidade: new Date("2026-11-09T00:00:00Z") }),
 		"DESCARTE_MANUAL",
 	);
+	// O motivo escolhido no lançamento vence o que a movimentação sugere.
+	assert.equal(
+		inferStockLossReason({ tipo: "DESCARTE", dataMovimentacao: date, loteDataValidade: new Date("2026-10-09T00:00:00Z"), perdaMotivo: "AVARIA" }),
+		"AVARIA",
+	);
+	assert.equal(
+		inferStockLossReason({ tipo: "DESCARTE", dataMovimentacao: date, loteDataValidade: null, perdaMotivo: "VENCIMENTO" }),
+		"VALIDADE_VENCIDA",
+	);
+	assert.equal(inferStockLossReason({ tipo: "DESCARTE", dataMovimentacao: date, loteDataValidade: null, perdaMotivo: "OUTRO" }), "DESCARTE_MANUAL");
 });
 
 test("histórico de preço: reajuste confirmado, preço avulso ignorado, fecha no preço atual", () => {

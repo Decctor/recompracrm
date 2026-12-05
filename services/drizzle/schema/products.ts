@@ -7,6 +7,8 @@ import {
 	productContentUnitEnum,
 	productStockDeductionModeEnum,
 	stockLotStatusEnum,
+	stockLossReasonEnum,
+	stockMovementNatureEnum,
 	stockMovementOriginEnum,
 	stockMovementTypeEnum,
 	variantOptionTypeEnum,
@@ -507,6 +509,10 @@ export const productStockTransactions = newTable(
 
 		tipo: stockMovementTypeEnum("tipo").default("SAIDA").notNull(),
 		origem: stockMovementOriginEnum("origem").default("SISTEMA").notNull(),
+		natureza: stockMovementNatureEnum("natureza"),
+		perdaMotivo: stockLossReasonEnum("perda_motivo"),
+		// Itens lançados juntos (uma movimentação manual com N itens, inclusive as linhas por lote).
+		grupoId: varchar("grupo_id", { length: 255 }),
 
 		// Quantity related fields
 		quantidade: doublePrecision("quantidade").notNull(), // quantidade movimentada
@@ -523,6 +529,9 @@ export const productStockTransactions = newTable(
 		operadorId: varchar("operador_id", { length: 255 }).references(() => users.id, {
 			onDelete: "set null",
 		}),
+		// Quando o evento aconteceu (pode ser retroativo). Relatórios e períodos leem esta data; a ordem
+		// do livro-razão (saldo anterior/posterior) segue `dataInsercao`.
+		dataMovimentacao: timestamp("data_movimentacao").defaultNow().notNull(),
 		dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
 	},
 	(table) => ({
@@ -535,6 +544,8 @@ export const productStockTransactions = newTable(
 		tipoIdx: index("idx_product_stock_transactions_tipo").on(table.tipo),
 		origemIdx: index("idx_product_stock_transactions_origem").on(table.origem),
 		organizacaoDataIdx: index("idx_product_stock_transactions_org_data").on(table.organizacaoId, table.dataInsercao),
+		organizacaoDataMovimentacaoIdx: index("idx_product_stock_transactions_org_data_movimentacao").on(table.organizacaoId, table.dataMovimentacao),
+		grupoIdIdx: index("idx_product_stock_transactions_grupo_id").on(table.grupoId),
 		produtoDataIdx: index("idx_product_stock_transactions_produto_data").on(table.produtoId, table.dataInsercao),
 	}),
 );

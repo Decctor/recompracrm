@@ -33,9 +33,10 @@ export function buildStockListQuery({ input, stockFilters, userOrgId, canViewCos
 			valorComCustoProprio: sql<number>`SUM(COALESCE(${productVariants.quantidade}, 0) * ${productVariants.precoCusto})`.as(
 				"variantes_valor_custo_proprio",
 			),
-			saldoSemCustoProprio: sql<number>`SUM(CASE WHEN ${productVariants.precoCusto} IS NULL THEN COALESCE(${productVariants.quantidade}, 0) ELSE 0 END)`.as(
-				"variantes_saldo_sem_custo",
-			),
+			saldoSemCustoProprio:
+				sql<number>`SUM(CASE WHEN ${productVariants.precoCusto} IS NULL THEN COALESCE(${productVariants.quantidade}, 0) ELSE 0 END)`.as(
+					"variantes_saldo_sem_custo",
+				),
 		})
 		.from(productVariants)
 		.where(and(eq(productVariants.organizacaoId, userOrgId), eq(productVariants.ativo, true), eq(productVariants.rastreamentoEstoqueAtivo, true)))
@@ -78,7 +79,9 @@ export function buildStockListQuery({ input, stockFilters, userOrgId, canViewCos
 		db
 			.select({ produtoId: productStockLots.produtoId })
 			.from(productStockLots)
-			.where(and(eq(productStockLots.organizacaoId, userOrgId), eq(productStockLots.status, "ATIVO"), gt(productStockLots.quantidadeAtual, 0), ...extra));
+			.where(
+				and(eq(productStockLots.organizacaoId, userOrgId), eq(productStockLots.status, "ATIVO"), gt(productStockLots.quantidadeAtual, 0), ...extra),
+			);
 	if (stockFilters.lotStatus.length > 0) {
 		const in7Days = new Date(now.getTime() + 7 * DAY_MS);
 		const in30Days = new Date(now.getTime() + 30 * DAY_MS);
@@ -104,13 +107,15 @@ export function buildStockListQuery({ input, stockFilters, userOrgId, canViewCos
 	const movementStatus = new Set(stockFilters.movementStatus);
 	if (movementStatus.size === 1) {
 		const periodConditions: SQL[] = [eq(productStockTransactions.organizacaoId, userOrgId)];
-		if (input.statsPeriodAfter) periodConditions.push(gte(productStockTransactions.dataInsercao, input.statsPeriodAfter));
-		if (input.statsPeriodBefore) periodConditions.push(lte(productStockTransactions.dataInsercao, input.statsPeriodBefore));
+		if (input.statsPeriodAfter) periodConditions.push(gte(productStockTransactions.dataMovimentacao, input.statsPeriodAfter));
+		if (input.statsPeriodBefore) periodConditions.push(lte(productStockTransactions.dataMovimentacao, input.statsPeriodBefore));
 		const movedProductIds = db
 			.select({ produtoId: productStockTransactions.produtoId })
 			.from(productStockTransactions)
 			.where(and(...periodConditions));
-		conditions.push(movementStatus.has("moved") ? inArray(products.id, movedProductIds) : sql`(${trackedSql} AND ${notInArray(products.id, movedProductIds)})`);
+		conditions.push(
+			movementStatus.has("moved") ? inArray(products.id, movedProductIds) : sql`(${trackedSql} AND ${notInArray(products.id, movedProductIds)})`,
+		);
 	}
 
 	// Ordenação. Saldo/custo/valor deixam os não rastreados (NULL) no fim nos dois sentidos.
@@ -160,7 +165,10 @@ export async function getProductsStockView({ input, stockFilters, userOrgId, can
 	const now = new Date();
 	const PAGE_SIZE = input.pageSize ?? DEFAULT_PAGE_SIZE;
 	const skip = PAGE_SIZE * (input.page - 1);
-	const { variantStock, trackedSql, balanceSql, stockValueSql, where, orderBy } = buildStockListQuery({ input, stockFilters, userOrgId, canViewCost }, db);
+	const { variantStock, trackedSql, balanceSql, stockValueSql, where, orderBy } = buildStockListQuery(
+		{ input, stockFilters, userOrgId, canViewCost },
+		db,
+	);
 
 	// 1. Página + resumo do conjunto filtrado inteiro (a contagem sai do resumo: uma ida a menos).
 	const [productRows, summaryRows] = await Promise.all([
@@ -238,8 +246,8 @@ export async function getProductsStockView({ input, stockFilters, userOrgId, can
 						and(
 							eq(productStockTransactions.organizacaoId, userOrgId),
 							inArray(productStockTransactions.produtoId, productIds),
-							...(input.statsPeriodAfter ? [gte(productStockTransactions.dataInsercao, input.statsPeriodAfter)] : []),
-							...(input.statsPeriodBefore ? [lte(productStockTransactions.dataInsercao, input.statsPeriodBefore)] : []),
+							...(input.statsPeriodAfter ? [gte(productStockTransactions.dataMovimentacao, input.statsPeriodAfter)] : []),
+							...(input.statsPeriodBefore ? [lte(productStockTransactions.dataMovimentacao, input.statsPeriodBefore)] : []),
 						),
 					)
 					.groupBy(productStockTransactions.produtoId)
@@ -300,7 +308,9 @@ export async function getProductsStockView({ input, stockFilters, userOrgId, can
 			),
 	]);
 
-	const movementByProductId = new Map(movementRows.map((row) => [row.produtoId, { entradas: Number(row.entradas) || 0, saidas: Number(row.saidas) || 0 }]));
+	const movementByProductId = new Map(
+		movementRows.map((row) => [row.produtoId, { entradas: Number(row.entradas) || 0, saidas: Number(row.saidas) || 0 }]),
+	);
 	const lotsByProductId = new Map<string, typeof lotRows>();
 	for (const lot of lotRows) {
 		const list = lotsByProductId.get(lot.produtoId) ?? [];

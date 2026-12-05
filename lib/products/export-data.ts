@@ -1,7 +1,19 @@
 import { localDayKey } from "@/lib/operation-timezone";
-import type { TProductExportEntry, TProductExportFiscalProfile, TProductExportPermissions, TProductExportSalesStats, TProductExportVariant } from "@/lib/products/export-fields";
+import type {
+	TProductExportEntry,
+	TProductExportFiscalProfile,
+	TProductExportPermissions,
+	TProductExportSalesStats,
+	TProductExportVariant,
+} from "@/lib/products/export-fields";
 import { resolveProductExportSources } from "@/lib/products/export-fields";
-import { resolveExportReplenishment, resolveProductExportStock, skuKey, summarizeExportLots, type TLotSummaryRow } from "@/lib/products/export-metrics";
+import {
+	resolveExportReplenishment,
+	resolveProductExportStock,
+	skuKey,
+	summarizeExportLots,
+	type TLotSummaryRow,
+} from "@/lib/products/export-metrics";
 import { buildProductSalesStatsConditions, queryProductsList, type TGetProductsDefaultInput } from "@/lib/products/list";
 import { getProductSalesLines } from "@/lib/products/product-sales-lines";
 import { withProductSearch } from "@/lib/products/search";
@@ -20,7 +32,13 @@ export const PRODUCT_EXPORT_PAGE_SIZE = 200;
 
 const DAY_MS = 86_400_000;
 
-const EMPTY_SALES_STATS: TProductExportSalesStats = { vendasValorTotal: 0, vendasQtdeTotal: 0, vendasCustoTotal: 0, dataPrimeiraVenda: null, dataUltimaVenda: null };
+const EMPTY_SALES_STATS: TProductExportSalesStats = {
+	vendasValorTotal: 0,
+	vendasQtdeTotal: 0,
+	vendasCustoTotal: 0,
+	dataPrimeiraVenda: null,
+	dataUltimaVenda: null,
+};
 
 type TProductExportPageParams = {
 	scope: TProductExportScopeEnum;
@@ -46,7 +64,12 @@ export async function getProductExportPage({ scope, input, stockFilters, fieldKe
 			? await selectStockPage({ input, stockFilters, organizationId, permissions })
 			: await selectProductsPage({ input, organizationId, permissions });
 	const ids = page.ids;
-	if (ids.length === 0) return { products: [] as TProductExportEntry[], totalMatched: page.totalMatched, totalPages: Math.ceil(page.totalMatched / PRODUCT_EXPORT_PAGE_SIZE) };
+	if (ids.length === 0)
+		return {
+			products: [] as TProductExportEntry[],
+			totalMatched: page.totalMatched,
+			totalPages: Math.ceil(page.totalMatched / PRODUCT_EXPORT_PAGE_SIZE),
+		};
 
 	const hydrated = await db.query.products.findMany({
 		where: and(eq(products.organizacaoId, organizationId), inArray(products.id, ids)),
@@ -103,9 +126,12 @@ export async function getProductExportPage({ scope, input, stockFilters, fieldKe
 			? getSkuSalesStats({ input, organizationId, productIds: ids, canViewCosts: permissions.custos })
 			: null,
 		sources.has("VENDAS") && scope === "ESTOQUE"
-			? getAbcRanking({ organizationId, after: input.statsPeriodAfter ?? new Date(0), before: input.statsPeriodBefore ?? now, metric: "FATURAMENTO" }).then(
-					(ranking) => new Map([...ranking.byProductId].map(([produtoId, item]) => [produtoId, item.classe])),
-				)
+			? getAbcRanking({
+					organizationId,
+					after: input.statsPeriodAfter ?? new Date(0),
+					before: input.statsPeriodBefore ?? now,
+					metric: "FATURAMENTO",
+				}).then((ranking) => new Map([...ranking.byProductId].map(([produtoId, item]) => [produtoId, item.classe])))
 			: null,
 		(sources.has("MOVIMENTACAO") || sources.has("REPOSICAO")) && permissions.estoque
 			? getSkuMovement({ organizationId, productIds: ids, after: period.after, before: period.before, now })
@@ -134,7 +160,8 @@ export async function getProductExportPage({ scope, input, stockFilters, fieldKe
 			const times = lookup ? replenishment.timesBySku.get(lookup) : replenishment.timesByProduct.get(key.produtoId);
 			return resolveExportReplenishment({
 				saldo,
-				consumption: (lookup ? replenishment.consumptionBySku.get(lookup) : replenishment.consumptionByProduct.get(key.produtoId)) ?? replenishment.emptyConsumption,
+				consumption:
+					(lookup ? replenishment.consumptionBySku.get(lookup) : replenishment.consumptionByProduct.get(key.produtoId)) ?? replenishment.emptyConsumption,
 				weightedDeltaSum: moved?.variacaoPonderada ?? 0,
 				outflow: moved?.consumo ?? 0,
 				dayCount: movement.giroDayCount,
@@ -154,7 +181,9 @@ export async function getProductExportPage({ scope, input, stockFilters, fieldKe
 		const lotsOf = (key: { produtoId: string; produtoVarianteId?: string }, tracked: boolean) => {
 			if (!lots) return undefined;
 			if (!tracked) return null;
-			const rows = key.produtoVarianteId ? (lots.bySku.get(skuKey(key.produtoId, key.produtoVarianteId)) ?? []) : (lots.byProduct.get(key.produtoId) ?? []);
+			const rows = key.produtoVarianteId
+				? (lots.bySku.get(skuKey(key.produtoId, key.produtoVarianteId)) ?? [])
+				: (lots.byProduct.get(key.produtoId) ?? []);
 			return summarizeExportLots(rows, now.getTime());
 		};
 		const salesOf = (key: { produtoId: string; produtoVarianteId?: string }): TProductExportSalesStats | undefined => {
@@ -209,7 +238,11 @@ export async function getProductExportPage({ scope, input, stockFilters, fieldKe
 				rastreamentoEstoqueAtivo: product.rastreamentoEstoqueAtivo,
 				...(fiscalProfiles ? { ncm: product.ncm, perfilFiscal: baseProfile } : {}),
 				...(supplierNames
-					? { fornecedorPrincipal: product.fornecedorPrincipalId ? { id: product.fornecedorPrincipalId, nome: supplierNames.get(product.fornecedorPrincipalId) ?? null } : null }
+					? {
+							fornecedorPrincipal: product.fornecedorPrincipalId
+								? { id: product.fornecedorPrincipalId, nome: supplierNames.get(product.fornecedorPrincipalId) ?? null }
+								: null,
+						}
 					: {}),
 				dataInsercao: product.dataInsercao,
 				dataAtualizacao: product.dataAtualizacao,
@@ -236,7 +269,15 @@ function optional<TKey extends string, TValue>(key: TKey, value: TValue | undefi
 // Recorte da página
 // ---------------------------------------------------------------------------------------------
 
-async function selectProductsPage({ input, organizationId, permissions }: { input: TGetProductsDefaultInput; organizationId: string; permissions: TProductExportPermissions }) {
+async function selectProductsPage({
+	input,
+	organizationId,
+	permissions,
+}: {
+	input: TGetProductsDefaultInput;
+	organizationId: string;
+	permissions: TProductExportPermissions;
+}) {
 	const result = await withProductSearch(db, input.search, (database) =>
 		queryProductsList({ input, userOrgId: organizationId, pageSize: PRODUCT_EXPORT_PAGE_SIZE, canViewCosts: permissions.custos }, database),
 	);
@@ -369,7 +410,19 @@ function groupBySkuAndProduct<TRow extends TSkuRow>(rows: TRow[]) {
  * Entradas e saídas no período da tela (mesma regra dos cards da aba Estoque: sinal pelo tipo, o
  * ajuste pela variação de saldo) e, do início do período até hoje, `Σ δ·dia` e o consumo, para o giro.
  */
-async function getSkuMovement({ organizationId, productIds, after, before, now }: { organizationId: string; productIds: string[]; after: Date; before: Date; now: Date }) {
+async function getSkuMovement({
+	organizationId,
+	productIds,
+	after,
+	before,
+	now,
+}: {
+	organizationId: string;
+	productIds: string[];
+	after: Date;
+	before: Date;
+	now: Date;
+}) {
 	const days = listLocalDayKeys(after, now);
 	const cardDelta = sql`(case
 		when t.tipo in (${inList([...STOCK_INBOUND_MOVEMENT_TYPES])}) then t.quantidade
@@ -381,14 +434,14 @@ async function getSkuMovement({ organizationId, productIds, after, before, now }
 		select
 			t.produto_id as "produtoId",
 			t.produto_variante_id as "produtoVarianteId",
-			coalesce(sum(greatest(${cardDelta}, 0)) filter (where t.data_insercao <= ${naiveUtc(before)}), 0)::float8 as "entradas",
-			coalesce(sum(greatest(-${cardDelta}, 0)) filter (where t.data_insercao <= ${naiveUtc(before)}), 0)::float8 as "saidas",
-			coalesce(sum(${DELTA} * (${localDayKey(sql`t.data_insercao`)}::date - ${days[0]}::date)), 0)::float8 as "variacaoPonderada",
+			coalesce(sum(greatest(${cardDelta}, 0)) filter (where t.data_movimentacao <= ${naiveUtc(before)}), 0)::float8 as "entradas",
+			coalesce(sum(greatest(-${cardDelta}, 0)) filter (where t.data_movimentacao <= ${naiveUtc(before)}), 0)::float8 as "saidas",
+			coalesce(sum(${DELTA} * (${localDayKey(sql`t.data_movimentacao`)}::date - ${days[0]}::date)), 0)::float8 as "variacaoPonderada",
 			coalesce(sum(case when ${CONSUMPTION_CONDITION} then t.quantidade else 0 end), 0)::float8 as "consumo"
 		from ${productStockTransactions} t
 		where t.organizacao_id = ${organizationId}
 			and t.produto_id in (${inList(productIds)})
-			and t.data_insercao >= ${naiveUtc(after)}
+			and t.data_movimentacao >= ${naiveUtc(after)}
 		group by 1, 2
 	`);
 	const sum = (list: TMovementRow[]) => ({
@@ -415,22 +468,22 @@ async function getSkuReplenishmentInputs({ organizationId, productIds, now }: { 
 			select
 				t.produto_id as "produtoId",
 				t.produto_variante_id as "produtoVarianteId",
-				min(${localDayKey(sql`t.data_insercao`)}) as "dia",
+				min(${localDayKey(sql`t.data_movimentacao`)}) as "dia",
 				sum(t.quantidade)::float8 as "quantidade"
 			from ${productStockTransactions} t
 			where t.organizacao_id = ${organizationId}
 				and t.produto_id in (${inList(productIds)})
 				and ${CONSUMPTION_CONDITION}
-				and t.data_insercao > ${naiveUtc(window.after)}
-				and t.data_insercao <= ${naiveUtc(window.before)}
+				and t.data_movimentacao > ${naiveUtc(window.after)}
+				and t.data_movimentacao <= ${naiveUtc(window.before)}
 			group by t.produto_id, t.produto_variante_id, coalesce(t.venda_item_id, t.id)
 		`),
 		db.execute<TSkuRow & { ultimaSaida: number | null; ultimaEntrada: number | null }>(sql`
 			select
 				t.produto_id as "produtoId",
 				t.produto_variante_id as "produtoVarianteId",
-				${epochMs(sql`max(t.data_insercao) filter (where ${CONSUMPTION_CONDITION})`)} as "ultimaSaida",
-				${epochMs(sql`max(t.data_insercao) filter (where t.tipo in (${inList([...STOCK_INBOUND_MOVEMENT_TYPES])}))`)} as "ultimaEntrada"
+				${epochMs(sql`max(t.data_movimentacao) filter (where ${CONSUMPTION_CONDITION})`)} as "ultimaSaida",
+				${epochMs(sql`max(t.data_movimentacao) filter (where t.tipo in (${inList([...STOCK_INBOUND_MOVEMENT_TYPES])}))`)} as "ultimaEntrada"
 			from ${productStockTransactions} t
 			where t.organizacao_id = ${organizationId}
 				and t.produto_id in (${inList(productIds)})
@@ -443,8 +496,14 @@ async function getSkuReplenishmentInputs({ organizationId, productIds, now }: { 
 		resolveConsumption({ lines: list.map((row): TConsumptionLine => ({ dia: row.dia, quantidade: row.quantidade })), days });
 	const consumption = groupBySkuAndProduct([...consumptionRows]);
 	const latest = (list: { ultimaSaida: number | null; ultimaEntrada: number | null }[]) => ({
-		ultimaSaida: list.reduce<number | null>((value, row) => (row.ultimaSaida != null && (value == null || row.ultimaSaida > value) ? row.ultimaSaida : value), null),
-		ultimaEntrada: list.reduce<number | null>((value, row) => (row.ultimaEntrada != null && (value == null || row.ultimaEntrada > value) ? row.ultimaEntrada : value), null),
+		ultimaSaida: list.reduce<number | null>(
+			(value, row) => (row.ultimaSaida != null && (value == null || row.ultimaSaida > value) ? row.ultimaSaida : value),
+			null,
+		),
+		ultimaEntrada: list.reduce<number | null>(
+			(value, row) => (row.ultimaEntrada != null && (value == null || row.ultimaEntrada > value) ? row.ultimaEntrada : value),
+			null,
+		),
 	});
 	const times = groupBySkuAndProduct([...timeRows]);
 	return {
@@ -484,7 +543,11 @@ async function getSkuLots({ organizationId, productIds, now }: { organizationId:
 
 async function getFiscalProfiles({ organizationId, productIds }: { organizationId: string; productIds: string[] }) {
 	const profiles = await db.query.productFiscalProfiles.findMany({
-		where: and(eq(productFiscalProfiles.organizacaoId, organizationId), eq(productFiscalProfiles.ativo, true), inArray(productFiscalProfiles.produtoId, productIds)),
+		where: and(
+			eq(productFiscalProfiles.organizacaoId, organizationId),
+			eq(productFiscalProfiles.ativo, true),
+			inArray(productFiscalProfiles.produtoId, productIds),
+		),
 		columns: {
 			produtoId: true,
 			produtoVarianteId: true,

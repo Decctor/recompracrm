@@ -49,7 +49,7 @@
 		"dedupe:product-add-ons": "tsx ./scripts/dedupe-product-add-ons.ts",
 		"dedupe:add-on-options": "tsx ./scripts/dedupe-add-on-options.ts",
 		"test:dedupe-add-on-options": "node --import tsx --test lib/products/dedupe-add-on-options.test.ts",
-		"test:manual-stock-movements": "node --import tsx --test lib/stock/manual-stock-movements.test.ts",
+		"test:stock-movements": "node --import tsx --test lib/stock/movement-natures.test.ts app/dashboard/inventory/movements/_module/builder/helpers/lines.test.ts",
 		"test:product-export": "node --import tsx --test lib/products/export-sheets.test.ts",
 		"test:catalog-sync-owner": "node --import tsx --test lib/products/catalog-sync-owner.test.ts",
 		"test:stock-filters": "node --import tsx --test lib/stock/stock-filters-storage.test.ts",

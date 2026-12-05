@@ -3,7 +3,7 @@ import type { DBTransaction } from "@/services/drizzle";
 import { productStockLots } from "@/services/drizzle/schema";
 import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
-import { applyStockMovement } from "./apply-stock-movement";
+import { applyStockMovement, type TStockMovementDetails } from "./apply-stock-movement";
 
 type StockLotConsumptionLinks = {
 	compraId?: string | null;
@@ -28,6 +28,13 @@ type ConsumeStockLotsByFefoParams = {
 	links?: StockLotConsumptionLinks;
 	allowPartial?: boolean;
 	origin?: TStockMovementOriginEnum;
+	details?: TStockMovementDetails;
+	/** Inclui lotes vencidos (perda: o vencido é justamente o que se perde). Padrão: só lotes válidos. */
+	includeExpired?: boolean;
+	/** Data em que o lote precisa estar válido (saída retroativa). Padrão: agora. */
+	validAt?: Date | null;
+	/** Custo de cada lote baixado, no lugar de `unitCost` (perda sem custo médio usa o custo de origem do lote). */
+	resolveLotUnitCost?: (lot: { compraItemId: string | null }) => Promise<number | null>;
 };
 
 export type TConsumedStockLot = {
@@ -38,6 +45,8 @@ export type TConsumedStockLot = {
 	quantidadePosterior: number;
 	dataValidade: Date | null;
 	unitCost: number | null;
+	/** Custo unitário gravado na baixa deste lote (`custo_unitario_movimentado`). */
+	movedUnitCost: number | null;
 	applied: boolean;
 };
 
@@ -54,6 +63,10 @@ export async function consumeStockLotsByFefo({
 	links,
 	allowPartial = false,
 	origin = "SISTEMA",
+	details,
+	includeExpired = false,
+	validAt,
+	resolveLotUnitCost,
 }: ConsumeStockLotsByFefoParams): Promise<TConsumedStockLot[]> {
 	if (quantidade <= 0) throw new createHttpError.BadRequest("Quantidade para consumo por lote deve ser maior que zero.");
 
@@ -65,7 +78,7 @@ export async function consumeStockLotsByFefo({
 			variantCondition,
 			eq(productStockLots.status, "ATIVO"),
 			gt(productStockLots.quantidadeAtual, 0),
-			or(isNull(productStockLots.dataValidade), gt(productStockLots.dataValidade, new Date())),
+			includeExpired ? undefined : or(isNull(productStockLots.dataValidade), gt(productStockLots.dataValidade, validAt ?? new Date())),
 		),
 		orderBy: [sql`${productStockLots.dataValidade} ASC NULLS LAST`, asc(productStockLots.dataInsercao), asc(productStockLots.id)],
 	});
@@ -83,6 +96,7 @@ export async function consumeStockLotsByFefo({
 
 		const quantityToConsume = Math.min(remainingQuantity, lot.quantidadeAtual);
 		const nextQuantity = lot.quantidadeAtual - quantityToConsume;
+		const lotUnitCost = resolveLotUnitCost ? await resolveLotUnitCost({ compraItemId: lot.compraItemId ?? null }) : unitCost;
 
 		const movement = await applyStockMovement({
 			trx,
@@ -93,20 +107,22 @@ export async function consumeStockLotsByFefo({
 			signedQuantity: -quantityToConsume,
 			movementType,
 			reason,
-			unitCost,
+			unitCost: lotUnitCost,
 			links: {
 				...links,
 				loteId: lot.id,
 			},
 			validateSufficientStock: true,
 			origin,
+			details,
 		});
 
 		await trx
 			.update(productStockLots)
 			.set({
 				quantidadeAtual: nextQuantity,
-				status: nextQuantity <= 0 ? "ESGOTADO" : lot.status,
+				// Lote que acaba numa perda foi descartado, como na perda com lote escolhido.
+				status: nextQuantity <= 0 ? (details?.natureza === "PERDA" ? "DESCARTADO" : "ESGOTADO") : lot.status,
 			})
 			.where(and(eq(productStockLots.id, lot.id), eq(productStockLots.organizacaoId, organizationId)));
 
@@ -118,6 +134,7 @@ export async function consumeStockLotsByFefo({
 			quantidadePosterior: nextQuantity,
 			dataValidade: lot.dataValidade,
 			unitCost: movement.previousUnitCost,
+			movedUnitCost: lotUnitCost,
 			applied: movement.applied,
 		});
 
@@ -200,6 +217,7 @@ export async function consumeStockLotById({
 		quantidadePosterior: nextQuantity,
 		dataValidade: lot.dataValidade,
 		unitCost: movement.previousUnitCost,
+		movedUnitCost: unitCost,
 		applied: movement.applied,
 	};
 }

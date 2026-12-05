@@ -363,6 +363,24 @@ export const stockMovementTypeEnum = pgEnum("stock_movement_type", [
 // MANUAL: lançada diretamente pelo usuário.
 export const stockMovementOriginEnum = pgEnum("stock_movement_origin", ["SISTEMA", "MANUAL"]);
 
+// Natureza da movimentação: o evento que explica a variação do saldo, nas duas direções. O `tipo`
+// é derivado dela (lib/stock/movement-natures.ts). Nulo só em AJUSTE, que não tem natureza.
+export const stockMovementNatureEnum = pgEnum("stock_movement_nature", [
+	"COMPRA",
+	"BONIFICACAO",
+	"PRODUCAO",
+	"DEVOLUCAO_CLIENTE",
+	"VENDA",
+	"USO_CONSUMO",
+	"CORTESIA",
+	"INSUMO_PRODUCAO",
+	"PERDA",
+	"DEVOLUCAO_FORNECEDOR",
+]);
+
+// Submotivo da natureza PERDA, informado no lançamento.
+export const stockLossReasonEnum = pgEnum("stock_loss_reason", ["VENCIMENTO", "AVARIA", "TEMPERATURA", "EXTRAVIO", "OUTRO"]);
+
 export const productionStatusEnum = pgEnum("production_status", ["RASCUNHO", "PLANEJADA", "EM_PRODUCAO", "CONCLUIDA", "CANCELADA"]);
 
 export const productionOriginEnum = pgEnum("production_origin", ["MANUAL", "PEDIDO", "AGENDADA"]);

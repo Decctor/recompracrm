@@ -7,6 +7,7 @@ import { CONSUMPTION_WINDOW_DAYS, resolveCoverageDays, resolveTurnover } from "@
 import { addDays, listLocalDayKeys } from "@/lib/stock/analytics/periods";
 import {
 	epochMs,
+	CONSUMPTION_CONDITION,
 	getAbcRanking,
 	getConsumptionByProduct,
 	getLeadTimeByProduct,
@@ -69,6 +70,7 @@ type TTransactionRow = {
 	loteCodigo: string | null;
 	varianteNome: string | null;
 	operadorNome: string | null;
+	consumo: boolean;
 };
 
 export type TProductStockEventType = "COMPRA" | "PRODUCAO" | "DESCARTE" | "VENDA";
@@ -109,8 +111,8 @@ async function getProductStockAnalytics({
 				t.id,
 				t.tipo,
 				t.origem,
-				${epochMs(sql`t.data_insercao`)} as "data",
-				${localDayKey(sql`t.data_insercao`)} as "dia",
+				${epochMs(sql`t.data_movimentacao`)} as "data",
+				${localDayKey(sql`t.data_movimentacao`)} as "dia",
 				t.quantidade::float8 as "quantidade",
 				(coalesce(t.saldo_posterior, 0) - coalesce(t.saldo_anterior, 0))::float8 as "delta",
 				t.custo_unitario_movimentado::float8 as "custoUnitario",
@@ -125,7 +127,8 @@ async function getProductStockAnalytics({
 				pr.titulo as "producaoTitulo",
 				l.codigo_lote as "loteCodigo",
 				pv.nome as "varianteNome",
-				u.nome as "operadorNome"
+				u.nome as "operadorNome",
+				${CONSUMPTION_CONDITION} as "consumo"
 			from ${productStockTransactions} t
 			left join ${purchases} c on c.id = t.compra_id
 			left join ${suppliers} f on f.id = c.fornecedor_id
@@ -137,9 +140,9 @@ async function getProductStockAnalytics({
 			left join ${users} u on u.id = t.operador_id
 			where t.organizacao_id = ${organizationId}
 				and t.produto_id = ${input.productId}
-				and t.data_insercao > ${naiveUtc(after)}
-				and t.data_insercao <= ${naiveUtc(now)}
-			order by t.data_insercao asc, t.id asc
+				and t.data_movimentacao > ${naiveUtc(after)}
+				and t.data_movimentacao <= ${naiveUtc(now)}
+			order by t.data_movimentacao asc, t.data_insercao asc, t.id asc
 		`),
 	]);
 
@@ -168,11 +171,13 @@ async function getProductStockAnalytics({
 		balance: position.saldo,
 	});
 	const coberturaDias = resolveCoverageDays(position.saldo, consumo.consumoMedioDia);
-	const isConsumption = (row: TTransactionRow) => row.tipo === "SAIDA_PRODUCAO" || (row.tipo === "SAIDA" && !row.compraId);
-	const saidasPeriodo = transactions.filter(isConsumption).reduce((sum, row) => sum + row.quantidade, 0);
+	// Mesma regra de consumo dos relatórios (devolução ao fornecedor não conta).
+	const saidasPeriodo = transactions.filter((row) => row.consumo).reduce((sum, row) => sum + row.quantidade, 0);
 	const saldoMedio = serie.reduce((sum, point) => sum + point.saldo, 0) / Math.max(1, serie.length);
 
-	// Saldo do produto (todas as variantes) antes e depois de cada movimentação da janela.
+	// Saldo do produto (todas as variantes) antes e depois de cada movimentação da janela, na ordem
+	// da data da movimentação, a mesma da série diária: um lançamento retroativo entra no dia em que
+	// aconteceu, e o que foi datado antes da janela já está embutido no saldo de partida.
 	const totalAfter: number[] = Array.from({ length: transactions.length }, () => 0);
 	let running = position.saldo;
 	for (let index = transactions.length - 1; index >= 0; index--) {
@@ -257,7 +262,10 @@ async function getProductStockAnalytics({
 				origens,
 				motivo,
 				operador: first.operadorNome ?? (first.origem === "SISTEMA" ? "Sistema" : null),
-				custoCompraAnterior: maskCost(group.tipo === "COMPRA" && first.compraId ? (previousPurchaseCost.get(first.compraId) ?? null) : null, canViewCosts),
+				custoCompraAnterior: maskCost(
+					group.tipo === "COMPRA" && first.compraId ? (previousPurchaseCost.get(first.compraId) ?? null) : null,
+					canViewCosts,
+				),
 				multiploConsumo: group.tipo === "VENDA" && consumo.consumoMedioDia > 0 ? Math.abs(quantidade) / consumo.consumoMedioDia : null,
 			};
 		})

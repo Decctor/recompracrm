@@ -1,8 +1,9 @@
-import type { TStockMovementOriginEnum, TStockMovementTypeEnum } from "@/schemas/enums";
+import type { TStockLossReasonEnum, TStockMovementNatureEnum, TStockMovementOriginEnum, TStockMovementTypeEnum } from "@/schemas/enums";
 import type { DBTransaction } from "@/services/drizzle";
 import { productStockTransactions, productVariants, products } from "@/services/drizzle/schema";
 import { and, eq, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
+import { inferStockMovementNature } from "./movement-natures";
 
 type StockMovementLinks = {
 	compraId?: string | null;
@@ -13,6 +14,16 @@ type StockMovementLinks = {
 	producaoEntradaId?: string | null;
 	producaoSaidaId?: string | null;
 	loteId?: string | null;
+};
+
+/** Campos do livro-razão que não vêm do saldo: quem lança informa; o resto é inferido. */
+export type TStockMovementDetails = {
+	/** Sem ela, inferida do tipo e dos vínculos (`inferStockMovementNature`). */
+	natureza?: TStockMovementNatureEnum | null;
+	perdaMotivo?: TStockLossReasonEnum | null;
+	grupoId?: string | null;
+	/** Quando o evento aconteceu; padrão: agora. */
+	dataMovimentacao?: Date | null;
 };
 
 type ApplyStockMovementParams = {
@@ -29,6 +40,7 @@ type ApplyStockMovementParams = {
 	validateSufficientStock?: boolean;
 	/** MANUAL quando lançada diretamente pelo usuário; SISTEMA (padrão) para os processos do app. */
 	origin?: TStockMovementOriginEnum;
+	details?: TStockMovementDetails;
 };
 
 type StockMovementResult = {
@@ -54,6 +66,7 @@ export async function applyStockMovement({
 	links,
 	validateSufficientStock = false,
 	origin = "SISTEMA",
+	details,
 }: ApplyStockMovementParams): Promise<StockMovementResult> {
 	if (signedQuantity === 0) {
 		return {
@@ -81,6 +94,7 @@ export async function applyStockMovement({
 			links,
 			validateSufficientStock,
 			origin,
+			details,
 		});
 	}
 
@@ -96,7 +110,30 @@ export async function applyStockMovement({
 		links,
 		validateSufficientStock,
 		origin,
+		details,
 	});
+}
+
+/** Colunas de natureza, grupo e data de uma linha do livro-razão. */
+function buildStockMovementDetailColumns({
+	movementType,
+	origin,
+	links,
+	details,
+}: {
+	movementType: TStockMovementTypeEnum;
+	origin: TStockMovementOriginEnum;
+	links?: StockMovementLinks;
+	details?: TStockMovementDetails;
+}) {
+	const natureza =
+		details?.natureza ?? inferStockMovementNature({ tipo: movementType, origem: origin, compraId: links?.compraId, vendaId: links?.vendaId });
+	return {
+		natureza,
+		perdaMotivo: natureza === "PERDA" ? (details?.perdaMotivo ?? null) : null,
+		grupoId: details?.grupoId ?? null,
+		...(details?.dataMovimentacao ? { dataMovimentacao: details.dataMovimentacao } : {}),
+	};
 }
 
 export async function isStockTrackingActive({
@@ -139,6 +176,7 @@ async function applyProductStockMovement({
 	links,
 	validateSufficientStock,
 	origin = "SISTEMA",
+	details,
 }: Omit<ApplyStockMovementParams, "produtoVarianteId">): Promise<StockMovementResult> {
 	const product = await trx.query.products.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, produtoId), eq(fields.organizacaoId, organizationId)),
@@ -181,13 +219,14 @@ async function applyProductStockMovement({
 		loteId: links?.loteId ?? null,
 		tipo: movementType,
 		origem: origin,
+		...buildStockMovementDetailColumns({ movementType, origin, links, details }),
 		quantidade: Math.abs(signedQuantity),
 		saldoAnterior: previousQuantity,
 		saldoPosterior: nextQuantity,
 		custoUnitarioMovimentado: unitCost,
 		custoUnitarioAnterior: previousUnitCost,
 		custoUnitarioPosterior: nextUnitCost,
-		motivo: reason,
+		motivo: reason || null,
 		operadorId: userId,
 	});
 
@@ -223,6 +262,7 @@ async function applyVariantStockMovement({
 	links,
 	validateSufficientStock,
 	origin = "SISTEMA",
+	details,
 }: ApplyStockMovementParams & { produtoVarianteId: string }): Promise<StockMovementResult> {
 	const variant = await trx.query.productVariants.findFirst({
 		where: (fields, { and, eq }) => and(eq(fields.id, produtoVarianteId), eq(fields.organizacaoId, organizationId)),
@@ -266,13 +306,14 @@ async function applyVariantStockMovement({
 		loteId: links?.loteId ?? null,
 		tipo: movementType,
 		origem: origin,
+		...buildStockMovementDetailColumns({ movementType, origin, links, details }),
 		quantidade: Math.abs(signedQuantity),
 		saldoAnterior: previousQuantity,
 		saldoPosterior: nextQuantity,
 		custoUnitarioMovimentado: unitCost,
 		custoUnitarioAnterior: previousUnitCost,
 		custoUnitarioPosterior: nextUnitCost,
-		motivo: reason,
+		motivo: reason || null,
 		operadorId: userId,
 	});
 

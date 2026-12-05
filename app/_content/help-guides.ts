@@ -83,7 +83,7 @@ export const HELP_GUIDES = {
 	"estoque-movimentacao-manual": {
 		modulo: "ESTOQUE",
 		titulo: "Lançar uma movimentação manual",
-		descricao: "Registrar uma entrada ou saída fora das vendas e compras, com tipo, motivo e lote.",
+		descricao: "Registrar uma entrada ou saída fora das vendas e compras, com motivo, data e lote.",
 		atualizadoEm: "2026-12-02",
 		materiais: [{ tipo: "PDF", url: `${STORAGE_GUIDES}/estoque/manual-padrao.pdf`, paginas: 3 }],
 	},
