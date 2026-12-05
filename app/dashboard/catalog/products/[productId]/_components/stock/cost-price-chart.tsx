@@ -68,37 +68,57 @@ function CostPriceContent({ data, unit }: { data: THistory; unit: string }) {
 			{ x: 0, value: resumo.precoInicio },
 			...data.precos.map((change) => ({ x: xOf(dayKeyToDate(change.dia).getTime()), value: change.para })),
 		];
-		const values = [...costChanges, ...priceChanges].map((point) => point.value).filter((value) => value > 0);
-		const domain = niceDomain(Math.min(...values) * 0.85, Math.max(...values) * 1.08, 3);
-		const y = (value: number) => 100 - ((value - domain.min) / (domain.max - domain.min || 1)) * 100;
+		// Preço 0 é "sem preço de venda", não um valor: fica fora do domínio e não desenha linha, faixa
+		// nem margem. Desenhado em y(0), caía muito abaixo do gráfico e a faixa vazava sobre a página.
+		const values = [...costChanges.map((point) => point.value), ...priceChanges.map((point) => point.value).filter((value) => value > 0)];
+		const domain = values.length > 0 ? niceDomain(Math.min(...values) * 0.85, Math.max(...values) * 1.08, 3) : niceDomain(0, 1, 3);
+		const y = (value: number) => Math.max(0, Math.min(100, 100 - ((value - domain.min) / (domain.max - domain.min || 1)) * 100));
 		const valueAt = (changes: { x: number; value: number }[], x: number) => {
 			let value = changes[0]?.value ?? 0;
 			for (const change of changes) if (change.x <= x) value = change.value;
 			return value;
 		};
+		const costAt = (x: number) => {
+			let value: number | null = null;
+			for (const change of costChanges) if (change.x <= x) value = change.value;
+			return value;
+		};
 		const costPath = stepPath(costChanges.map((point) => ({ x: point.x, y: y(point.value) })));
-		const pricePath = stepPath(priceChanges.map((point) => ({ x: point.x, y: y(point.value) })));
 
-		// Faixa de margem: o preço da esquerda para a direita e o custo de volta.
+		// Intervalos entre mudanças de custo ou preço: em cada um, os dois valores são constantes.
 		const breakpoints = [...new Set([0, ...costChanges.map((point) => point.x), ...priceChanges.map((point) => point.x), 100])].sort((a, b) => a - b);
-		const band =
-			costChanges.length > 0
-				? `${breakpoints.map((x, index) => `${index ? "L" : "M"}${x.toFixed(3)},${y(valueAt(priceChanges, x)).toFixed(3)}`).join(" ")} ${breakpoints
-						.slice()
-						.reverse()
-						.map((x) => `L${x.toFixed(3)},${y(valueAt(costChanges, x)).toFixed(3)}`)
-						.join(" ")} Z`
-				: "";
-
-		const margins = breakpoints.map((x) => {
-			const price = valueAt(priceChanges, x);
-			return { x, value: price > 0 && costChanges.length > 0 ? (price - valueAt(costChanges, x)) / price : 0 };
+		const intervals = breakpoints.slice(0, -1).map((x0, index) => {
+			const price = valueAt(priceChanges, x0);
+			const cost = costAt(x0);
+			return { x0, x1: breakpoints[index + 1], price, cost, margin: price > 0 && cost != null ? (price - cost) / price : null };
 		});
-		const marginLow = Math.min(...margins.map((margin) => margin.value));
-		const marginHigh = Math.max(...margins.map((margin) => margin.value));
+		const priced = runsOf(intervals, (interval) => interval.price > 0);
+		const withMargin = runsOf(intervals, (interval) => interval.margin != null);
+
+		const pricePath = priced.map((run) => stepRunPath(run, (interval) => y(interval.price))).join(" ");
+		// Faixa de margem: o preço da esquerda para a direita e o custo de volta, só onde há os dois.
+		const band = withMargin
+			.map((run) => {
+				const top = stepRunPath(run, (interval) => y(interval.price));
+				const bottom = run
+					.slice()
+					.reverse()
+					.map((interval) => `L${interval.x1.toFixed(3)},${y(interval.cost ?? 0).toFixed(3)} L${interval.x0.toFixed(3)},${y(interval.cost ?? 0).toFixed(3)}`)
+					.join(" ");
+				return `${top} ${bottom} Z`;
+			})
+			.join(" ");
+
+		const marginValues = intervals.flatMap((interval) => (interval.margin != null ? [interval.margin] : []));
+		const marginLow = marginValues.length > 0 ? Math.min(...marginValues) : 0;
+		const marginHigh = marginValues.length > 0 ? Math.max(...marginValues) : 0;
 		const marginPad = Math.max(0.01, (marginHigh - marginLow) * 0.25);
 		const marginY = (value: number) => 100 - ((value - (marginLow - marginPad)) / (marginHigh - marginLow + marginPad * 2)) * 100;
-		const marginPath = stepPath(margins.map((margin) => ({ x: margin.x, y: marginY(margin.value) })));
+		const marginRuns = withMargin.map((run) => stepRunPath(run, (interval) => marginY(interval.margin ?? 0)));
+		const marginPath = marginRuns.join(" ");
+		const marginArea = withMargin
+			.map((run, index) => `${marginRuns[index]} L${run[run.length - 1].x1.toFixed(3)},100 L${run[0].x0.toFixed(3)},100 Z`)
+			.join(" ");
 
 		const xTicks: { x: number; label: string }[] = [];
 		const start = new Date(data.inicio);
@@ -128,13 +148,13 @@ function CostPriceContent({ data, unit }: { data: THistory; unit: string }) {
 			pricePath,
 			band,
 			marginPath,
-			marginArea: `${marginPath} L100,100 L0,100 Z`,
+			marginArea,
 			markers,
 			xTicks,
 			valueAt,
 			costChanges,
 			priceChanges,
-			priceLabelY: y(resumo.precoAtual),
+			priceLabelY: resumo.precoAtual > 0 ? y(resumo.precoAtual) : null,
 			costLabelY: resumo.custoAtual != null ? y(resumo.custoAtual) : null,
 			yTicks: domain.ticks.map((value) => ({ y: y(value), label: formatCompactMoney(value) })),
 		};
@@ -158,7 +178,7 @@ function CostPriceContent({ data, unit }: { data: THistory; unit: string }) {
 		},
 		{
 			label: "Preço de venda",
-			value: formatMoney(resumo.precoAtual),
+			value: resumo.precoAtual > 0 ? formatMoney(resumo.precoAtual) : "—",
 			delta: priceDelta != null ? `${formatSignedFraction(priceDelta)} em 12m` : "",
 			valueClass: "text-info",
 			deltaClass: priceDelta != null && priceDelta < 0 ? "text-red-600" : "text-success",
@@ -190,21 +210,23 @@ function CostPriceContent({ data, unit }: { data: THistory; unit: string }) {
 						<path d={chart.pricePath} fill="none" className="stroke-info" strokeWidth={2} vectorEffect="non-scaling-stroke" />
 						<path d={chart.costPath} fill="none" className="stroke-[#c98a2c]" strokeWidth={2} vectorEffect="non-scaling-stroke" />
 					</svg>
-					<span className="text-info absolute right-1 -translate-y-[130%] text-[10px] font-bold" style={{ top: `${chart.priceLabelY}%` }}>
-						PREÇO
-					</span>
+					{chart.priceLabelY != null ? (
+						<span className="text-info absolute right-1 -translate-y-[130%] text-[10px] font-bold" style={{ top: `${chart.priceLabelY}%` }}>
+							PREÇO
+						</span>
+					) : null}
 					{chart.costLabelY != null ? (
-						<>
-							<span className="absolute right-1 translate-y-[30%] text-[10px] font-bold text-[#9a691e]" style={{ top: `${chart.costLabelY}%` }}>
-								CUSTO
-							</span>
-							<span
-								className="text-primary/60 absolute right-1 -translate-y-1/2 text-[10px] font-bold"
-								style={{ top: `${(chart.priceLabelY + chart.costLabelY) / 2}%` }}
-							>
-								MARGEM
-							</span>
-						</>
+						<span className="absolute right-1 translate-y-[30%] text-[10px] font-bold text-[#9a691e]" style={{ top: `${chart.costLabelY}%` }}>
+							CUSTO
+						</span>
+					) : null}
+					{chart.priceLabelY != null && chart.costLabelY != null ? (
+						<span
+							className="text-primary/60 absolute right-1 -translate-y-1/2 text-[10px] font-bold"
+							style={{ top: `${(chart.priceLabelY + chart.costLabelY) / 2}%` }}
+						>
+							MARGEM
+						</span>
 					) : null}
 					{chart.markers.map((marker) => (
 						<ChartEventMarker
@@ -236,10 +258,18 @@ function CostPriceContent({ data, unit }: { data: THistory; unit: string }) {
 					<span className="text-muted-foreground text-[10px] font-bold">MARGEM</span>
 				</div>
 				<div className="border-border relative border-t" style={{ height: MARGIN_HEIGHT }}>
-					<svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 inset-y-2 h-[calc(100%-16px)] w-full overflow-visible">
-						<path d={chart.marginArea} className="fill-success" fillOpacity={0.08} />
-						<path d={chart.marginPath} fill="none" className="stroke-success" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-					</svg>
+					{chart.marginPath ? (
+						<svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 inset-y-2 h-[calc(100%-16px)] w-full overflow-visible">
+							<path d={chart.marginArea} className="fill-success" fillOpacity={0.08} />
+							<path d={chart.marginPath} fill="none" className="stroke-success" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+						</svg>
+					) : (
+						<p className="text-muted-foreground flex h-full items-center justify-center text-[11px]">
+							{resumo.precoAtual > 0 || data.precos.some((change) => change.para > 0)
+								? "Sem custo para calcular a margem."
+								: "Sem preço de venda para calcular a margem."}
+						</p>
+					)}
 					{resumo.margemInicio != null ? (
 						<span className="text-success-strong absolute left-1 top-1.5 text-[10px] font-semibold">{formatFraction(resumo.margemInicio, 1)}</span>
 					) : null}
@@ -326,6 +356,29 @@ function CostPricePopover({
 			) : null}
 		</ChartFloatingCard>
 	);
+}
+
+/** Agrupa intervalos consecutivos que satisfazem `keep`: cada grupo vira um trecho contínuo, e os demais ficam em branco. */
+function runsOf<T>(intervals: T[], keep: (interval: T) => boolean) {
+	const runs: T[][] = [];
+	let current: T[] = [];
+	for (const interval of intervals) {
+		if (keep(interval)) {
+			current.push(interval);
+			continue;
+		}
+		if (current.length > 0) runs.push(current);
+		current = [];
+	}
+	if (current.length > 0) runs.push(current);
+	return runs;
+}
+
+/** Degraus de um trecho contínuo: o valor vale de `x0` a `x1` de cada intervalo. */
+function stepRunPath<T extends { x0: number; x1: number }>(run: T[], yOf: (interval: T) => number) {
+	let d = `M${run[0].x0.toFixed(3)},${yOf(run[0]).toFixed(3)}`;
+	for (const interval of run) d += ` V${yOf(interval).toFixed(3)} H${interval.x1.toFixed(3)}`;
+	return d;
 }
 
 function PopoverRow({ label, value, className }: { label: string; value: string; className?: string }) {
