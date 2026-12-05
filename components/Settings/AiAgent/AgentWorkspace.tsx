@@ -8,13 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { countConfigChanges } from "@/lib/ai/agent/config-diff";
+import { KNOWLEDGE_SUBJECTS, pickKnowledgeGaps } from "@/lib/ai/agent/knowledge-subjects";
 import { getErrorMessage } from "@/lib/errors";
 import { formatToPhone } from "@/lib/formatting";
 import { updateAiAgent } from "@/lib/mutations/ai-agents";
 import { appRoutes } from "@/lib/navigation/routes";
-import { AI_AGENT_QUERY_KEY, useAiAgentHandoffRecipients, useOrganizationAiAgent } from "@/lib/queries/ai-agents";
+import { AI_AGENT_QUERY_KEY, useAiAgentHandoffRecipients, useAiAgentKnowledgeGaps, useOrganizationAiAgent } from "@/lib/queries/ai-agents";
 import { useWhatsappConnections } from "@/lib/queries/whatsapp-connections";
 import { cn } from "@/lib/utils";
+import type { TAiKnowledgeSubjectEnum } from "@/schemas/enums";
 import { type TUseInternalAiAgentState, useInternalAiAgentState } from "@/state-hooks/use-internal-ai-agent-state";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, Pause, Play, TriangleAlert } from "lucide-react";
@@ -23,6 +25,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import AgentResultsBlock from "./AgentResultsBlock";
 import { AgentIconTile, type TAgentTone } from "./design/agent-ui";
+import { KNOWLEDGE_SUBJECT_ICONS, resolveShownKnowledgeSubject } from "./design/knowledge-subject-icons";
 import {
 	BookIcon,
 	ChatSmileIcon,
@@ -68,6 +71,8 @@ function toEditableState(data: TAgentData): TAgentState {
 			conteudo: bloco.conteudo,
 			ativo: bloco.ativo,
 			ordem: bloco.ordem,
+			assunto: bloco.assunto,
+			assuntoOrigem: bloco.assuntoOrigem,
 		})),
 	};
 }
@@ -93,11 +98,13 @@ export default function AgentWorkspace({ canEdit, isPlatformAdmin, canViewResult
 	const queryClient = useQueryClient();
 	const { data, isLoading, isError, error } = useOrganizationAiAgent();
 	const { data: recipients } = useAiAgentHandoffRecipients();
+	const { data: knowledgeGaps } = useAiAgentKnowledgeGaps();
 	const { data: connections } = useWhatsappConnections();
 	const agent = useInternalAiAgentState();
 	const { state, redefineState } = agent;
 	const [editor, setEditor] = useState<TEditorKey | null>(null);
 	const [snapshot, setSnapshot] = useState<TAgentState | null>(null);
+	const [knowledgeOpenIndex, setKnowledgeOpenIndex] = useState<number | null>(null);
 
 	// Com nenhum menu aberto, a página mostra exatamente o que está salvo. Com um aberto, um refetch
 	// (foco na janela) não pode apagar o que a pessoa está editando.
@@ -122,7 +129,20 @@ export default function AgentWorkspace({ canEdit, isPlatformAdmin, canViewResult
 
 	function openEditor(key: TEditorKey) {
 		setSnapshot(state);
+		setKnowledgeOpenIndex(null);
 		setEditor(key);
+	}
+
+	/**
+	 * "Ensinar" a partir de uma sugestão: abre o conhecimento com um assunto novo, já com título e
+	 * tema, aberto para escrever. A fotografia é tirada antes, então o novo assunto conta como
+	 * alteração e cancelar o desfaz. Quem só lê abre o menu como está.
+	 */
+	function teachSubject(assunto: TAiKnowledgeSubjectEnum) {
+		openEditor("conhecimento");
+		if (!canEdit) return;
+		agent.addKnowledgeBlock({ titulo: KNOWLEDGE_SUBJECTS[assunto].label, assunto, assuntoOrigem: "MANUAL" });
+		setKnowledgeOpenIndex(state.conhecimento.length);
 	}
 
 	/** Troca de menu sem perder o que já mudou: a fotografia continua a do primeiro. */
@@ -167,6 +187,19 @@ export default function AgentWorkspace({ canEdit, isPlatformAdmin, canViewResult
 			lead: "Nada sobre a loja.",
 			text: "Sem horário, pagamento e entrega escritos, ele não tem como responder essas perguntas.",
 			action: <SuggestionButton onClick={() => openEditor("conhecimento")}>ADICIONAR</SuggestionButton>,
+		});
+	// Assuntos que fizeram ele passar conversas por não saber e que nenhum assunto ligado cobre. A
+	// cobertura sai do estado da tela, com o palpite pelo título para blocos ainda sem tema.
+	const gaps = pickKnowledgeGaps({
+		handoffsBySubject: knowledgeGaps?.assuntos ?? [],
+		coveredSubjects: state.conhecimento.filter((bloco) => !bloco.deletar && bloco.ativo).map((bloco) => resolveShownKnowledgeSubject(bloco)),
+	});
+	for (const gap of gaps)
+		suggestions.push({
+			key: `lacuna-${gap.assunto}`,
+			lead: `${KNOWLEDGE_SUBJECTS[gap.assunto].label}:`,
+			text: `em ${plural(gap.conversas, "conversa", "conversas")} dos últimos ${knowledgeGaps?.periodoDias ?? 30} dias ele passou para a equipe por não saber responder.`,
+			action: <SuggestionButton onClick={() => teachSubject(gap.assunto)}>{canEdit ? "ENSINAR" : "VER"}</SuggestionButton>,
 		});
 	if (handoffOn && recipients && resolveHandoffList(capacidades.transferencia, recipients).length === 0)
 		suggestions.push({
@@ -302,7 +335,7 @@ export default function AgentWorkspace({ canEdit, isPlatformAdmin, canViewResult
 			</section>
 
 			{editor === "personalidade" ? <PersonalityEditor agent={agent} controls={controls} /> : null}
-			{editor === "conhecimento" ? <KnowledgeEditor agent={agent} controls={controls} /> : null}
+			{editor === "conhecimento" ? <KnowledgeEditor agent={agent} controls={controls} initialOpenIndex={knowledgeOpenIndex} /> : null}
 			{editor === "capacidades" ? (
 				<CapabilitiesEditor
 					agent={agent}
@@ -399,19 +432,20 @@ function CardDetail({ children }: { children: ReactNode }) {
 	return <p className="text-[13px] leading-relaxed text-muted-foreground">{children}</p>;
 }
 
-function CardChips({ chips }: { chips: Array<{ label: string; off?: boolean }> }) {
+function CardChips({ chips }: { chips: Array<{ label: string; off?: boolean; icon?: TAgentIcon }> }) {
 	if (chips.length === 0) return null;
 	return (
 		<div className="flex flex-wrap gap-1.5">
-			{chips.map((chip) => (
+			{chips.map((chip, index) => (
 				<span
-					key={chip.label}
+					key={`${chip.label}-${index}`}
 					className={cn(
-						"max-w-full truncate rounded-full px-2.5 py-1 text-xs font-medium",
+						"flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
 						chip.off ? "border border-dashed border-border text-muted-foreground" : "bg-muted text-foreground",
 					)}
 				>
-					{chip.label}
+					{chip.icon ? <chip.icon size={14} className={cn("shrink-0", !chip.off && "text-warning")} /> : null}
+					<span className="truncate">{chip.label}</span>
 				</span>
 			))}
 		</div>
@@ -444,9 +478,10 @@ function KnowledgeCard({ state, canEdit, onOpen }: TCardProps) {
 	const blocks = state.conhecimento.filter((bloco) => !bloco.deletar);
 	const active = blocks.filter((bloco) => bloco.ativo);
 	const shown = [...active, ...blocks.filter((bloco) => !bloco.ativo)].slice(0, 6);
-	const chips = shown.map((bloco) => ({
+	const chips: Array<{ label: string; off: boolean; icon?: TAgentIcon }> = shown.map((bloco) => ({
 		label: bloco.ativo ? bloco.titulo || "Sem título" : `${bloco.titulo || "Sem título"} · desligado`,
 		off: !bloco.ativo,
+		icon: KNOWLEDGE_SUBJECT_ICONS[resolveShownKnowledgeSubject(bloco)],
 	}));
 	if (blocks.length > shown.length) chips.push({ label: `+${blocks.length - shown.length}`, off: false });
 	return (

@@ -414,3 +414,128 @@ export const CheckCircleIcon = make(
 		<path d="m8.2 12.3 2.6 2.6 5-5.3" {...STROKE} />
 	</>,
 );
+
+// ============================================================================
+// Assuntos do conhecimento (`lib/ai/agent/knowledge-subjects.ts`)
+// ============================================================================
+
+export const PinIcon = make(
+	"PinIcon",
+	<>
+		<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" {...SOFT} />
+		<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" {...STROKE} />
+		<circle cx="12" cy="10" r="2.3" {...STROKE} />
+	</>,
+);
+export const PhoneIcon = make(
+	"PhoneIcon",
+	<>
+		<rect x="6.5" y="2.5" width="11" height="19" rx="2.5" {...SOFT} />
+		<rect x="6.5" y="2.5" width="11" height="19" rx="2.5" {...STROKE} />
+		<path d="M10.5 18.5h3" {...STROKE} />
+	</>,
+);
+export const StoreIcon = make(
+	"StoreIcon",
+	<>
+		<path d="M5 11h14v9.5H5z" {...SOFT} />
+		<path
+			d="M3.5 8.5 5 4h14l1.5 4.5M3.5 8.5a2.83 2.83 0 0 0 5.67 0 2.83 2.83 0 0 0 5.66 0 2.83 2.83 0 0 0 5.67 0M5 11v9.5h14V11M10 20.5V16h4v4.5"
+			{...STROKE}
+		/>
+	</>,
+);
+export const WalletIcon = make(
+	"WalletIcon",
+	<>
+		<rect x="3" y="6" width="18" height="13" rx="2.5" {...SOFT} />
+		<rect x="3" y="6" width="18" height="13" rx="2.5" {...STROKE} />
+		<path d="M6.5 6 15 3.2l1 2.8M21 10h-3.5a2.5 2.5 0 0 0 0 5H21" {...STROKE} />
+		<circle cx="17.5" cy="12.5" r="1" fill="currentColor" />
+	</>,
+);
+export const PercentIcon = make(
+	"PercentIcon",
+	<>
+		<circle cx="12" cy="12" r="8.5" {...SOFT} />
+		<circle cx="12" cy="12" r="8.5" {...STROKE} />
+		<path d="M8.5 15.5l7-7" {...STROKE} />
+		<circle cx="9.2" cy="9.2" r="1.3" fill="currentColor" />
+		<circle cx="14.8" cy="14.8" r="1.3" fill="currentColor" />
+	</>,
+);
+export const BagIcon = make(
+	"BagIcon",
+	<>
+		<path d="M5 8h14l-1 12.5H6z" {...SOFT} />
+		<path d="M5 8h14l-1 12.5H6zM9 10.5V6.5a3 3 0 0 1 6 0v4" {...STROKE} />
+	</>,
+);
+export const CartIcon = make(
+	"CartIcon",
+	<>
+		<path d="M6.3 7h14.2l-2 7.5H7.8z" {...SOFT} />
+		<path d="M2.5 3.5H5l2.8 11h10.7l2-7.5H6.3" {...STROKE} />
+		<circle cx="9.5" cy="19" r="1.7" fill="currentColor" />
+		<circle cx="17" cy="19" r="1.7" fill="currentColor" />
+	</>,
+);
+/** Caixa com relógio: encomenda tem prazo. A caixa sozinha já é o catálogo (`CatalogIcon`). */
+export const PackageClockIcon = make(
+	"PackageClockIcon",
+	<>
+		<path d="M3 7.5 10 4l7 3.5v3.2M3 7.5v8l7 3.5" {...SOFT} />
+		<path d="M3 7.5 10 4l7 3.5v3.2M3 7.5v8l7 3.5M3 7.5l7 3.5 7-3.5M10 11v8" {...STROKE} />
+		<circle cx="17" cy="17" r="4.5" {...SOFT} />
+		<circle cx="17" cy="17" r="4.5" {...STROKE} />
+		<path d="M17 15v2.2l1.4 1" {...STROKE} />
+	</>,
+);
+export const WrenchIcon = make(
+	"WrenchIcon",
+	<>
+		<path
+			d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"
+			{...SOFT}
+		/>
+		<path
+			d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"
+			{...STROKE}
+		/>
+	</>,
+);
+export const RulerIcon = make(
+	"RulerIcon",
+	<>
+		<path d="M3.5 15.5 15.5 3.5l5 5-12 12z" {...SOFT} />
+		<path d="M3.5 15.5 15.5 3.5l5 5-12 12zM6.5 12.5l1.8 1.8M9.5 9.5l2.6 2.6M12.5 6.5l1.8 1.8" {...STROKE} />
+	</>,
+);
+export const ForkKnifeIcon = make(
+	"ForkKnifeIcon",
+	<>
+		<path d="M17.5 3c-2 1.5-3 4-3 7v3h3z" {...SOFT} />
+		<path d="M6.5 3v5.5a2.5 2.5 0 0 0 5 0V3M9 3v18M17.5 3c-2 1.5-3 4-3 7v3h3V3zM17.5 13v8" {...STROKE} />
+	</>,
+);
+export const PillIcon = make(
+	"PillIcon",
+	<>
+		<path d="M8.5 8.5l-5 5a4.95 4.95 0 0 0 7 7l5-5z" {...SOFT} />
+		<path d="M3.5 13.5 13.5 3.5a4.95 4.95 0 0 1 7 7l-10 10a4.95 4.95 0 0 1-7-7zM8.5 8.5l7 7" {...STROKE} />
+	</>,
+);
+export const PawIcon = make(
+	"PawIcon",
+	<>
+		<path d="M12 12.5c-2.8 0-5.5 3.2-5.5 5.4 0 1.4 1 2.1 2.3 2.1 1.2 0 2-.6 3.2-.6s2 .6 3.2.6c1.3 0 2.3-.7 2.3-2.1 0-2.2-2.7-5.4-5.5-5.4z" {...SOFT} />
+		<path
+			d="M12 12.5c-2.8 0-5.5 3.2-5.5 5.4 0 1.4 1 2.1 2.3 2.1 1.2 0 2-.6 3.2-.6s2 .6 3.2.6c1.3 0 2.3-.7 2.3-2.1 0-2.2-2.7-5.4-5.5-5.4z"
+			{...STROKE}
+		/>
+		<circle cx="5.8" cy="10.5" r="1.8" fill="currentColor" />
+		<circle cx="9.5" cy="6.3" r="1.9" fill="currentColor" />
+		<circle cx="14.5" cy="6.3" r="1.9" fill="currentColor" />
+		<circle cx="18.2" cy="10.5" r="1.8" fill="currentColor" />
+	</>,
+);

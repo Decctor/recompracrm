@@ -13,6 +13,8 @@ import {
 	AiAgentStatusEnum,
 	AiAgentToolCallStatusEnum,
 	AiAgentToolNameEnum,
+	AiKnowledgeSubjectEnum,
+	AiKnowledgeSubjectOriginEnum,
 	ChatAssignmentPriorityEnum,
 } from "./enums";
 
@@ -485,6 +487,9 @@ export const AiAgentKnowledgeSchema = z.object({
 		.max(8000, "O conteúdo do bloco deve ter no máximo 8000 caracteres."),
 	ativo: z.boolean({ invalid_type_error: "Tipo não válido para a ativação do bloco." }),
 	ordem: z.number({ invalid_type_error: "Tipo não válido para a ordem do bloco." }).int("A ordem do bloco deve ser inteira."),
+	/** null = ainda não classificado. Com origem IA, quem decide é o servidor (o PUT reclassifica). */
+	assunto: AiKnowledgeSubjectEnum.nullable().optional(),
+	assuntoOrigem: AiKnowledgeSubjectOriginEnum.nullable().optional(),
 	dataInsercao: z
 		.string()
 		.datetime()

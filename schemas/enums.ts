@@ -887,6 +887,51 @@ export const AiAgentHandoffSubjectEnum = z.enum(["RECLAMACAO", "ORCAMENTO_OU_PED
 export type TAiAgentHandoffSubjectEnum = z.infer<typeof AiAgentHandoffSubjectEnum>;
 
 /**
+ * Assunto de um bloco de conhecimento e da conversa que o agente passou para a equipe: o mesmo
+ * vocabulário dos dois lados é o que deixa comparar o que os clientes perguntam com o que o agente
+ * sabe. Rótulos, descrições (o texto que o Jev lê) e ícones ficam em `lib/ai/agent/knowledge-subjects.ts`.
+ *
+ * Fica varchar no banco: assunto novo entra aqui e no catálogo, sem migração. Mantenha a lista
+ * curta (até ~40): cada opção a mais tira precisão da escolha do Jev.
+ */
+export const AiKnowledgeSubjectEnum = z.enum([
+	"HORARIO",
+	"LOCALIZACAO",
+	"CONTATO",
+	"SOBRE_A_LOJA",
+	"PAGAMENTO",
+	"CREDIARIO",
+	"ATACADO",
+	"PROMOCOES",
+	"FIDELIDADE",
+	"NOTA_FISCAL",
+	"ENTREGA",
+	"RETIRADA",
+	"PEDIDOS_ONLINE",
+	"ENCOMENDAS",
+	"TROCAS_E_DEVOLUCOES",
+	"GARANTIA",
+	"INSTALACAO_E_MONTAGEM",
+	"PRODUTOS",
+	"TAMANHOS_E_MEDIDAS",
+	"CUIDADOS_E_USO",
+	"CARDAPIO",
+	"ALERGENICOS_E_DIETAS",
+	"MEDICAMENTOS",
+	"SERVICOS_PET",
+	"AGENDAMENTO",
+	"SERVICOS",
+	"POLITICAS",
+	"TRABALHE_CONOSCO",
+	"OUTRO",
+]);
+export type TAiKnowledgeSubjectEnum = z.infer<typeof AiKnowledgeSubjectEnum>;
+
+/** Quem definiu o assunto de um bloco: o Jev ao salvar, ou a loja. Assunto da loja nunca é reclassificado. */
+export const AiKnowledgeSubjectOriginEnum = z.enum(["IA", "MANUAL"]);
+export type TAiKnowledgeSubjectOriginEnum = z.infer<typeof AiKnowledgeSubjectOriginEnum>;
+
+/**
  * Ciclo de vida de uma retomada de conversa agendada pelo agente. AGENDADA é o único estado
  * vivo; EXECUTADA cobre tanto o envio quanto a decisão de não enviar (o turno devolveu null);
  * EXPIRADA é a janela de 24h fechada no momento de executar.

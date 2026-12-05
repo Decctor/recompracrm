@@ -4,6 +4,8 @@ import {
 	type THandoffRoutingCriterion,
 	resolveHandoffRecipient,
 } from "@/lib/ai/agent/handoff-routing";
+import { loadTriageConversationWindow } from "@/lib/ai/triage/conversation-window";
+import { classifyHandoffSubject } from "@/lib/ai/triage/subject-classification";
 import { AI_HANDOFF_REASON_PREFIX } from "@/lib/chats/attendance-policy";
 import { releaseChatAttendance, transferChatAttendance, updateChatAttendanceSummary } from "@/lib/chats/attendance-state";
 import { notifyChatTransferRecipient } from "@/lib/chats/transfer-notification/notify";
@@ -155,6 +157,7 @@ export async function transferChatToHuman({
 	if (decision.usuarioId === null) {
 		const attendance = await releaseChatAttendance(db, { organizacaoId, chatId, motivo: reason, resultado: "HUMAN_HANDOFF", prioridade, now });
 		await updateChatAttendanceSummary(db, { organizacaoId, chatId, resumo: summary });
+		await recordHandoffSubject(db, { organizacaoId, chatId, atendimentoId: attendance?.id, motivo, resumoConversa });
 		return { atendimentoId: attendance?.id, usuarioDestinoNome: null, criterio: "FILA" };
 	}
 
@@ -173,6 +176,7 @@ export async function transferChatToHuman({
 	// Depois da transferência, que garante o ticket: `updateChatAttendanceSummary` não abre ticket
 	// e devolve `null` sem ele, e o resumo do handoff é justamente o que o humano precisa ler.
 	await updateChatAttendanceSummary(db, { organizacaoId, chatId, resumo: summary });
+	await recordHandoffSubject(db, { organizacaoId, chatId, atendimentoId: attendance?.id, motivo, resumoConversa });
 
 	await notifyChatTransferRecipient({
 		db,
@@ -185,4 +189,34 @@ export async function transferChatToHuman({
 	});
 
 	return { atendimentoId: attendance?.id, usuarioDestinoNome: target?.nome ?? null, criterio: decision.criterio };
+}
+
+/** Acima disso, a transferência conta como "ele não sabia" nas sugestões da página do agente. */
+const HANDOFF_MISSING_INFORMATION_MIN_PROBABILITY = 0.7;
+
+/**
+ * Assunto da conversa transferida, no catálogo do conhecimento, e se o agente passou adiante por
+ * não ter a informação. Lê as últimas mensagens junto com o motivo e o resumo do agente: a
+ * transferência da triagem não tem resumo que diga o assunto. Nunca lança nem impede a
+ * transferência — sem classificação, o atendimento fica sem assunto.
+ */
+async function recordHandoffSubject(
+	db: TDb,
+	input: { organizacaoId: string; chatId: string; atendimentoId: string | undefined; motivo: string; resumoConversa: string },
+) {
+	if (!input.atendimentoId) return;
+	try {
+		const mensagens = await loadTriageConversationWindow(db, { organizacaoId: input.organizacaoId, chatId: input.chatId });
+		const classification = await classifyHandoffSubject({ mensagens, motivo: input.motivo, resumo: input.resumoConversa });
+		if (!classification) return;
+		await db
+			.update(chatAssignments)
+			.set({
+				assunto: classification.assunto,
+				faltouInformacao: classification.faltouInformacao >= HANDOFF_MISSING_INFORMATION_MIN_PROBABILITY,
+			})
+			.where(and(eq(chatAssignments.id, input.atendimentoId), eq(chatAssignments.organizacaoId, input.organizacaoId)));
+	} catch (error) {
+		console.error("[AI_HANDOFF] Falha ao gravar o assunto da transferência:", error);
+	}
 }
