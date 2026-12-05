@@ -2,6 +2,7 @@ import type { TAiAgentCapabilities } from "@/schemas/ai-agents";
 import type { TAiAgentToolNameEnum } from "@/schemas/enums";
 import type { TProductGroupSummary } from "../shared/product-groups";
 import { getEnabledAgentTools } from "../tools/registry";
+import { buildVoiceRules } from "./voice";
 
 /**
  * System prompt montado em camadas:
@@ -75,6 +76,9 @@ export function buildAgentSystemPrompt({
 }): string {
 	const has = (name: TAiAgentToolNameEnum) => capacidades.ferramentas[name]?.habilitada === true;
 	const parts: string[] = [instrucoes.trim()];
+
+	const voiceRules = buildVoiceRules(capacidades.personalidade);
+	if (voiceRules) parts.push(voiceRules);
 
 	parts.push(`## Regras do canal (WhatsApp)
 - Responda em português brasileiro, com texto corrido curto: até 5 frases.

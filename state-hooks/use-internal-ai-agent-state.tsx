@@ -90,6 +90,16 @@ export function useInternalAiAgentState() {
 		}));
 	}, []);
 
+	const updatePersonality = useCallback((personalidade: Partial<TAiAgentCapabilities["personalidade"]>) => {
+		setState((prev) => ({
+			...prev,
+			agente: {
+				...prev.agente,
+				capacidades: { ...prev.agente.capacidades, personalidade: { ...prev.agente.capacidades.personalidade, ...personalidade } },
+			},
+		}));
+	}, []);
+
 	const updateHandoffSettings = useCallback((transferencia: Partial<TAiAgentCapabilities["transferencia"]>) => {
 		setState((prev) => ({
 			...prev,
@@ -253,6 +263,7 @@ export function useInternalAiAgentState() {
 		updateFollowUpSettings,
 		updateTriageSettings,
 		updateHandoffSettings,
+		updatePersonality,
 		updateScope,
 		toggleScopeClient,
 		updatePrices,

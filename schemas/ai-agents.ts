@@ -3,7 +3,9 @@ import {
 	AiAgentAttachmentTypeEnum,
 	AiAgentAttendanceModeEnum,
 	AiAgentFollowUpStatusEnum,
+	AiAgentAddressFormEnum,
 	AiAgentHandoffDistributionEnum,
+	AiAgentVoiceToneEnum,
 	AiAgentHandoffSubjectEnum,
 	AiAgentRunStatusEnum,
 	AiAgentRunTriggerEnum,
@@ -193,6 +195,16 @@ export const AiAgentCapabilitiesSchema = z
 					.min(1, "O mínimo é 1 hora.")
 					.max(72, "O máximo é 72 horas.")
 					.default(24),
+			})
+			.default({}),
+		/**
+		 * Jeito de falar escolhido em "Personalidade". null deixa o tom e o tratamento com as
+		 * instruções da loja: agentes criados antes da escolha não mudam de voz sozinhos.
+		 */
+		personalidade: z
+			.object({
+				tom: AiAgentVoiceToneEnum.nullable().default(null),
+				tratamento: AiAgentAddressFormEnum.nullable().default(null),
 			})
 			.default({}),
 		/**

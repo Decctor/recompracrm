@@ -871,6 +871,14 @@ export type TAiAgentAttendanceModeEnum = z.infer<typeof AiAgentAttendanceModeEnu
 export const AiAgentHandoffDistributionEnum = z.enum(["MENOS_ABERTOS", "RODIZIO"]);
 export type TAiAgentHandoffDistributionEnum = z.infer<typeof AiAgentHandoffDistributionEnum>;
 
+/** Tom de voz escolhido na página do agente. Sem escolha, o tom é o das instruções da loja. */
+export const AiAgentVoiceToneEnum = z.enum(["SIMPATICO", "PROFISSIONAL", "DESCONTRAIDO"]);
+export type TAiAgentVoiceToneEnum = z.infer<typeof AiAgentVoiceToneEnum>;
+
+/** Como o agente trata o cliente: "você" ou "o senhor, a senhora". */
+export const AiAgentAddressFormEnum = z.enum(["VOCE", "SENHOR"]);
+export type TAiAgentAddressFormEnum = z.infer<typeof AiAgentAddressFormEnum>;
+
 /**
  * Assunto de uma transferência da IA: é a chave das regras "assunto → pessoa". O agente informa o
  * assunto na ferramenta; a triagem o deriva da intenção que classificou.
