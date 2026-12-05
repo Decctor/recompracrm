@@ -90,6 +90,16 @@ export function useInternalAiAgentState() {
 		}));
 	}, []);
 
+	const updateHandoffSettings = useCallback((transferencia: Partial<TAiAgentCapabilities["transferencia"]>) => {
+		setState((prev) => ({
+			...prev,
+			agente: {
+				...prev.agente,
+				capacidades: { ...prev.agente.capacidades, transferencia: { ...prev.agente.capacidades.transferencia, ...transferencia } },
+			},
+		}));
+	}, []);
+
 	const updatePrices = useCallback((precos: Partial<TAiAgentCapabilities["comercial"]["precos"]>) => {
 		setState((prev) => {
 			const nextVisible = precos.visiveis ?? prev.agente.capacidades.comercial.precos.visiveis;
@@ -242,6 +252,7 @@ export function useInternalAiAgentState() {
 		updateAttendanceSettings,
 		updateFollowUpSettings,
 		updateTriageSettings,
+		updateHandoffSettings,
 		updateScope,
 		toggleScopeClient,
 		updatePrices,

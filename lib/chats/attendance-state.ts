@@ -551,8 +551,23 @@ export async function transferChatAttendance(
 	return updated ?? null;
 }
 
-/** Devolve o atendimento para a fila do hub. Se há pendência do cliente, volta a `ABERTO`. */
-export async function releaseChatAttendance(db: TAttendanceDb, input: { organizacaoId: string; chatId: string; motivo?: string | null; now?: Date }) {
+/**
+ * Devolve o atendimento para a fila do hub. Se há pendência do cliente, volta a `ABERTO`.
+ *
+ * `resultado` e `prioridade` servem ao handoff da IA sem ninguém para receber: a conversa vai para
+ * a fila, mas conta como `HUMAN_HANDOFF` e leva a prioridade que o agente deu, como numa transferência.
+ */
+export async function releaseChatAttendance(
+	db: TAttendanceDb,
+	input: {
+		organizacaoId: string;
+		chatId: string;
+		motivo?: string | null;
+		resultado?: string | null;
+		prioridade?: TChatAssignmentPriority | null;
+		now?: Date;
+	},
+) {
 	const now = input.now ?? new Date();
 	const current = await getCurrentChatAttendance(db, input);
 	if (!current) return null;
@@ -572,6 +587,8 @@ export async function releaseChatAttendance(db: TAttendanceDb, input: { organiza
 			status: pending?.needsResponse ? "ABERTO" : current.status,
 			dataLiberacao: now,
 			transferenciaMotivo: input.motivo ?? null,
+			resultado: input.resultado ?? current.resultado,
+			prioridade: input.prioridade ?? current.prioridade,
 		})
 		.where(eq(chatAssignments.id, current.id))
 		.returning();

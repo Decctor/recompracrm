@@ -3,6 +3,8 @@ import {
 	AiAgentAttachmentTypeEnum,
 	AiAgentAttendanceModeEnum,
 	AiAgentFollowUpStatusEnum,
+	AiAgentHandoffDistributionEnum,
+	AiAgentHandoffSubjectEnum,
 	AiAgentRunStatusEnum,
 	AiAgentRunTriggerEnum,
 	AiAgentScopeTypeEnum,
@@ -191,6 +193,39 @@ export const AiAgentCapabilitiesSchema = z
 					.min(1, "O mínimo é 1 hora.")
 					.max(72, "O máximo é 72 horas.")
 					.default(24),
+			})
+			.default({}),
+		/**
+		 * Para quem o agente transfere (`lib/ai/agent/handoff-routing.ts`). Vale para a ferramenta de
+		 * transferência e para o encaminhamento direto da triagem.
+		 *
+		 * Quem pode receber continua sendo decidido pela permissão `atendimentos.receberTransferencias`
+		 * do membro; esta configuração só escolhe dentro desse grupo. Por isso a lista é de exclusão:
+		 * quem ganha a permissão depois passa a receber da IA sem ninguém lembrar de voltar aqui.
+		 *
+		 * Sem `superRefine` de propósito: uma regra repetida ou um usuário que saiu da organização não
+		 * podem derrubar `parseJsonbWithFallback`, que cairia nos defaults de todas as capacidades. A
+		 * resolução ignora o que não vale (primeira regra do assunto vence; usuário sem permissão não conta).
+		 */
+		transferencia: z
+			.object({
+				usuarioIdsExcluidos: z.array(z.string({ invalid_type_error: "Tipo não válido para o ID do usuário." })).default([]),
+				distribuicao: AiAgentHandoffDistributionEnum.default("MENOS_ABERTOS"),
+				// "Quero falar com o Roberto": vai para o Roberto, mesmo fora da lista, se ele puder receber.
+				pedidoPorNome: z.boolean({ invalid_type_error: "Tipo não válido para a chave de pedido por nome." }).default(true),
+				// Quem atendeu este chat nos últimos 30 dias, se estiver na lista.
+				preferirUltimoResponsavel: z.boolean({ invalid_type_error: "Tipo não válido para a chave de preferir o último responsável." }).default(true),
+				regras: z
+					.array(
+						z.object({
+							assunto: AiAgentHandoffSubjectEnum,
+							usuarioId: z.string({
+								required_error: "Pessoa da regra de transferência não informada.",
+								invalid_type_error: "Tipo não válido para a pessoa da regra de transferência.",
+							}),
+						}),
+					)
+					.default([]),
 			})
 			.default({}),
 		atendimento: z
@@ -468,6 +503,8 @@ export type TUpdateAiAgentKnowledge = z.infer<typeof UpdateAiAgentKnowledgeSchem
 export {
 	AiAgentAttachmentTypeEnum,
 	AiAgentFollowUpStatusEnum,
+	AiAgentHandoffDistributionEnum,
+	AiAgentHandoffSubjectEnum,
 	AiAgentRunTriggerEnum,
 	AiAgentRunStatusEnum,
 	AiAgentScopeTypeEnum,

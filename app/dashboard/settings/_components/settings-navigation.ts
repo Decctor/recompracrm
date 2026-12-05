@@ -165,7 +165,7 @@ export const SETTINGS_GROUPS: TSettingsGroup[] = [
 			{
 				view: "ai-agent",
 				label: "Agente de IA",
-				description: "O atendente automático que responde no WhatsApp e passa a conversa para a equipe quando precisa.",
+				description: "Agora em Canais → Agente de IA: o atendente automático que responde no WhatsApp.",
 				icon: Bot,
 				canAccess: canViewCompany,
 				restrictedReason: COMPANY_RESTRICTED_REASON,

@@ -15,6 +15,7 @@ import {
 	BadgePercent,
 	BarChart3,
 	Banknote,
+	Bot,
 	BookText,
 	Boxes,
 	CalendarCheck,
@@ -515,6 +516,15 @@ export const AppSidebarConfig: TSidebarConfigItemWithAccess[] = [
 						items: null,
 					},
 				],
+			},
+			{
+				// Depois de Conversas: o agente trabalha dentro delas.
+				id: "ai-agent",
+				capability: "aiAgent",
+				title: "Agente de IA",
+				url: appRoutes.channels.aiAgent(),
+				icon: <Bot className="size-4" />,
+				items: null,
 			},
 			{
 				id: "point-of-interaction",

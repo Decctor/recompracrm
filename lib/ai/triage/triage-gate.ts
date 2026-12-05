@@ -5,6 +5,7 @@ import { parseJsonbWithFallback } from "@/lib/ai/shared/json";
 import { isToolEnabled } from "@/lib/ai/tools/guards";
 import { getCurrentChatAttendance, updateChatAttendanceCategory } from "@/lib/chats/attendance-state";
 import { AiAgentCapabilitiesSchema, AiAgentModelConfigSchema, type TAiAgentCapabilities } from "@/schemas/ai-agents";
+import type { TAiAgentHandoffSubjectEnum } from "@/schemas/enums";
 import type { DB, DBTransaction } from "@/services/drizzle";
 import { type TAiAgentEntity, chatMessages, chats } from "@/services/drizzle/schema";
 import { and, desc, eq } from "drizzle-orm";
@@ -13,6 +14,7 @@ import {
 	TRIAGE_MESSAGE_WINDOW,
 	type TMessageTriage,
 	type TTriageDecision,
+	type TTriageIntent,
 	decideTriageAction,
 	triageIncomingMessage,
 } from "./message-triage";
@@ -35,6 +37,22 @@ type TDb = DB | DBTransaction;
  * A intenção também preenche `chat_assignments.categoria`, coluna que existia desde o redesign
  * e nunca foi escrita.
  */
+
+/**
+ * Assunto da transferência a partir da intenção, para as regras "assunto → pessoa". A triagem não
+ * extrai nome, então "dirigida a pessoa" fica com o último responsável e a lista.
+ */
+const TRIAGE_INTENT_HANDOFF_SUBJECT: Record<TTriageIntent, TAiAgentHandoffSubjectEnum> = {
+	PRECO_OU_PRODUTO: "OUTRO",
+	ORCAMENTO_OU_PEDIDO: "ORCAMENTO_OU_PEDIDO",
+	STATUS_OU_ENTREGA: "OUTRO",
+	CASHBACK_OU_CUPOM: "OUTRO",
+	RECLAMACAO: "RECLAMACAO",
+	DIRIGIDA_A_PESSOA: "PEDIU_ATENDENTE",
+	SAUDACAO_OU_INICIO: "OUTRO",
+	ENCERRAMENTO_OU_RECONHECIMENTO: "OUTRO",
+	OUTRO: "OUTRO",
+};
 
 const HANDOFF_NOTICE_MESSAGE = "Vou passar sua conversa para alguém da nossa equipe, que continua o atendimento com você em instantes.";
 
@@ -155,6 +173,8 @@ async function recordTriageOnlyRun(
 			organizacaoId: input.organizacaoId,
 			chatId: input.chatId,
 			motivo: `Triagem: ${input.decision.motivo}`,
+			transferencia: input.capacidades.transferencia,
+			assunto: TRIAGE_INTENT_HANDOFF_SUBJECT[input.triagem.intencao],
 			resumoConversa:
 				input.triagem.intencao === "RECLAMACAO"
 					? "Cliente com reclamação ou problema; a IA encaminhou sem responder."
@@ -164,7 +184,8 @@ async function recordTriageOnlyRun(
 		});
 		// O aviso é entregue, mas não conta como resposta: quem recebeu o ticket ainda precisa atender.
 		await input.deliver({ mensagem: HANDOFF_NOTICE_MESSAGE, anexo: null, runId: run.id, agenteId: input.agent.id, manterPendente: true });
-		await completeAgentRun(db, { runId: run.id, outputResumo: `Triagem: encaminhado a ${usuarioDestinoNome}. ${input.decision.motivo}`, uso });
+		const destino = usuarioDestinoNome ?? "fila da equipe (ninguém configurado para receber)";
+		await completeAgentRun(db, { runId: run.id, outputResumo: `Triagem: encaminhado a ${destino}. ${input.decision.motivo}`, uso });
 		return { acao: "HANDOFF", runId: run.id, triagem: input.triagem };
 	} catch (error) {
 		// Sem candidato para transferir, ou falha no envio: a run registra e o turno completo assume.

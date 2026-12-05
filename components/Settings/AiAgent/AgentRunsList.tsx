@@ -28,15 +28,20 @@ const STATUS_FILTERS: Array<{ value: TAiAgentRunStatusEnum | null; label: string
 	{ value: "CANCELADO", label: "CANCELADAS" },
 ];
 
-export default function AgentRunsList() {
+type AgentRunsListProps = {
+	/** Gasto do mês: só o admin da plataforma. A loja nunca vê quanto o agente custa. */
+	showSpend?: boolean;
+};
+
+export default function AgentRunsList({ showSpend = false }: AgentRunsListProps) {
 	const [filters, setFilters] = useState<TAiAgentRunsFilters>({ page: 1, gatilho: null, status: null });
 	const [openRunId, setOpenRunId] = useState<string | null>(null);
 	const { data, isLoading, isError, error } = useAiAgentRuns({ filters });
-	const { data: spend } = useAiAgentSpend();
+	const { data: spend } = useAiAgentSpend({ enabled: showSpend });
 
 	return (
 		<div className="flex w-full flex-col gap-4">
-			{spend ? <AgentSpendSummary mes={spend.mes} /> : null}
+			{showSpend && spend ? <AgentSpendSummary mes={spend.mes} /> : null}
 			<div className="flex flex-wrap items-center gap-2">
 				{TRIGGER_FILTERS.map((filter) => (
 					<Button
@@ -69,7 +74,7 @@ export default function AgentRunsList() {
 				<div className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-10 text-center">
 					<p className="text-sm font-medium">Nenhuma execução registrada</p>
 					<p className="text-xs text-muted-foreground">
-						Cada resposta do agente aparece aqui com o que ele consultou, quantos tokens gastou e o que deu errado, se algo deu.
+						Cada resposta do agente aparece aqui com o que ele consultou, o que respondeu e o que deu errado, se algo deu.
 					</p>
 				</div>
 			) : null}
@@ -102,10 +107,12 @@ export default function AgentRunsList() {
 							</div>
 							<div className="flex shrink-0 flex-col items-end">
 								<span className="text-xs text-muted-foreground">{formatDateAsLocale(run.dataInsercao, true)}</span>
-								<span className="text-xs text-muted-foreground">
-									{run.uso?.tokensTotal ? `${run.uso.tokensTotal} tokens` : "—"}
-									{typeof run.uso?.custoUsd === "number" ? ` · ${formatUsd(run.uso.custoUsd)}` : ""}
-								</span>
+								{run.uso ? (
+									<span className="text-xs text-muted-foreground">
+										{run.uso.tokensTotal ? `${run.uso.tokensTotal} tokens` : "—"}
+										{typeof run.uso.custoUsd === "number" ? ` · ${formatUsd(run.uso.custoUsd)}` : ""}
+									</span>
+								) : null}
 							</div>
 						</button>
 					))}
