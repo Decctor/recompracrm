@@ -12,6 +12,7 @@ import {
 	suppliers,
 } from "@/services/drizzle/schema";
 import { type SQL, sql } from "drizzle-orm";
+import type { TStockLossReasonEnum } from "@/schemas/enums";
 import { CONSUMPTION_WINDOW_DAYS, resolveConsumption, type TConsumption, type TConsumptionLine } from "./consumption";
 import { classifyAbc, type TAbcRankedItem } from "./abc";
 import { listLocalDayKeys, getTrailingPeriod } from "./periods";
@@ -35,7 +36,8 @@ const inList = (ids: string[]) =>
 	);
 
 /** Tipos que contam como consumo: venda/baixa e insumo de produção. Estorno de compra (SAIDA com compra) não conta. */
-const CONSUMPTION_CONDITION = sql`(t.tipo = 'SAIDA_PRODUCAO' or (t.tipo = 'SAIDA' and t.compra_id is null))`;
+// Devolução ao fornecedor sai do estoque mas não é consumo: lançada à mão, não carrega `compra_id`.
+const CONSUMPTION_CONDITION = sql`(t.tipo = 'SAIDA_PRODUCAO' or (t.tipo = 'SAIDA' and t.compra_id is null and t.natureza is distinct from 'DEVOLUCAO_FORNECEDOR'))`;
 
 /** Variação de saldo de uma movimentação; a quantidade é sempre positiva, a direção vem do saldo. */
 const DELTA = sql`(coalesce(t.saldo_posterior, 0) - coalesce(t.saldo_anterior, 0))`;
@@ -113,15 +115,15 @@ export async function getStockDeltasByDay({
 	const productFilter = productId ? sql`and t.produto_id = ${productId}` : sql``;
 	const rows = await db.execute<{ dia: string; unidades: number; valor: number; entradas: number; saidas: number }>(sql`
 		select
-			${localDayKey(sql`t.data_insercao`)} as "dia",
+			${localDayKey(sql`t.data_movimentacao`)} as "dia",
 			sum(${DELTA})::float8 as "unidades",
 			sum(${VALUE_DELTA})::float8 as "valor",
 			sum(greatest(${DELTA}, 0))::float8 as "entradas",
 			sum(greatest(-${DELTA}, 0))::float8 as "saidas"
 		from ${productStockTransactions} t
 		where t.organizacao_id = ${organizationId}
-			and t.data_insercao > ${naiveUtc(after)}
-			and t.data_insercao <= ${naiveUtc(before)}
+			and t.data_movimentacao > ${naiveUtc(after)}
+			and t.data_movimentacao <= ${naiveUtc(before)}
 			${productFilter}
 		group by 1
 	`);
@@ -139,12 +141,12 @@ export async function getProductMovementSummaries({ organizationId, after, befor
 		select
 			t.produto_id as "produtoId",
 			sum(${DELTA})::float8 as "variacao",
-			sum(${DELTA} * (${localDayKey(sql`t.data_insercao`)}::date - ${firstDay}::date))::float8 as "variacaoPonderada",
+			sum(${DELTA} * (${localDayKey(sql`t.data_movimentacao`)}::date - ${firstDay}::date))::float8 as "variacaoPonderada",
 			sum(case when ${CONSUMPTION_CONDITION} then t.quantidade else 0 end)::float8 as "saidas"
 		from ${productStockTransactions} t
 		where t.organizacao_id = ${organizationId}
-			and t.data_insercao > ${naiveUtc(after)}
-			and t.data_insercao <= ${naiveUtc(before)}
+			and t.data_movimentacao > ${naiveUtc(after)}
+			and t.data_movimentacao <= ${naiveUtc(before)}
 		group by 1
 	`);
 	return { dayCount: days.length, byProductId: new Map(rows.map((row) => [row.produtoId, row])) };
@@ -173,13 +175,13 @@ export async function getConsumptionByProduct({
 	const rows = await db.execute<{ produtoId: string; dia: string; quantidade: number }>(sql`
 		select
 			t.produto_id as "produtoId",
-			min(${localDayKey(sql`t.data_insercao`)}) as "dia",
+			min(${localDayKey(sql`t.data_movimentacao`)}) as "dia",
 			sum(t.quantidade)::float8 as "quantidade"
 		from ${productStockTransactions} t
 		where t.organizacao_id = ${organizationId}
 			and ${CONSUMPTION_CONDITION}
-			and t.data_insercao > ${naiveUtc(after)}
-			and t.data_insercao <= ${naiveUtc(before)}
+			and t.data_movimentacao > ${naiveUtc(after)}
+			and t.data_movimentacao <= ${naiveUtc(before)}
 			${productFilter}
 		group by t.produto_id, coalesce(t.venda_item_id, t.id)
 	`);
@@ -206,10 +208,10 @@ export async function getLeadTimeByProduct({ organizationId, productIds }: { org
 			select
 				t.produto_id as "produtoId",
 				${epochMs(sql`c.pedido_data`)} as "pedidoData",
-				${epochMs(sql`coalesce(c.entrega_data_recebimento_efetivacao, c.data_efetivacao, min(t.data_insercao))`)} as "recebimentoData",
+				${epochMs(sql`coalesce(c.entrega_data_recebimento_efetivacao, c.data_efetivacao, min(t.data_movimentacao))`)} as "recebimentoData",
 				row_number() over (
 					partition by t.produto_id
-					order by coalesce(c.entrega_data_recebimento_efetivacao, c.data_efetivacao, min(t.data_insercao)) desc
+					order by coalesce(c.entrega_data_recebimento_efetivacao, c.data_efetivacao, min(t.data_movimentacao)) desc
 				) as ordem
 			from ${productStockTransactions} t
 			join ${purchases} c on c.id = t.compra_id
@@ -296,6 +298,7 @@ export type TStockLossRow = {
 	quantidade: number;
 	valor: number;
 	motivo: string | null;
+	perdaMotivo: TStockLossReasonEnum | null;
 	loteDataValidade: number | null;
 };
 
@@ -308,11 +311,12 @@ export async function getStockLosses({ organizationId, after, before }: { organi
 			p.nome as "produtoNome",
 			pv.nome as "varianteNome",
 			t.tipo,
-			${epochMs(sql`t.data_insercao`)} as "data",
-			${localDayKey(sql`t.data_insercao`)} as "dia",
+			${epochMs(sql`t.data_movimentacao`)} as "data",
+			${localDayKey(sql`t.data_movimentacao`)} as "dia",
 			t.quantidade::float8 as "quantidade",
 			(t.quantidade * ${OUTFLOW_UNIT_COST})::float8 as "valor",
 			t.motivo,
+			t.perda_motivo as "perdaMotivo",
 			${epochMs(sql`l.data_validade`)} as "loteDataValidade"
 		from ${productStockTransactions} t
 		join ${products} p on p.id = t.produto_id
@@ -320,8 +324,8 @@ export async function getStockLosses({ organizationId, after, before }: { organi
 		left join ${productStockLots} l on l.id = t.lote_id
 		where t.organizacao_id = ${organizationId}
 			and (t.tipo = 'DESCARTE' or (t.tipo = 'AJUSTE' and coalesce(t.saldo_posterior, 0) < coalesce(t.saldo_anterior, 0)))
-			and t.data_insercao > ${naiveUtc(after)}
-			and t.data_insercao <= ${naiveUtc(before)}
+			and t.data_movimentacao > ${naiveUtc(after)}
+			and t.data_movimentacao <= ${naiveUtc(before)}
 	`);
 }
 
@@ -358,8 +362,8 @@ export async function getPurchaseEntries({
 	before?: Date | null;
 	productId?: string;
 }) {
-	const afterFilter = after ? sql`and t.data_insercao > ${naiveUtc(after)}` : sql``;
-	const beforeFilter = before ? sql`and t.data_insercao <= ${naiveUtc(before)}` : sql``;
+	const afterFilter = after ? sql`and t.data_movimentacao > ${naiveUtc(after)}` : sql``;
+	const beforeFilter = before ? sql`and t.data_movimentacao <= ${naiveUtc(before)}` : sql``;
 	const productFilter = productId ? sql`and t.produto_id = ${productId}` : sql``;
 	return db.execute<TPurchaseEntryRow>(sql`
 		select
@@ -370,8 +374,8 @@ export async function getPurchaseEntries({
 			pv.nome as "varianteNome",
 			c.titulo as "compraTitulo",
 			coalesce(f.nome, c.pedido_fornecedor_nome) as "fornecedor",
-			${epochMs(sql`min(t.data_insercao)`)} as "data",
-			min(${localDayKey(sql`t.data_insercao`)}) as "dia",
+			${epochMs(sql`min(t.data_movimentacao)`)} as "data",
+			min(${localDayKey(sql`t.data_movimentacao`)}) as "dia",
 			sum(t.quantidade)::float8 as "quantidade",
 			(sum(t.quantidade * t.custo_unitario_movimentado) filter (where t.custo_unitario_movimentado is not null)
 				/ nullif(sum(t.quantidade) filter (where t.custo_unitario_movimentado is not null), 0))::float8 as "custoUnitario"
@@ -386,7 +390,7 @@ export async function getPurchaseEntries({
 			${beforeFilter}
 			${productFilter}
 		group by t.compra_id, t.produto_id, t.produto_variante_id, p.nome, pv.nome, c.titulo, f.nome, c.pedido_fornecedor_nome
-		order by min(t.data_insercao) asc
+		order by min(t.data_movimentacao) asc
 	`);
 }
 
@@ -439,7 +443,7 @@ export async function getExpiringLots({ organizationId, until }: { organizationI
 /** Data da última saída de consumo de cada produto (qualquer data). */
 export async function getLastOutflowByProduct({ organizationId }: { organizationId: string }) {
 	const rows = await db.execute<{ produtoId: string; data: number }>(sql`
-		select t.produto_id as "produtoId", ${epochMs(sql`max(t.data_insercao)`)} as "data"
+		select t.produto_id as "produtoId", ${epochMs(sql`max(t.data_movimentacao)`)} as "data"
 		from ${productStockTransactions} t
 		where t.organizacao_id = ${organizationId} and ${CONSUMPTION_CONDITION}
 		group by t.produto_id

@@ -3,7 +3,7 @@ import type { DBTransaction } from "@/services/drizzle";
 import { productStockLots } from "@/services/drizzle/schema";
 import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
-import { applyStockMovement } from "./apply-stock-movement";
+import { applyStockMovement, type TStockMovementDetails } from "./apply-stock-movement";
 
 type StockLotConsumptionLinks = {
 	compraId?: string | null;
@@ -28,6 +28,7 @@ type ConsumeStockLotsByFefoParams = {
 	links?: StockLotConsumptionLinks;
 	allowPartial?: boolean;
 	origin?: TStockMovementOriginEnum;
+	details?: TStockMovementDetails;
 };
 
 export type TConsumedStockLot = {
@@ -54,6 +55,7 @@ export async function consumeStockLotsByFefo({
 	links,
 	allowPartial = false,
 	origin = "SISTEMA",
+	details,
 }: ConsumeStockLotsByFefoParams): Promise<TConsumedStockLot[]> {
 	if (quantidade <= 0) throw new createHttpError.BadRequest("Quantidade para consumo por lote deve ser maior que zero.");
 
@@ -100,6 +102,7 @@ export async function consumeStockLotsByFefo({
 			},
 			validateSufficientStock: true,
 			origin,
+			details,
 		});
 
 		await trx

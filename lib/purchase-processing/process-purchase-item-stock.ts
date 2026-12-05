@@ -515,6 +515,8 @@ async function applyProductStockMovement({
 		compraItemId: purchaseItemId,
 		loteId,
 		tipo: movementType,
+		// Mesma regra de inferStockMovementNature: saída com compra é estorno/devolução ao fornecedor.
+		natureza: signedQuantity >= 0 ? "COMPRA" : "DEVOLUCAO_FORNECEDOR",
 		quantidade: recordedQuantity,
 		saldoAnterior: previousQuantity,
 		saldoPosterior: nextQuantity,
@@ -582,6 +584,8 @@ async function applyVariantStockMovement({
 		compraItemId: purchaseItemId,
 		loteId,
 		tipo: movementType,
+		// Mesma regra de inferStockMovementNature: saída com compra é estorno/devolução ao fornecedor.
+		natureza: signedQuantity >= 0 ? "COMPRA" : "DEVOLUCAO_FORNECEDOR",
 		quantidade: recordedQuantity,
 		saldoAnterior: previousQuantity,
 		saldoPosterior: nextQuantity,

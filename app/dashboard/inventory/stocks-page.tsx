@@ -8,7 +8,6 @@ import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import EnableStockTracking from "@/components/Modals/Inventory/EnableStockTracking";
 import RecountProduct from "@/components/Modals/Internal/StockRecount/RecountProduct";
-import NewStockTransaction from "@/components/Modals/StockTransactions/NewStockTransaction";
 import type { TProductExportPermissions } from "@/lib/products/export-fields";
 import dynamic from "next/dynamic";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
@@ -95,7 +94,7 @@ export default function StocksPage(props: StocksPageProps) {
 	return <StocksList key={storageKey} {...props} storageKey={storageKey} storedFilters={stored.filters} />;
 }
 
-type StockAction = { kind: "recount" | "move" | "enable-tracking"; product: StockProduct };
+type StockAction = { kind: "recount" | "enable-tracking"; product: StockProduct };
 
 function StocksList({
 	permissions,
@@ -204,7 +203,7 @@ function StocksList({
 								key={product.id}
 								product={product}
 								canViewCosts={canViewCosts}
-								onMove={permissions.movimentar ? () => setAction({ kind: "move", product }) : undefined}
+								moveHref={permissions.movimentar ? appRoutes.inventory.newMovement({ direction: "outbound", productId: product.id }) : undefined}
 								onRecount={permissions.ajustar ? () => setAction({ kind: "recount", product }) : undefined}
 							/>
 						) : (
@@ -223,14 +222,6 @@ function StocksList({
 			) : null}
 			{action?.kind === "recount" ? (
 				<RecountProduct productId={action.product.id} closeModal={closeAction} callbacks={{ onSuccess: invalidateStock }} />
-			) : null}
-			{action?.kind === "move" ? (
-				<NewStockTransaction
-					product={{ ...action.product, variantes: action.product.variantesRastreadas }}
-					canViewCosts={canViewCosts}
-					closeModal={closeAction}
-					callbacks={{ onSuccess: invalidateStock }}
-				/>
 			) : null}
 			{action?.kind === "enable-tracking" ? (
 				<EnableStockTracking
@@ -315,12 +306,13 @@ function ProductIdentity({ product, muted }: { product: StockProduct; muted?: bo
 type TrackedStockCardProps = {
 	product: StockProduct;
 	// Ausentes = membro sem `estoque.movimentar` / `estoque.ajustar`: o botão não aparece.
-	onMove?: () => void;
+	/** Fluxo de movimentação com o produto já escolhido (a direção troca lá). */
+	moveHref?: string;
 	onRecount?: () => void;
 	// `dadosSensiveis.visualizarCustos`: sem ele as métricas de custo somem (o servidor manda `null`).
 	canViewCosts: boolean;
 };
-function TrackedStockCard({ product, onMove, onRecount, canViewCosts }: TrackedStockCardProps) {
+function TrackedStockCard({ product, moveHref, onRecount, canViewCosts }: TrackedStockCardProps) {
 	const saldo = product.saldo ?? 0;
 	const { entradas, saidas } = product.movimentacao ?? { entradas: 0, saidas: 0 };
 	const loteAtivo = product.loteAtivo;
@@ -402,9 +394,9 @@ function TrackedStockCard({ product, onMove, onRecount, canViewCosts }: TrackedS
 
 			{/* Ações: no celular as secundárias recolhem num menu. */}
 			<ActionToolbar className="justify-end self-end sm:self-center">
-				{onMove ? (
-					<ActionToolbar.Action icon={ArrowLeftRight} onClick={onMove}>
-						MOVIMENTAR
+				{moveHref ? (
+					<ActionToolbar.Action icon={ArrowLeftRight} asChild>
+						<Link href={moveHref}>MOVIMENTAR</Link>
 					</ActionToolbar.Action>
 				) : null}
 				{onRecount ? (

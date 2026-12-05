@@ -3,8 +3,7 @@
 import StockTransactionRow from "@/app/dashboard/inventory/movements/_components/StockTransactionRow";
 import type { TGetProductsOutput } from "@/app/api/products/route";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
-import NewStockTransaction from "@/components/Modals/StockTransactions/NewStockTransaction";
-import { Button } from "@/components/ui/button";
+import { NewStockMovementMenu } from "@/app/dashboard/inventory/movements/_components/NewStockMovementMenu";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +18,6 @@ import { formatDayMonth, formatDays } from "@/lib/stock/analytics/format";
 import { useProductStockLots } from "@/lib/queries/product-stock-lots";
 import { useProductStockTransactions } from "@/lib/queries/product-stock-transactions";
 import { cn } from "@/lib/utils";
-import { useQueryClient } from "@tanstack/react-query";
 import {
 	AlertTriangle,
 	ArrowLeftRight,
@@ -31,7 +29,6 @@ import {
 	History,
 	Layers,
 	PackageX,
-	Plus,
 	RefreshCw,
 	TrendingDown,
 } from "lucide-react";
@@ -175,7 +172,7 @@ function TrackedProductStock({
 			{/* Custo, preço e margem: o painel é sobre custo, então quem não vê custos não o recebe. */}
 			{canViewCosts ? <CostPriceChart productId={product.id} unit={product.unidade} enabled={enabled} /> : null}
 			<ProductLotsSection productId={product.id} />
-			<ProductTransactionsSection product={product} enabled={enabled} canMoveInventory={canMoveInventory} canViewCosts={canViewCosts} />
+			<ProductTransactionsSection product={product} enabled={enabled} canMoveInventory={canMoveInventory} />
 			{/* Configuração, não análise: fica no fim da aba. */}
 			<StockDeductionModeSection
 				productId={product.id}
@@ -346,19 +343,7 @@ function ProductLotLine({ lot }: { lot: StockLot }) {
 	);
 }
 
-function ProductTransactionsSection({
-	product,
-	enabled,
-	canMoveInventory,
-	canViewCosts,
-}: {
-	product: Product;
-	enabled?: boolean;
-	canMoveInventory: boolean;
-	canViewCosts: boolean;
-}) {
-	const queryClient = useQueryClient();
-	const [newTransactionModalIsOpen, setNewTransactionModalIsOpen] = useState(false);
+function ProductTransactionsSection({ product, enabled, canMoveInventory }: { product: Product; enabled?: boolean; canMoveInventory: boolean }) {
 	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useProductStockTransactions({
 		initialFilters: { productId: product.id },
 		enabled,
@@ -371,12 +356,7 @@ function ProductTransactionsSection({
 	return (
 		<div className="flex w-full flex-col gap-2">
 			<SectionHeader icon={History} title="Movimentações recentes">
-				{canMoveInventory ? (
-					<Button size="fit" variant="ghost" className="rounded-lg px-2 py-1 text-xs" onClick={() => setNewTransactionModalIsOpen(true)}>
-						<Plus className="h-3.5 w-3.5 min-h-3.5 min-w-3.5" />
-						NOVA MOVIMENTAÇÃO
-					</Button>
-				) : null}
+				{canMoveInventory ? <NewStockMovementMenu productId={product.id} size="fit" variant="ghost" className="rounded-lg px-2 py-1 text-xs" /> : null}
 			</SectionHeader>
 
 			<GeneralPaginationComponent
@@ -414,23 +394,6 @@ function ProductTransactionsSection({
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
-			) : null}
-
-			{newTransactionModalIsOpen ? (
-				<NewStockTransaction
-					product={product}
-					canViewCosts={canViewCosts}
-					closeModal={() => setNewTransactionModalIsOpen(false)}
-					callbacks={{
-						onSuccess: () => {
-							queryClient.invalidateQueries({ queryKey: ["product-stock-transactions"] });
-							queryClient.invalidateQueries({ queryKey: ["product-stock-lots"] });
-							queryClient.invalidateQueries({ queryKey: ["product-by-id", product.id] });
-							queryClient.invalidateQueries({ queryKey: ["product-stock-analytics", product.id] });
-							queryClient.invalidateQueries({ queryKey: ["product-price-cost-history", product.id] });
-						},
-					}}
-				/>
 			) : null}
 		</div>
 	);

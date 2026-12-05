@@ -1,10 +1,13 @@
 import type { TGetProductStockTransactionsOutputDefault } from "@/app/api/products/stock-transactions/route";
 import type { TStockMovementTypeEnum } from "@/schemas/enums";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
+import { getStockMovementNatureDirection, STOCK_LOSS_REASONS_LABELS, STOCK_MOVEMENT_NATURES } from "@/lib/stock/movement-natures";
 import { cn } from "@/lib/utils";
+import { NATURE_ICONS } from "../_module/builder/components/movement-ui";
 import {
 	ArrowDownRight,
 	ArrowUpRight,
+	CalendarClock,
 	Code,
 	Factory,
 	Hand,
@@ -55,12 +58,31 @@ type StockTransactionRowProps = {
 	hideProduct?: boolean;
 };
 
+/** Diferença a partir da qual a data da movimentação deixa de ser "a hora do lançamento". */
+const BACKDATED_THRESHOLD_MS = 5 * 60 * 1000;
+
+function resolveRowConfig(transaction: StockTransaction) {
+	const natureza = transaction.natureza;
+	// O motivo descreve a movimentação melhor que o tipo; sem ele (recontagens), fica o tipo.
+	if (natureza) {
+		const chip =
+			natureza === "PERDA"
+				? "bg-destructive/10 text-destructive"
+				: getStockMovementNatureDirection(natureza) === "ENTRADA"
+					? "bg-primary/10 text-primary"
+					: "bg-muted text-foreground/70";
+		return { label: STOCK_MOVEMENT_NATURES[natureza].label.toUpperCase(), icon: NATURE_ICONS[natureza], chip };
+	}
+	return MOVEMENT_TYPE_CONFIG[transaction.tipo as TStockMovementTypeEnum] ?? MOVEMENT_TYPE_CONFIG.AJUSTE;
+}
+
 export default function StockTransactionRow({ transaction, hideProduct }: StockTransactionRowProps) {
 	const isManual = transaction.origem === "MANUAL";
-	const baseConfig = MOVEMENT_TYPE_CONFIG[transaction.tipo as TStockMovementTypeEnum] ?? MOVEMENT_TYPE_CONFIG.AJUSTE;
-	// SAIDA manual nunca é venda: é o uso/consumo lançado pelo usuário.
-	const config = isManual && transaction.tipo === "SAIDA" ? { ...baseConfig, label: "USO / CONSUMO" } : baseConfig;
+	const config = resolveRowConfig(transaction);
 	const TypeIcon = config.icon;
+	const movedAt = new Date(transaction.dataMovimentacao);
+	const insertedAt = new Date(transaction.dataInsercao);
+	const backdated = Math.abs(insertedAt.getTime() - movedAt.getTime()) > BACKDATED_THRESHOLD_MS;
 	const direction = getDirectionTone(transaction.direcao);
 	const DirectionIcon = direction.icon;
 
@@ -107,6 +129,7 @@ export default function StockTransactionRow({ transaction, hideProduct }: StockT
 						{config.label}
 					</span>
 					{isManual ? <OriginBadge icon={Hand} label="Manual" /> : null}
+					{transaction.perdaMotivo ? <OriginBadge icon={Trash2} label={STOCK_LOSS_REASONS_LABELS[transaction.perdaMotivo]} /> : null}
 					{transaction.compra ? <OriginBadge icon={ShoppingCart} label={`Compra · ${transaction.compra.titulo}`} /> : null}
 					{transaction.venda ? <OriginBadge icon={ShoppingBag} label={`Venda · ${transaction.venda.idExterno}`} /> : null}
 					{transaction.producao ? <OriginBadge icon={Factory} label={`Produção · ${transaction.producao.titulo}`} /> : null}
@@ -118,7 +141,13 @@ export default function StockTransactionRow({ transaction, hideProduct }: StockT
 						<UserRound className="h-3 w-3 min-h-3 min-w-3" />
 						{transaction.operador?.nome ?? "Sistema"}
 					</span>
-					<span className="tabular-nums">{formatDateAsLocale(transaction.dataInsercao, true)}</span>
+					<span className="tabular-nums">{formatDateAsLocale(movedAt, true)}</span>
+					{backdated ? (
+						<span className="inline-flex items-center gap-1 tabular-nums">
+							<CalendarClock className="h-3 w-3 min-h-3 min-w-3" />
+							lançado em {formatDateAsLocale(insertedAt, true)}
+						</span>
+					) : null}
 				</div>
 			</div>
 

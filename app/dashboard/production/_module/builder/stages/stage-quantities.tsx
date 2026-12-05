@@ -7,7 +7,9 @@ import { cn } from "@/lib/utils";
 import { Package, PackageCheck, RefreshCcw, Scale } from "lucide-react";
 import { ValuationChips } from "../../../_components/valuation-chips";
 import { useBuilder } from "../components/builder-provider";
-import { BigToggle, BuilderCard, ItemThumb, OptionTile, OverlineLabel, QuantityStepper, RadioCard, TONE_CLASSES } from "../components/builder-ui";
+import { BigToggle, QuantityStepper } from "@/components/StagedFlow/controls";
+import { STAGED_FLOW_TONE_CLASSES } from "@/components/StagedFlow/tones";
+import { BuilderCard, ItemThumb, OptionTile, OverlineLabel, RadioCard } from "../components/builder-ui";
 import { formatDayMonth, formatDuration, formatPercent, formatQuantity, formatQuantityNumber, getItemInitials } from "../helpers/format";
 import { getQuantitySteps, type TRecipePlan } from "../helpers/plan";
 
@@ -126,7 +128,7 @@ function ReincorporationCard({ plan }: { plan: TRecipePlan }) {
 	return (
 		<BuilderCard>
 			<div className="flex items-center gap-3">
-				<span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", TONE_CLASSES.warn)}>
+				<span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", STAGED_FLOW_TONE_CLASSES.warn)}>
 					<RefreshCcw className="h-5 w-5" />
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -277,7 +279,7 @@ function PreviewPanel({ plan }: { plan: TRecipePlan }) {
 								{reduction > 0 ? (
 									<span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
 										<span className="line-through">{formatQuantity(input.quantidadeBase, input.unidade)}</span>
-										<span className={cn("rounded-full px-1.5 py-px text-[10px] font-bold", TONE_CLASSES.warn)}>−{formatPercent(reduction)}</span>
+										<span className={cn("rounded-full px-1.5 py-px text-[10px] font-bold", STAGED_FLOW_TONE_CLASSES.warn)}>−{formatPercent(reduction)}</span>
 									</span>
 								) : null}
 							</span>

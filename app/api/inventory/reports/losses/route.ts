@@ -37,6 +37,7 @@ async function getStockReportLosses({ input, organizationId }: { input: TGetStoc
 			tipo: loss.tipo,
 			dataMovimentacao: new Date(loss.data),
 			loteDataValidade: loss.loteDataValidade ? new Date(loss.loteDataValidade) : null,
+			perdaMotivo: loss.perdaMotivo,
 		});
 		byReason.set(reason, (byReason.get(reason) ?? 0) + loss.valor);
 		const product = byProduct.get(loss.produtoId) ?? { produtoId: loss.produtoId, nome: loss.produtoNome, quantidade: 0, valor: 0 };

@@ -107,6 +107,7 @@ async function getStockReportValue({ input, organizationId }: { input: TGetStock
 					tipo: loss.tipo,
 					dataMovimentacao: new Date(loss.data),
 					loteDataValidade: loss.loteDataValidade ? new Date(loss.loteDataValidade) : null,
+					perdaMotivo: loss.perdaMotivo,
 				})
 			];
 		day.itens.push({

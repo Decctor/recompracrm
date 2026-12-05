@@ -366,16 +366,21 @@ export const StockMovementTypeEnum = z.enum([
 export type TStockMovementTypeEnum = z.infer<typeof StockMovementTypeEnum>;
 export const StockMovementOriginEnum = z.enum(["SISTEMA", "MANUAL"]);
 export type TStockMovementOriginEnum = z.infer<typeof StockMovementOriginEnum>;
-// Tipos que o usuário pode lançar manualmente. AJUSTE fica de fora: a recontagem já cobre o caso.
-export const ManualStockMovementTypeEnum = StockMovementTypeEnum.extract([
-	"ENTRADA_AQUISICAO",
-	"ENTRADA_PRODUCAO",
-	"ENTRADA_DEVOLUCAO",
-	"SAIDA",
-	"SAIDA_PRODUCAO",
-	"DESCARTE",
-]);
-export type TManualStockMovementTypeEnum = z.infer<typeof ManualStockMovementTypeEnum>;
+export const StockMovementNatureEnum = z.enum(
+	["COMPRA", "BONIFICACAO", "PRODUCAO", "DEVOLUCAO_CLIENTE", "VENDA", "USO_CONSUMO", "CORTESIA", "INSUMO_PRODUCAO", "PERDA", "DEVOLUCAO_FORNECEDOR"],
+	{ required_error: "Motivo da movimentação não informado.", invalid_type_error: "Motivo da movimentação inválido." },
+);
+export type TStockMovementNatureEnum = z.infer<typeof StockMovementNatureEnum>;
+export const StockLossReasonEnum = z.enum(["VENCIMENTO", "AVARIA", "TEMPERATURA", "EXTRAVIO", "OUTRO"], {
+	required_error: "Motivo da perda não informado.",
+	invalid_type_error: "Motivo da perda inválido.",
+});
+export type TStockLossReasonEnum = z.infer<typeof StockLossReasonEnum>;
+export const StockMovementDirectionEnum = z.enum(["ENTRADA", "SAIDA"], {
+	required_error: "Direção da movimentação não informada.",
+	invalid_type_error: "Direção da movimentação inválida.",
+});
+export type TStockMovementDirectionEnum = z.infer<typeof StockMovementDirectionEnum>;
 export const ProductionStatusEnum = z.enum(["RASCUNHO", "PLANEJADA", "EM_PRODUCAO", "CONCLUIDA", "CANCELADA"]);
 export type TProductionStatusEnum = z.infer<typeof ProductionStatusEnum>;
 export const ProductionOriginEnum = z.enum(["MANUAL", "PEDIDO", "AGENDADA"]);

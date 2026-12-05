@@ -40,6 +40,21 @@ export const appRoutes = {
 	inventory: {
 		root: () => "/dashboard/inventory",
 		movements: () => "/dashboard/inventory/movements",
+		/** Fluxo de movimentação manual; com `productId` (e `productVariantId`), abre com o item escolhido. */
+		newMovement: ({
+			direction,
+			productId,
+			productVariantId,
+		}: {
+			direction: "inbound" | "outbound";
+			productId?: string | null;
+			productVariantId?: string | null;
+		}) => {
+			const params = new URLSearchParams({ direction });
+			if (productId) params.set("productId", productId);
+			if (productVariantId) params.set("productVariantId", productVariantId);
+			return `/dashboard/inventory/movements/new?${params.toString()}`;
+		},
 		recount: () => "/dashboard/inventory/recount",
 		lots: () => "/dashboard/inventory/lots",
 		reports: () => "/dashboard/inventory/reports",

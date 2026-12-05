@@ -62,6 +62,7 @@ export async function registerStockLossAccountingEntry({
 	title,
 	notes,
 	loteId,
+	competenceDate,
 }: {
 	trx: DBTransaction;
 	organizationId: string;
@@ -71,6 +72,8 @@ export async function registerStockLossAccountingEntry({
 	title: string;
 	notes: string;
 	loteId?: string | null;
+	/** Data da perda (lançamento retroativo); padrão: agora. */
+	competenceDate?: Date | null;
 }) {
 	const lossValue = unitCost != null && unitCost > 0 ? Math.round(unitCost * quantity * 100) / 100 : null;
 	if (lossValue == null || lossValue <= 0) return { lancamentoContabilId: null, valor: null, custoUnitario: unitCost };
@@ -92,7 +95,7 @@ export async function registerStockLossAccountingEntry({
 			idContaDebito: debitAccountId,
 			idContaCredito: creditAccountId,
 			valor: lossValue,
-			dataCompetencia: new Date(),
+			dataCompetencia: competenceDate ?? new Date(),
 			autorId: userId,
 		})
 		.returning({ id: accountingEntries.id });

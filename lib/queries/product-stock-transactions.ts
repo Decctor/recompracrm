@@ -10,6 +10,7 @@ async function fetchProductStockTransactions(input: TGetProductStockTransactions
 	if (input.pageSize) searchParams.set("pageSize", input.pageSize.toString());
 	if (input.search) searchParams.set("search", input.search);
 	if (input.types.length > 0) searchParams.set("types", input.types.join(","));
+	if (input.natures.length > 0) searchParams.set("natures", input.natures.join(","));
 	if (input.origin) searchParams.set("origin", input.origin);
 	if (input.productId) searchParams.set("productId", input.productId);
 	if (input.productVariantId) searchParams.set("productVariantId", input.productVariantId);
@@ -33,6 +34,7 @@ export function useProductStockTransactions({ initialFilters, enabled = true }: 
 		pageSize: initialFilters?.pageSize ?? 50,
 		search: initialFilters?.search ?? "",
 		types: initialFilters?.types ?? [],
+		natures: initialFilters?.natures ?? [],
 		origin: initialFilters?.origin ?? null,
 		productId: initialFilters?.productId ?? null,
 		productVariantId: initialFilters?.productVariantId ?? null,
