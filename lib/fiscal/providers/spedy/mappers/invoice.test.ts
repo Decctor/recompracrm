@@ -443,6 +443,47 @@ const DELIVERY_DOCUMENT = {
 	chaveAcessoReferencia: null,
 } as unknown as TFiscalDocument;
 
+test("devolução informa a nota de origem em cada item (exigência da Spedy)", () => {
+	const context = buildDeliveryContext({ presencaConsumidor: "ENTREGA_DOMICILIO", destinatarioSnapshot: {} });
+	context.operacao.finalidade = "DEVOLUCAO";
+	const chave = "31261155210882000101550010000000011217567858";
+	const payload = mapSaleContextToSpedyInvoicePayload(context, { ...DELIVERY_DOCUMENT, chaveAcessoReferencia: chave } as TFiscalDocument);
+	const items = payload.items as { sourceDocument?: { accessKey: string } }[];
+
+	assert.equal(payload.operationType, "incoming");
+	assert.deepEqual(payload.referencedDocuments, [{ accessKey: chave }]);
+	for (const item of items) assert.deepEqual(item.sourceDocument, { accessKey: chave });
+
+	const sale = mapSaleContextToSpedyInvoicePayload(
+		buildDeliveryContext({ presencaConsumidor: "ENTREGA_DOMICILIO", destinatarioSnapshot: {} }),
+		DELIVERY_DOCUMENT,
+	);
+	for (const item of sale.items as { sourceDocument?: unknown }[]) assert.equal(item.sourceDocument, undefined);
+});
+
+test("usa o código da variante, do produto ou o ID interno no item da nota", () => {
+	const context = buildDeliveryContext({ presencaConsumidor: "ENTREGA_DOMICILIO", destinatarioSnapshot: {} });
+	const item = context.venda.itens[0];
+	item.produto = { codigo: " 00042 ", nome: "Gelato do catálogo" };
+	item.produtoVariante = { codigo: "00042-500G" };
+	const mapItem = () => (mapSaleContextToSpedyInvoicePayload(context, DELIVERY_DOCUMENT).items as { code: string; description: string }[])[0];
+
+	assert.equal(mapItem().code, "00042-500G");
+	assert.equal(mapItem().description, "Gelato");
+
+	item.produtoVariante.codigo = " ";
+	item.metadados = null;
+	assert.equal(mapItem().code, "00042");
+	assert.equal(mapItem().description, "Gelato do catálogo");
+
+	item.produto.codigo = " ";
+	assert.equal(mapItem().code, item.produtoId);
+
+	item.produto = undefined;
+	item.produtoVariante = undefined;
+	assert.equal(mapItem().code, item.produtoId);
+});
+
 test("NFC-e de entrega a domicilio leva o transportador da propria loja (rejeicao 786)", () => {
 	const context = buildDeliveryContext({
 		presencaConsumidor: "ENTREGA_DOMICILIO",

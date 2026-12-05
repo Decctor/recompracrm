@@ -173,9 +173,9 @@ export function mapSaleContextToSpedyInvoicePayload(context: TFiscalSaleContext,
 		items: taxation.itens.map(({ item, result, valorFrete, valorOutros, valorDesconto }, index) => {
 			const perfil = resolveFiscalProductProfile(context.perfisProdutos, item);
 			return {
-				code: item.produtoId,
+				code: nonEmptyString(item.produtoVariante?.codigo) ?? nonEmptyString(item.produto?.codigo) ?? item.produtoId,
 				gtinCode: "SEM GTIN",
-				description: resolveFiscalItemName(item.metadados, `ITEM ${index + 1}`),
+				description: resolveFiscalItemName(item.metadados, nonEmptyString(item.produto?.nome) ?? `ITEM ${index + 1}`),
 				ncm: formatNcm(perfil?.ncm),
 				cest: formatCest(perfil?.cest),
 				cfop: Number(result.cfop ?? perfil?.cfopPadrao ?? context.operacao.cfopPadrao),
@@ -195,6 +195,8 @@ export function mapSaleContextToSpedyInvoicePayload(context: TFiscalSaleContext,
 				makeupTotal: true,
 				taxBenefitCode: perfil?.codigoBeneficioFiscal ?? undefined,
 				taxes: buildSpedyItemTaxes(result),
+				// Na devolucao a Spedy exige a nota de origem em cada item, alem do referencedDocuments.
+				sourceDocument: isReturn && documento.chaveAcessoReferencia ? { accessKey: documento.chaveAcessoReferencia } : undefined,
 			};
 		}),
 		total: {

@@ -21,7 +21,10 @@ import type { TSaleEntity, TSaleItemEntity } from "@/services/drizzle/schema/sal
 import type { TFiscalTaxGroupWithRules } from "./engine";
 
 export type TSaleForFiscal = TSaleEntity & {
-	itens: TSaleItemEntity[];
+	itens: (TSaleItemEntity & {
+		produto?: { codigo: string; nome: string } | null;
+		produtoVariante?: { codigo: string | null } | null;
+	})[];
 	cliente?: TClientEntity | null;
 	entregaLocalizacao?: {
 		localizacaoCep: string | null;

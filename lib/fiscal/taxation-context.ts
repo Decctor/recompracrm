@@ -27,6 +27,8 @@ export type TFiscalTaxationItem = Pick<
 	| "produtoVarianteId"
 	| "valorVendaTotalLiquido"
 	| "produtoId"
+	| "produto"
+	| "produtoVariante"
 	| "quantidade"
 	| "valorVendaUnitario"
 	| "valorVendaTotalBruto"

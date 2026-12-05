@@ -442,7 +442,20 @@ async function createOrUpdateDraftDocument({
 			if (sale.emissaoFiscalDocumento && sale.emissaoFiscalDocumento !== input.tipo) {
 				throw new createHttpError.Conflict("O modelo solicitado diverge da escolha fiscal salva na venda.");
 			}
-			if (documents.some((document) => !document.documentoOrigemId && !["CANCELADO", "INUTILIZADO"].includes(document.statusInterno ?? ""))) {
+			// Nota autorizada com devolucao autorizada esta resolvida (mesma regra do cancelamento da
+			// venda): a venda pode receber a nota que a substitui.
+			const returnedIds = new Set(
+				documents
+					.filter((document) => document.documentoOrigemId && document.statusInterno === "AUTORIZADO")
+					.map((document) => document.documentoOrigemId),
+			);
+			const liveDocument = documents.some(
+				(document) =>
+					!document.documentoOrigemId &&
+					!["CANCELADO", "INUTILIZADO"].includes(document.statusInterno ?? "") &&
+					!(document.statusInterno === "AUTORIZADO" && returnedIds.has(document.id)),
+			);
+			if (liveDocument) {
 				throw new createHttpError.Conflict("Esta venda ja possui documento fiscal. Use o documento existente.");
 			}
 		}
@@ -472,7 +485,12 @@ async function loadSaleForFiscal({ saleId, organizationId }: LoadSaleForFiscalPa
 	const sale = await db.query.sales.findFirst({
 		where: (fields, operators) => operators.and(operators.eq(fields.id, saleId), operators.eq(fields.organizacaoId, organizationId)),
 		with: {
-			itens: true,
+			itens: {
+				with: {
+					produto: { columns: { codigo: true, nome: true } },
+					produtoVariante: { columns: { codigo: true } },
+				},
+			},
 			cliente: true,
 			entregaLocalizacao: true,
 		},
