@@ -14,6 +14,7 @@ import {
 	resolveOutflowFromRemaining,
 	STOCK_MOVEMENT_NATURES,
 } from "@/lib/stock/movement-natures";
+import { stockEntityKey } from "@/lib/stock/stock-entity-key";
 import { registerStockLossAccountingEntry, resolveStockLossUnitCost } from "@/lib/stock/stock-loss-accounting";
 import { StockLossReasonEnum, StockMovementDirectionEnum, StockMovementNatureEnum } from "@/schemas/enums";
 import { db, type DBTransaction } from "@/services/drizzle";
@@ -222,8 +223,21 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 		const items = [];
 		const skipped: string[] = [];
 
+		// Trava todos os itens antes de processar, sempre na mesma ordem (a da recontagem): dois
+		// lançamentos com os mesmos itens em ordens diferentes não ficam esperando um pelo outro.
+		const itemKey = (item: (typeof input.items)[number]) =>
+			stockEntityKey({ productId: item.productId, productVariantId: item.productVariantId ?? null });
+		const lockedEntities = new Map<string, Awaited<ReturnType<typeof lockStockEntity>>>();
+		for (const item of [...input.items].sort((a, b) => itemKey(a).localeCompare(itemKey(b)))) {
+			lockedEntities.set(
+				itemKey(item),
+				await lockStockEntity({ tx, organizationId, productId: item.productId, productVariantId: item.productVariantId }),
+			);
+		}
+
 		for (const item of input.items) {
-			const entity = await lockStockEntity({ tx, organizationId, productId: item.productId, productVariantId: item.productVariantId });
+			const entity = lockedEntities.get(itemKey(item));
+			if (!entity) throw new createHttpError.InternalServerError("Item da movimentação não foi travado.");
 			if (!entity.rastreamentoEstoqueAtivo) {
 				throw new createHttpError.BadRequest(`"${entity.nome}" não possui rastreamento de estoque ativo.`);
 			}

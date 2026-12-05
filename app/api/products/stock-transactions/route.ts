@@ -113,7 +113,9 @@ async function getProductStockTransactions({ input, session }: { input: TGetProd
 		conditions.push(
 			or(
 				sql`${productStockTransactions.motivo} ILIKE ${term}`,
-				sql`${productStockTransactions.produtoId} IN (SELECT ${products.id} FROM ${products} WHERE ${products.nome} ILIKE ${term} OR ${products.codigo} ILIKE ${term})`,
+				// Alias e colunas cruas de propósito: dentro de `db.query...findMany` o Drizzle reescreve as
+				// colunas de outra tabela interpoladas no sql com o alias da tabela externa.
+				sql`${productStockTransactions.produtoId} IN (SELECT searched_product.id FROM ${products} searched_product WHERE searched_product.organizacao_id = ${organizationId} AND (searched_product.nome ILIKE ${term} OR searched_product.codigo ILIKE ${term}))`,
 			)!,
 		);
 	}

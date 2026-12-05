@@ -109,7 +109,8 @@ export async function consumeStockLotsByFefo({
 			.update(productStockLots)
 			.set({
 				quantidadeAtual: nextQuantity,
-				status: nextQuantity <= 0 ? "ESGOTADO" : lot.status,
+				// Lote que acaba numa perda foi descartado, como na perda com lote escolhido.
+				status: nextQuantity <= 0 ? (details?.natureza === "PERDA" ? "DESCARTADO" : "ESGOTADO") : lot.status,
 			})
 			.where(and(eq(productStockLots.id, lot.id), eq(productStockLots.organizacaoId, organizationId)));
 
