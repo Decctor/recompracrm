@@ -370,6 +370,15 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 						})
 					: entity.precoCusto;
 
+			// Quantidade com custo conhecido e o valor dela, para o lançamento contábil da perda (cada lote
+			// baixado por FEFO pode ter um custo de origem diferente).
+			const valuation = { quantity: 0, value: 0 };
+			const addValuation = (valuedQuantity: number, valuedUnitCost: number | null) => {
+				if (valuedUnitCost == null) return;
+				valuation.quantity += valuedQuantity;
+				valuation.value += valuedQuantity * valuedUnitCost;
+			};
+
 			let lotesAfetados = 0;
 			if (lot) {
 				await applyStockMovement({
@@ -396,6 +405,7 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 					})
 					.where(and(eq(productStockLots.id, lot.id), eq(productStockLots.organizacaoId, organizationId)));
 				lotesAfetados = 1;
+				addValuation(quantity, unitCost);
 			} else {
 				// Sem lote escolhido: a baixa percorre os lotes ativos por FEFO, para o sub-razão de lotes
 				// continuar somando o saldo. O que os lotes não cobrirem sai do saldo sem vínculo de lote.
@@ -412,8 +422,25 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 					allowPartial: true,
 					origin: "MANUAL",
 					details,
+					// A perda alcança lotes vencidos (é o que se perde); as demais saídas, os lotes válidos na
+					// data da movimentação, mesmo que tenham vencido depois.
+					includeExpired: natureza === "PERDA",
+					validAt: input.movementDate ?? now,
+					// Sem custo médio, cada lote da perda vale o custo da compra que o criou.
+					resolveLotUnitCost:
+						natureza === "PERDA" && unitCost == null
+							? (consumedLot) =>
+									resolveStockLossUnitCost({
+										trx: tx,
+										organizationId,
+										produtoId: item.productId,
+										produtoVarianteId: item.productVariantId ?? null,
+										compraItemId: consumedLot.compraItemId,
+									})
+							: undefined,
 				});
 				lotesAfetados = consumedLots.length;
+				for (const consumed of consumedLots) addValuation(consumed.quantidadeConsumida, consumed.movedUnitCost);
 				const consumedTotal = consumedLots.reduce((total, consumed) => total + consumed.quantidadeConsumida, 0);
 				const remainder = quantity - consumedTotal;
 				if (remainder > QUANTITY_EPSILON) {
@@ -431,6 +458,7 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 						origin: "MANUAL",
 						details,
 					});
+					addValuation(remainder, unitCost);
 				}
 			}
 
@@ -440,8 +468,8 @@ async function createStockMovement({ input, session }: { input: TCreateStockMove
 							trx: tx,
 							organizationId,
 							userId,
-							unitCost,
-							quantity,
+							unitCost: valuation.quantity > QUANTITY_EPSILON ? valuation.value / valuation.quantity : null,
+							quantity: valuation.quantity,
 							title: `PERDA ${entity.nome}`.toUpperCase(),
 							notes: input.notes ?? STOCK_MOVEMENT_NATURES.PERDA.label,
 							loteId: lot?.id ?? null,
