@@ -29,6 +29,15 @@ export function getCouponCheckoutConditionIssue(coupon: TCouponCheckoutCondition
 	return null;
 }
 
+/**
+ * Condição que nenhum ajuste no pedido resolve: o cupom de primeira compra para quem já comprou.
+ * Listagens tiram esses cupons em vez de mostrá-los desativados ("1 disponível" que não aplica).
+ * Modalidade, valor mínimo e produtos-alvo ficam de fora: o cliente consegue atendê-los.
+ */
+export function isCouponOutOfReachForClient(coupon: Pick<TCouponCheckoutConditions, "condicaoPrimeiraCompra">, comprasAnterioresConfirmadas: number) {
+	return coupon.condicaoPrimeiraCompra === true && comprasAnterioresConfirmadas > 0;
+}
+
 /** Old snapshots predate checkout restrictions and remain unrestricted. */
 export function readCouponCheckoutConditions(snapshot: unknown): TCouponCheckoutConditions {
 	if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return {};

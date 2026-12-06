@@ -2,7 +2,7 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { getClientCashbackExpiringSoon } from "@/lib/cashback/expiring-soon";
 import { getClientContext } from "@/lib/clients/context";
-import { getAvailableCouponsForClient } from "@/lib/coupons/availability";
+import { getListableCouponsForClient } from "@/lib/coupons/availability";
 import { resolvePoiHubAccess } from "@/lib/point-of-interaction/hub-access";
 import { mergePoiHubClientMovements, resolvePoiHubPrizeReach } from "@/lib/point-of-interaction/hub-client";
 import { db } from "@/services/drizzle";
@@ -57,7 +57,7 @@ async function getPoiHubClient({ input, organizacaoId }: { input: TGetPoiHubClie
 				},
 			},
 		}),
-		getAvailableCouponsForClient({ organizacaoId, clienteId: input.clientId, surface: "PONTO_INTERACAO" }),
+		getListableCouponsForClient({ organizacaoId, clienteId: input.clientId, surface: "PONTO_INTERACAO" }).then((result) => result.coupons),
 		db.query.cashbackProgramTransactions.findMany({
 			where: and(
 				eq(cashbackProgramTransactions.organizacaoId, organizacaoId),

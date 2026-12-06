@@ -1,7 +1,9 @@
 import { db } from "@/services/drizzle";
 import { couponRedemptions } from "@/services/drizzle/schema";
 import { and, count, eq, inArray } from "drizzle-orm";
+import { isCouponOutOfReachForClient } from "./conditions";
 import { type TCouponRedemptionSurface, clientMatchesCouponAudience, getCouponAvailabilityIssue } from "./engine";
+import { countPreviousConfirmedPurchases } from "./purchase-history";
 
 /**
  * Busca os cupons disponíveis para um cliente em uma superfície de resgate.
@@ -103,3 +105,32 @@ export async function getAvailableCouponsForClient({
 }
 
 export type TAvailableCoupon = Awaited<ReturnType<typeof getAvailableCouponsForClient>>[number];
+
+/**
+ * Cupons para listar ao cliente: os disponíveis menos os que ele nunca vai poder usar (primeira
+ * compra para quem já comprou — ver `isCouponOutOfReachForClient`). Devolve também a contagem de
+ * compras, que o contexto do motor precisa.
+ *
+ * Só para listagens. A validação do pedido segue em `getAvailableCouponsForClient` + motor, que
+ * explicam a recusa ("válido somente na primeira compra") em vez de dizer só "indisponível".
+ */
+export async function getListableCouponsForClient({
+	organizacaoId,
+	clienteId,
+	surface,
+	now,
+}: {
+	organizacaoId: string;
+	clienteId: string | null;
+	surface: TCouponRedemptionSurface;
+	now?: Date;
+}) {
+	const [coupons, comprasAnterioresConfirmadas] = await Promise.all([
+		getAvailableCouponsForClient({ organizacaoId, clienteId, surface, now }),
+		clienteId ? countPreviousConfirmedPurchases({ trx: db, organizacaoId, clienteId }) : Promise.resolve(0),
+	]);
+	return {
+		coupons: coupons.filter((coupon) => !isCouponOutOfReachForClient(coupon, comprasAnterioresConfirmadas)),
+		comprasAnterioresConfirmadas,
+	};
+}

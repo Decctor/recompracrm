@@ -1,8 +1,7 @@
 import { buildCouponGiftOptions } from "@/lib/coupons/gifts";
 import { appApiHandler } from "@/lib/app-api";
-import { getAvailableCouponsForClient } from "@/lib/coupons/availability";
+import { getListableCouponsForClient } from "@/lib/coupons/availability";
 import { type TCouponCartItem, evaluateCouponAgainstCart } from "@/lib/coupons/engine";
-import { countPreviousConfirmedPurchases } from "@/lib/coupons/purchase-history";
 import { normalizeShopSettingsConfiguration, resolveShopDeliveryFee } from "@/lib/shop/config";
 import { db } from "@/services/drizzle";
 import createHttpError from "http-errors";
@@ -11,9 +10,19 @@ import z from "zod";
 import { DeliveryModeEnum } from "@/schemas/enums";
 
 const CartItemInputSchema = z.object({
-	chave: z.string({ required_error: "Chave do item não informada.", invalid_type_error: "Tipo não válido para a chave do item." }).optional().nullable(),
-	valorUnitarioBase: z.number({ required_error: "Preço base não informado.", invalid_type_error: "Tipo não válido para preço base." }).finite().nonnegative().optional(),
-	valorDesconto: z.number({ required_error: "Desconto do item não informado.", invalid_type_error: "Tipo não válido para desconto do item." }).nonnegative().optional(),
+	chave: z
+		.string({ required_error: "Chave do item não informada.", invalid_type_error: "Tipo não válido para a chave do item." })
+		.optional()
+		.nullable(),
+	valorUnitarioBase: z
+		.number({ required_error: "Preço base não informado.", invalid_type_error: "Tipo não válido para preço base." })
+		.finite()
+		.nonnegative()
+		.optional(),
+	valorDesconto: z
+		.number({ required_error: "Desconto do item não informado.", invalid_type_error: "Tipo não válido para desconto do item." })
+		.nonnegative()
+		.optional(),
 	produtoId: z.string({ required_error: "ID do produto não informado." }),
 	produtoVarianteId: z.string({ invalid_type_error: "Tipo não válido para ID da variante." }).optional().nullable(),
 	quantidade: z.number({ required_error: "Quantidade não informada." }).min(0),
@@ -45,14 +54,11 @@ async function getAvailableShopCoupons({ orgId, input }: { orgId: string; input:
 	});
 	if (!organization) throw new createHttpError.NotFound("Organização não encontrada.");
 
-	const availableCoupons = await getAvailableCouponsForClient({
+	const { coupons: availableCoupons, comprasAnterioresConfirmadas: previousConfirmedPurchases } = await getListableCouponsForClient({
 		organizacaoId: orgId,
 		clienteId: input.clienteId ?? null,
 		surface: "LOJA_DIGITAL",
 	});
-	const previousConfirmedPurchases = input.clienteId
-		? await countPreviousConfirmedPurchases({ trx: db, organizacaoId: orgId, clienteId: input.clienteId })
-		: 0;
 
 	const productIds = [...new Set(input.itens.map((item) => item.produtoId))];
 	const productsResult = await db.query.products.findMany({
@@ -112,6 +118,7 @@ async function getAvailableShopCoupons({ orgId, input }: { orgId: string; input:
 			beneficioLeveQuantidade: coupon.beneficioLeveQuantidade,
 			condicaoModalidadesEntrega: coupon.condicaoModalidadesEntrega,
 			condicaoPrimeiraCompra: coupon.condicaoPrimeiraCompra,
+			condicaoAlvosOperador: coupon.condicaoAlvosOperador,
 			vigenciaFim: coupon.vigenciaFim,
 			atribuicaoVigente: coupon.atribuicaoVigente ? { id: coupon.atribuicaoVigente.id, expiracaoData: coupon.atribuicaoVigente.expiracaoData } : null,
 			avaliacao: evaluation,

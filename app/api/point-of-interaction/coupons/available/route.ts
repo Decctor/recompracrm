@@ -1,10 +1,8 @@
 import { resolvePoiActorContext } from "@/lib/access/poi-actor";
 import { appApiHandler } from "@/lib/app-api";
-import { getAvailableCouponsForClient } from "@/lib/coupons/availability";
+import { getListableCouponsForClient } from "@/lib/coupons/availability";
 import { evaluateCouponAgainstSaleValue } from "@/lib/coupons/engine";
 import { getCouponCheckoutConditionIssue } from "@/lib/coupons/conditions";
-import { countPreviousConfirmedPurchases } from "@/lib/coupons/purchase-history";
-import { db } from "@/services/drizzle";
 import { DeliveryModeEnum } from "@/schemas/enums";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
@@ -28,16 +26,13 @@ export type TGetPoiAvailableCouponsInput = z.infer<typeof GetPoiAvailableCoupons
 // Dual-mode (plano §9.10): dispositivo autenticado com scope poi:coupons:read, ou modo
 // legado anônimo com orgId — a organização efetiva chega já resolvida pelo route handler.
 async function getPoiAvailableCoupons({ input }: { input: Omit<TGetPoiAvailableCouponsInput, "orgId"> & { orgId: string } }) {
-	const availableCoupons = await getAvailableCouponsForClient({
+	const { coupons: availableCoupons, comprasAnterioresConfirmadas } = await getListableCouponsForClient({
 		organizacaoId: input.orgId,
 		clienteId: input.clienteId,
 		surface: "PONTO_INTERACAO",
 	});
 
-	const context = {
-		entregaModalidade: input.entregaModalidade ?? null,
-		comprasAnterioresConfirmadas: await countPreviousConfirmedPurchases({ trx: db, organizacaoId: input.orgId, clienteId: input.clienteId }),
-	};
+	const context = { entregaModalidade: input.entregaModalidade ?? null, comprasAnterioresConfirmadas };
 	const coupons = availableCoupons.map((coupon) => {
 		const conditionIssue = getCouponCheckoutConditionIssue(coupon, context);
 		const evaluation = conditionIssue

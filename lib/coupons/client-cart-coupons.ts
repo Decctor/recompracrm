@@ -1,11 +1,9 @@
 import { buildCouponGiftOptions } from "@/lib/coupons/gifts";
-import { getAvailableCouponsForClient } from "@/lib/coupons/availability";
+import { getListableCouponsForClient } from "@/lib/coupons/availability";
 import { getCouponCheckoutConditionIssue } from "@/lib/coupons/conditions";
 import { type TCouponCartItem, type TCouponRedemptionSurface, evaluateCouponAgainstCart } from "@/lib/coupons/engine";
 import type { TDeliveryModeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
-import { sales } from "@/services/drizzle/schema";
-import { and, count, eq } from "drizzle-orm";
 
 /** Item do carrinho como o caixa o vê: referência, quantidade e o unitário final (com adicionais). */
 export type TClientCartCouponItem = {
@@ -40,12 +38,7 @@ export async function listCouponsForClientCart({
 	/** Taxa de entrega da venda sem cupom; omitida onde não há taxa (frete grátis fica inelegível). */
 	taxaEntrega?: number | null;
 }) {
-	const availableCoupons = await getAvailableCouponsForClient({ organizacaoId, clienteId, surface });
-	const [purchaseHistory] = await db
-		.select({ total: count() })
-		.from(sales)
-		.where(and(eq(sales.clienteId, clienteId), eq(sales.organizacaoId, organizacaoId), eq(sales.statusVenda, "CONFIRMADA")));
-	const comprasAnterioresConfirmadas = purchaseHistory?.total ?? 0;
+	const { coupons: availableCoupons, comprasAnterioresConfirmadas } = await getListableCouponsForClient({ organizacaoId, clienteId, surface });
 
 	// Enriquecimento do carrinho com o grupo dos produtos (alvos por grupo casam com products.grupo).
 	const cartItems: TCouponCartItem[] = [];

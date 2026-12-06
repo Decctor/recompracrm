@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCouponCheckoutConditionIssue, readCouponCheckoutConditions } from "./conditions";
+import { getCouponCheckoutConditionIssue, isCouponOutOfReachForClient, readCouponCheckoutConditions } from "./conditions";
 import { evaluateCouponAgainstSaleValue } from "./engine";
+
+test("only a spent first-purchase coupon is out of reach; cart-fixable conditions stay listed", () => {
+	assert.equal(isCouponOutOfReachForClient({ condicaoPrimeiraCompra: true }, 1), true);
+	assert.equal(isCouponOutOfReachForClient({ condicaoPrimeiraCompra: true }, 0), false);
+	assert.equal(isCouponOutOfReachForClient({ condicaoPrimeiraCompra: false }, 5), false);
+	assert.equal(isCouponOutOfReachForClient({}, 5), false);
+});
 
 test("null and empty modalities are unrestricted, including unknown fulfillment", () => {
 	for (const modes of [null, [], undefined]) {

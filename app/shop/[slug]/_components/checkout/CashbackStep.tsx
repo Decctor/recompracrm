@@ -15,6 +15,8 @@ import { filterCouponGiftProducts, type TCouponGiftOption } from "@/lib/coupons/
 import { resolveAppliedCouponEvaluation } from "@/lib/coupons/gifts";
 import { readAppliedCouponWaivedDeliveryFee, reconcileAppliedCouponValues, resolveAppliedCouponValues } from "@/lib/coupons/free-shipping";
 import { buildShopCartLines } from "@/lib/shop/cart";
+import { resolveShopDeliveryFee } from "@/lib/shop/config";
+import { isCouponOutOfReachInShop } from "@/lib/coupons/shop-reach";
 import { HAPTICS, triggerHaptic } from "@/lib/shop/haptics";
 import { ArrowRight, BadgePercent, Gift, Info, Loader2, Minus, Plus, Ticket } from "lucide-react";
 import Image from "next/image";
@@ -25,6 +27,12 @@ import { useShop } from "../ShopProvider";
 type CashbackStepProps = {
 	onNext: () => void;
 };
+
+/** Aplica com um toque agora: AUTOMATICA e elegível, ou brinde com algum item do carrinho elegível. */
+function isCouponApplicableNow(coupon: TShopAvailableCoupon) {
+	if (coupon.validacaoModo !== "AUTOMATICA") return false;
+	return !!coupon.avaliacao?.elegivel || coupon.brindes.some((option) => option.avaliacao.elegivel);
+}
 
 function formatCouponBenefit(coupon: TShopAvailableCoupon) {
 	if (coupon.beneficioTipo === "DESCONTO_FIXO") return `${formatToMoney(coupon.beneficioValor ?? 0)} de desconto`;
@@ -45,7 +53,10 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 		telefone: customer.telefone,
 	});
 
-	const cartLines = useMemo(() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde), [cart.items, catalog.products, orderState.state.coupon.resgate?.brinde]);
+	const cartLines = useMemo(
+		() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde),
+		[cart.items, catalog.products, orderState.state.coupon.resgate?.brinde],
+	);
 
 	const subtotal = useMemo(() => cartLines.reduce((sum, line) => sum + line.lineTotal, 0), [cartLines]);
 	const cartItemsForCoupon = useMemo(
@@ -173,9 +184,36 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 		orderState.updateCashback({ resgateSolicitado });
 	};
 
-	const couponsCount = availableCoupons?.length ?? 0;
+	// O selo "N disponíveis" conta só o que aplica agora; o resto vai para um grupo à parte, com o
+	// motivo de cada um. Um "1 disponível" ao lado de um botão desativado contradiz a si mesmo.
+	// Cupom que nenhum ajuste no pedido resolve (manual, modalidade que a loja não atende, frete
+	// grátis sem taxa a isentar, produto fora do cardápio, cadastro incompleto) não aparece.
+	const serviceSettings = catalog.shopSettings.configuracoes.atendimento;
+	const deliveryFeeIfDelivery = resolveShopDeliveryFee({
+		configuracoes: catalog.shopSettings.configuracoes,
+		modalidade: "ENTREGA",
+		subtotalItens: subtotal,
+	});
+	const { applicableCoupons, pendingCoupons } = useMemo(() => {
+		const reachContext = {
+			modalidadesOferecidas: [
+				...(serviceSettings.retirada.ativo ? (["RETIRADA"] as const) : []),
+				...(serviceSettings.entrega.ativo ? (["ENTREGA"] as const) : []),
+			],
+			taxaEntregaSeEntrega: deliveryFeeIfDelivery,
+			produtos: catalog.products,
+		};
+		const applicable: TShopAvailableCoupon[] = [];
+		const pending: TShopAvailableCoupon[] = [];
+		for (const item of availableCoupons ?? []) {
+			if (isCouponApplicableNow(item)) applicable.push(item);
+			else if (!isCouponOutOfReachInShop(item, reachContext)) pending.push(item);
+		}
+		return { applicableCoupons: applicable, pendingCoupons: pending };
+	}, [availableCoupons, serviceSettings, deliveryFeeIfDelivery, catalog.products]);
+	const listedCouponsCount = applicableCoupons.length + pendingCoupons.length;
 	const hasCashback = supportsCashbackDiscount && balance > 0 && maxRedemption > 0;
-	const hasAnyBenefit = couponsCount > 0 || hasCashback || !!appliedCoupon || reward.resgates.length > 0;
+	const hasAnyBenefit = listedCouponsCount > 0 || hasCashback || !!appliedCoupon || reward.resgates.length > 0;
 
 	return (
 		<div className="flex flex-col gap-5">
@@ -298,7 +336,7 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 				</section>
 			) : null}
 
-			{couponsCount > 0 || !!appliedCoupon || isLoadingCoupons ? (
+			{listedCouponsCount > 0 || !!appliedCoupon || isLoadingCoupons ? (
 				<section className="flex flex-col gap-3">
 					<div className="flex items-center justify-between gap-3">
 						<Label className="text-sm font-black uppercase tracking-wide">Cupons</Label>
@@ -307,9 +345,9 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 								<Loader2 className="size-3 animate-spin" />
 								Buscando
 							</span>
-						) : couponsCount > 0 ? (
+						) : !appliedCoupon && applicableCoupons.length > 0 ? (
 							<span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-								{couponsCount} {couponsCount === 1 ? "disponível" : "disponíveis"}
+								{applicableCoupons.length} {applicableCoupons.length === 1 ? "disponível" : "disponíveis"}
 							</span>
 						) : null}
 					</div>
@@ -350,30 +388,39 @@ export default function CashbackStep({ onNext }: CashbackStepProps) {
 								}}
 							/>
 						</div>
-					) : availableCoupons && availableCoupons.length > 0 ? (
-						<div className="flex flex-col gap-2">
-							{availableCoupons.map((availableCoupon) => (
-								<AvailableCouponCard
-									key={availableCoupon.id}
-									coupon={availableCoupon}
-									onApply={(giftOption) => {
-										triggerHaptic(HAPTICS.tap);
-										notifyRewardReplaced();
-										const evaluation = giftOption?.avaliacao.elegivel
-											? giftOption.avaliacao
-											: availableCoupon.avaliacao?.elegivel
-												? availableCoupon.avaliacao
-												: null;
-										orderState.updateCoupon({
-											brinde: giftOption ? { itemChave: giftOption.itemChave, quantidade: 1 } : null,
-											cupomId: availableCoupon.id,
-											...(evaluation ? resolveAppliedCouponValues(evaluation) : { valorDesconto: 0 }),
-											codigo: availableCoupon.codigo,
-											titulo: availableCoupon.titulo,
-										});
-									}}
-								/>
-							))}
+					) : listedCouponsCount > 0 ? (
+						<div className="flex flex-col gap-4">
+							{[applicableCoupons, pendingCoupons].map((group, groupIndex) =>
+								group.length > 0 ? (
+									<div key={groupIndex} className="flex flex-col gap-2">
+										{groupIndex === 1 ? (
+											<p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Ainda não valem para este pedido</p>
+										) : null}
+										{group.map((availableCoupon) => (
+											<AvailableCouponCard
+												key={availableCoupon.id}
+												coupon={availableCoupon}
+												onApply={(giftOption) => {
+													triggerHaptic(HAPTICS.tap);
+													notifyRewardReplaced();
+													const evaluation = giftOption?.avaliacao.elegivel
+														? giftOption.avaliacao
+														: availableCoupon.avaliacao?.elegivel
+															? availableCoupon.avaliacao
+															: null;
+													orderState.updateCoupon({
+														brinde: giftOption ? { itemChave: giftOption.itemChave, quantidade: 1 } : null,
+														cupomId: availableCoupon.id,
+														...(evaluation ? resolveAppliedCouponValues(evaluation) : { valorDesconto: 0 }),
+														codigo: availableCoupon.codigo,
+														titulo: availableCoupon.titulo,
+													});
+												}}
+											/>
+										))}
+									</div>
+								) : null,
+							)}
 						</div>
 					) : isLoadingCoupons ? (
 						<div className="flex items-center gap-2 rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
@@ -541,18 +588,11 @@ function AvailableCouponCard({ coupon, onApply }: { coupon: TShopAvailableCoupon
 					))}
 					{giftProducts.length === 0 ? <p className="text-xs text-muted-foreground">Nenhum produto disponível neste canal.</p> : null}
 				</>
-			) : (
-			<Button
-				type="button"
-				size="sm"
-				variant={isEligible ? "default" : "outline"}
-				className="h-9 rounded-xl font-bold"
-				disabled={!isEligible}
-					onClick={() => onApply()}
-			>
-				Aplicar cupom
-			</Button>
-			)}
+			) : isEligible ? (
+				<Button type="button" size="sm" className="h-9 rounded-xl font-bold" onClick={() => onApply()}>
+					Aplicar cupom
+				</Button>
+			) : null}
 		</div>
 	);
 }

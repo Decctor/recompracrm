@@ -1,4 +1,4 @@
-import { getAvailableCouponsForClient } from "@/lib/coupons/availability";
+import { getListableCouponsForClient } from "@/lib/coupons/availability";
 import { db } from "@/services/drizzle";
 import { cashbackProgramBalances, cashbackProgramTransactions, clients, productClientReferences, products, sales } from "@/services/drizzle/schema";
 import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lte, max, min, sum } from "drizzle-orm";
@@ -12,7 +12,6 @@ import z from "zod";
  * Nada aqui lê sessão ou request: a organização entra por parâmetro, sempre.
  */
 
-
 const LAST_PURCHASES_LIMIT = 5;
 
 export const GetClientContextInputSchema = z.object({
@@ -24,7 +23,6 @@ export const GetClientContextInputSchema = z.object({
 export type TGetClientContextInput = z.infer<typeof GetClientContextInputSchema>;
 
 export async function getClientContext({ input, organizacaoId }: { input: TGetClientContextInput; organizacaoId: string }) {
-
 	const client = await db.query.clients.findFirst({
 		where: and(eq(clients.id, input.clientId), eq(clients.organizacaoId, organizacaoId)),
 		columns: {
@@ -131,7 +129,7 @@ export async function getClientContext({ input, organizacaoId }: { input: TGetCl
 						lte(cashbackProgramTransactions.expiracaoData, cashbackExpirationLimit),
 					),
 				),
-			getAvailableCouponsForClient({ organizacaoId, clienteId: input.clientId, surface: "POS", now }),
+			getListableCouponsForClient({ organizacaoId, clienteId: input.clientId, surface: "POS", now }).then((result) => result.coupons),
 			highlightedProductIds.length > 0
 				? db.query.products.findMany({
 						where: and(eq(products.organizacaoId, organizacaoId), inArray(products.id, highlightedProductIds)),
