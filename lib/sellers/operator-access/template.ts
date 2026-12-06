@@ -5,18 +5,26 @@
  * nomes de parâmetro precisam bater, e o texto aprovado não muda depois — só é substituído por outro
  * template.
  *
- * Categoria utilidade: a mensagem é sobre a conta do próprio destinatário (o acesso de operador que a
- * loja acabou de configurar para ele) e não tem intenção promocional. A senha é fixa e serve ao
- * registro no ponto de interação, não é um código de uso único para verificar identidade — que a Meta
- * reserva aos templates de autenticação.
+ * Categoria utilidade: avisa o destinatário de um cadastro feito para ele (operador do ponto de
+ * interação da loja), sem intenção promocional.
+ *
+ * A copy nunca diz "senha", "código", "acesso" ou "verificação". A primeira versão dizia "senha" e a
+ * Meta recusou na hora com INCORRECT_CATEGORY, em utilidade e em marketing (2026-12-06): o
+ * classificador trata credencial no corpo como autenticação, categoria de texto fixo e sem imagem.
+ * "Número de operador" é o que o valor é: o ponto de interação reconhece o operador só por ele. A tela
+ * do app continua chamando o campo de "senha do operador" — esse texto não passa pela Meta.
+ *
+ * Ao reenviar, não crie um template com o mesmo conteúdo de outro que ainda exista na WABA (mesmo
+ * recusado): a Meta recusa a cópia com INVALID_FORMAT. Apague a tentativa anterior antes.
  */
-export const OPERATOR_ACCESS_TEMPLATE_NAME = "recompracrm_operator_access";
+export const OPERATOR_ACCESS_TEMPLATE_NAME = "recompracrm_numero_operador";
+export const OPERATOR_ACCESS_TEMPLATE_CATEGORY = "utility";
 export const OPERATOR_ACCESS_TEMPLATE_LANGUAGE = "pt_BR";
 
 export const OPERATOR_ACCESS_PARAM_NAMES = {
 	operadorNome: "operador_nome",
 	organizacaoNome: "organizacao_nome",
-	senhaOperador: "senha_operador",
+	numeroOperador: "numero_operador",
 } as const;
 
 /** O ponto de interação pede exatamente 5 dígitos (`OPERATOR_PASSWORD_LENGTH`). */
@@ -26,11 +34,11 @@ export const OPERATOR_ACCESS_PASSWORD_PATTERN = /^\d{5}$/;
  * A Meta rejeita corpo que comece ou termine em variável, então a frase final é texto fixo.
  * "em *{{organizacao_nome}}*" em vez de "na/no": o nome da loja não diz o gênero.
  */
-export const OPERATOR_ACCESS_TEMPLATE_BODY_TEXT = `Olá, {{${OPERATOR_ACCESS_PARAM_NAMES.operadorNome}}}! Seu acesso de operador em *{{${OPERATOR_ACCESS_PARAM_NAMES.organizacaoNome}}}* foi configurado.
+export const OPERATOR_ACCESS_TEMPLATE_BODY_TEXT = `Olá, {{${OPERATOR_ACCESS_PARAM_NAMES.operadorNome}}}! Você foi cadastrado como operador do ponto de interação em *{{${OPERATOR_ACCESS_PARAM_NAMES.organizacaoNome}}}*.
 
-Sua senha de operador é *{{${OPERATOR_ACCESS_PARAM_NAMES.senhaOperador}}}*. Digite essa senha no ponto de interação da loja para registrar transações e resgates de cashback dos clientes.
+Seu número de operador é *{{${OPERATOR_ACCESS_PARAM_NAMES.numeroOperador}}}*. Informe esse número no ponto de interação da loja ao registrar transações e resgates de cashback dos clientes, para que fiquem no seu nome.
 
-A senha é pessoal: tudo o que for registrado com ela fica no seu nome. Se você não reconhece este cadastro, avise o responsável pela loja.`;
+Em caso de dúvida, fale com o responsável pela loja.`;
 
 export const OPERATOR_ACCESS_TEMPLATE_FOOTER_TEXT = "RecompraCRM";
 

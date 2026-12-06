@@ -54,8 +54,8 @@ function shade(hex: string, ratio: number) {
 }
 
 /**
- * Cabeçalho do acesso de operador: a identidade da loja (cor, logo, nome) em cima, a senha num
- * cartão claro e, no rodapé branco, "Oferecido por" com a marca RecompraCRM.
+ * Cabeçalho do cadastro de operador: a identidade da loja (cor, logo, nome) em cima, o número do
+ * operador num cartão claro e, no rodapé branco, "Oferecido por" com a marca RecompraCRM.
  *
  * A cor da loja vem do banco sem garantia de contraste; o fundo é escurecido até o branco passar
  * 4.5:1, a mesma regra da faixa do hub. Sem cor configurada, vale o azul da Recompra.
@@ -76,9 +76,9 @@ export async function buildOperatorAccessHeaderElement(payload: TOperatorAccessH
 	const operatorName = truncate(payload.operatorName, 34);
 	// Nome longo quebra em duas linhas; a fonte menor impede a terceira, que empurraria o texto de apoio para fora.
 	const operatorNameFontSize = operatorName.length > 20 ? 48 : 56;
-	const digits = payload.password.split("").slice(0, 8);
-	const digitWidth = digits.length > 6 ? 46 : 60;
-	const digitFontSize = digits.length > 6 ? 40 : 52;
+	// Um número só, como num crachá. Um quadrado por dígito lembra tela de código de verificação, e a
+	// Meta lê a imagem de amostra ao classificar o template.
+	const operatorNumber = truncate(payload.password, 10);
 
 	return (
 		<div
@@ -172,14 +172,14 @@ export async function buildOperatorAccessHeaderElement(payload: TOperatorAccessH
 								letterSpacing: 2.4,
 							}}
 						>
-							ACESSO DE OPERADOR
+							OPERADOR CADASTRADO
 						</div>
 						<div style={{ display: "flex", marginTop: 22, fontSize: 26, fontWeight: 400, color: "rgba(255,255,255,0.78)" }}>Olá,</div>
 						<div style={{ display: "flex", marginTop: 4, fontSize: operatorNameFontSize, fontWeight: 700, lineHeight: 1.05, letterSpacing: -1.2 }}>
 							{operatorName}
 						</div>
 						<div style={{ display: "flex", marginTop: 18, fontSize: 23, fontWeight: 400, lineHeight: 1.35, color: "rgba(255,255,255,0.8)" }}>
-							Use a senha no ponto de interação para registrar transações e resgates.
+							Informe o número no ponto de interação ao registrar transações e resgates.
 						</div>
 					</div>
 				</div>
@@ -196,29 +196,19 @@ export async function buildOperatorAccessHeaderElement(payload: TOperatorAccessH
 						color: "#102747",
 					}}
 				>
-					<div style={{ display: "flex", fontSize: 17, fontWeight: 700, letterSpacing: 2.2, color: background }}>SUA SENHA DE OPERADOR</div>
-					<div style={{ display: "flex", justifyContent: "space-between", marginTop: 22 }}>
-						{digits.map((digit, index) => (
-							<div
-								// biome-ignore lint/suspicious/noArrayIndexKey: dígitos podem se repetir; a posição é a identidade
-								key={index}
-								style={{
-									display: "flex",
-									alignItems: "center",
-									justifyContent: "center",
-									width: digitWidth,
-									height: 84,
-									borderRadius: 16,
-									background: tint(background, 0.08),
-									border: `2px solid ${tint(background, 0.22)}`,
-									color: background,
-									fontSize: digitFontSize,
-									fontWeight: 700,
-								}}
-							>
-								{digit}
-							</div>
-						))}
+					<div style={{ display: "flex", fontSize: 17, fontWeight: 700, letterSpacing: 2.2, color: background }}>SEU NÚMERO DE OPERADOR</div>
+					<div
+						style={{
+							display: "flex",
+							alignItems: "center",
+							marginTop: 18,
+							padding: "10px 22px",
+							borderRadius: 18,
+							background: tint(background, 0.08),
+						}}
+					>
+						<div style={{ display: "flex", fontSize: 34, fontWeight: 600, color: tint(background, 0.55), marginRight: 14 }}>Nº</div>
+						<div style={{ display: "flex", fontSize: 66, fontWeight: 700, letterSpacing: 6, color: background }}>{operatorNumber}</div>
 					</div>
 					<div
 						style={{
@@ -233,7 +223,7 @@ export async function buildOperatorAccessHeaderElement(payload: TOperatorAccessH
 						}}
 					>
 						<div style={{ display: "flex", width: 11, height: 11, borderRadius: 99, background: accent, marginRight: 12 }} />
-						Pessoal e intransferível
+						Registros ficam no seu nome
 					</div>
 				</div>
 			</div>

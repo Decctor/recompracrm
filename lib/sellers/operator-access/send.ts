@@ -107,7 +107,7 @@ export async function sendOperatorAccessWhatsapp({ organizacaoId, sellerId }: { 
 						parameters: [
 							{ type: "text", parameter_name: OPERATOR_ACCESS_PARAM_NAMES.operadorNome, text: sanitizeTemplateParameter(getOperatorFirstName(seller.nome)) },
 							{ type: "text", parameter_name: OPERATOR_ACCESS_PARAM_NAMES.organizacaoNome, text: sanitizeTemplateParameter(organization.nome) },
-							{ type: "text", parameter_name: OPERATOR_ACCESS_PARAM_NAMES.senhaOperador, text: seller.senhaOperador },
+							{ type: "text", parameter_name: OPERATOR_ACCESS_PARAM_NAMES.numeroOperador, text: seller.senhaOperador },
 						],
 					},
 				],

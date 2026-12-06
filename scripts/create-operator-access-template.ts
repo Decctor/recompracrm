@@ -2,11 +2,16 @@ import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { renderBrandAssetPng } from "@/lib/brand/render";
-import { createMetaWhatsappTemplate, listMetaWhatsappTemplates } from "@/lib/message-templates/channels/whatsapp/meta-client";
+import {
+	createMetaWhatsappTemplate,
+	editMetaWhatsappTemplate,
+	listMetaWhatsappTemplates,
+} from "@/lib/message-templates/channels/whatsapp/meta-client";
 import type { TMetaCreateTemplatePayload } from "@/lib/message-templates/channels/whatsapp/types";
 import { buildOperatorAccessHeaderElement, OPERATOR_ACCESS_HEADER_HEIGHT, OPERATOR_ACCESS_HEADER_WIDTH } from "@/lib/sellers/operator-access/header";
 import {
 	OPERATOR_ACCESS_PARAM_NAMES,
+	OPERATOR_ACCESS_TEMPLATE_CATEGORY,
 	OPERATOR_ACCESS_TEMPLATE_BODY_TEXT,
 	OPERATOR_ACCESS_TEMPLATE_FOOTER_TEXT,
 	OPERATOR_ACCESS_TEMPLATE_LANGUAGE,
@@ -18,8 +23,13 @@ import { uploadTemplateMediaToMeta } from "@/lib/whatsapp/media-upload";
 //
 // Uso:
 //   npx tsx ./scripts/create-operator-access-template.ts --dry-run
-//   npx tsx ./scripts/create-operator-access-template.ts                       (utilidade)
-//   npx tsx ./scripts/create-operator-access-template.ts --category marketing  (se a Meta recusar utilidade)
+//   npx tsx ./scripts/create-operator-access-template.ts
+//
+// O número da plataforma é gerenciado pelo Syncroniza Sends: a WABA (1969772887157400) e o app dono
+// do upload do cabeçalho (814720548062955, "Syncroniza Sends") não são os do token do Control que
+// fica no .env. Rode com o token do número guardado no banco do Sends (`phones.whatsapp_token`):
+//   META_ACCESS_TOKEN=<token> META_WHATSAPP_BUSINESS_ACCOUNT_ID=1969772887157400 \
+//   NEXT_PUBLIC_META_APP_ID=814720548062955 npx tsx ./scripts/create-operator-access-template.ts
 
 // Amostra genérica para a revisão da Meta: nenhuma loja ou senha real sai daqui.
 const SAMPLE = {
@@ -34,13 +44,6 @@ const SAMPLE_HEADER_OUTPUT_PATH = path.join(process.cwd(), "exports", "brand", `
 function requireEnvironmentVariable(name: "META_ACCESS_TOKEN" | "META_WHATSAPP_BUSINESS_ACCOUNT_ID" | "NEXT_PUBLIC_META_APP_ID") {
 	const value = process.env[name]?.trim();
 	if (!value) throw new Error(`${name} não configurado no .env.`);
-	return value;
-}
-
-function readCategory(): TMetaCreateTemplatePayload["category"] {
-	const index = process.argv.indexOf("--category");
-	const value = index >= 0 ? process.argv[index + 1] : "utility";
-	if (value !== "utility" && value !== "marketing") throw new Error(`Categoria inválida: ${value}. Use utility ou marketing.`);
 	return value;
 }
 
@@ -72,7 +75,7 @@ function buildTemplatePayload(headerHandle: string, category: TMetaCreateTemplat
 					body_text_named_params: [
 						{ param_name: OPERATOR_ACCESS_PARAM_NAMES.operadorNome, example: SAMPLE.operatorFirstName },
 						{ param_name: OPERATOR_ACCESS_PARAM_NAMES.organizacaoNome, example: SAMPLE.organizationName },
-						{ param_name: OPERATOR_ACCESS_PARAM_NAMES.senhaOperador, example: SAMPLE.password },
+						{ param_name: OPERATOR_ACCESS_PARAM_NAMES.numeroOperador, example: SAMPLE.password },
 					],
 				},
 			},
@@ -83,7 +86,7 @@ function buildTemplatePayload(headerHandle: string, category: TMetaCreateTemplat
 
 async function main() {
 	const isDryRun = process.argv.includes("--dry-run");
-	const category = readCategory();
+	const category = OPERATOR_ACCESS_TEMPLATE_CATEGORY;
 
 	const headerPngBuffer = await renderSampleHeaderPng();
 	await mkdir(path.dirname(SAMPLE_HEADER_OUTPUT_PATH), { recursive: true });
@@ -108,7 +111,9 @@ async function main() {
 	const existing = existingTemplates.find(
 		(template) => template.name === OPERATOR_ACCESS_TEMPLATE_NAME && template.language === OPERATOR_ACCESS_TEMPLATE_LANGUAGE,
 	);
-	if (existing) {
+	// Recusado: edita o mesmo template (o nome é reaproveitado; a categoria não muda numa edição).
+	// Aprovado ou em análise: não mexe.
+	if (existing && existing.status !== "REJECTED") {
 		console.log(JSON.stringify({ created: false, reason: "Template já existe.", template: existing }, null, 2));
 		return;
 	}
@@ -120,6 +125,13 @@ async function main() {
 		fileName: `${OPERATOR_ACCESS_TEMPLATE_NAME}.png`,
 		fileType: "image/png",
 	});
+	if (existing) {
+		const { name: _name, language: _language, parameter_format: _parameterFormat, ...editPayload } = buildTemplatePayload(headerHandle, category);
+		const edited = await editMetaWhatsappTemplate({ accessToken, templateId: existing.id, payload: editPayload });
+		console.log(JSON.stringify({ edited: true, templateId: existing.id, result: edited }, null, 2));
+		return;
+	}
+
 	const created = await createMetaWhatsappTemplate({
 		accessToken,
 		whatsappBusinessAccountId,
