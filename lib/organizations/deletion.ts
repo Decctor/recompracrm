@@ -1,6 +1,39 @@
 import { getStorageDriver } from "@/lib/files/drivers";
 import type { DBTransaction } from "@/services/drizzle";
 import {
+	accessCredentials,
+	accessEnrollmentChallenges,
+	accessEvents,
+	accessGrants,
+	accessOauthAuthorizationCodes,
+	accessPrincipals,
+	agentPrinters,
+	aiAgentFollowUps,
+	authSessions,
+	campaignEvents,
+	catalogLinks,
+	clientCustomFieldValues,
+	clientDuplicateCandidates,
+	clientMergeLogs,
+	clientSellerReferences,
+	controlLifecycleSyncs,
+	customFields,
+	financialRecurringRules,
+	fiscalCreditRates,
+	mediaAds,
+	organizationOnboardings,
+	paymentAttemptEvents,
+	paymentAttempts,
+	platformPartnerCommissions,
+	poiTransactionIdempotencyRequests,
+	preparationStationRules,
+	preparationStations,
+	printJobs,
+	productAddOnOptionChannelSettings,
+	productChannelSettings,
+	salesChannels,
+	segmentCadences,
+	tabPayments,
 	accountingEntries,
 	accountingEntryLines,
 	accountsCharts,
@@ -116,7 +149,8 @@ import {
 	tabs,
 	type TFileEntity,
 } from "@/services/drizzle/schema";
-import { eq, inArray } from "drizzle-orm";
+import { type SQL, and, eq, getTableName, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { type PgColumn, type PgTable, QueryBuilder } from "drizzle-orm/pg-core";
 
 // Statuses do Stripe que indicam assinatura "viva" — bloqueiam a exclusão da organização.
 export const BLOCKING_STRIPE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due", "unpaid", "incomplete"];
@@ -133,248 +167,441 @@ export type TOrganizationStoredObject = Pick<TFileEntity, "provedor" | "bucket" 
  * apagados. Best-effort — uma falha deixa um objeto órfão no bucket (varrível), e a exclusão da
  * organização já está feita.
  */
-export async function removeOrganizationStoredObjects(objects: TOrganizationStoredObject[]) {
-	for (const object of objects) {
+export async function removeOrganizationStoredObjects(
+	objects: TOrganizationStoredObject[],
+	onProgress?: (progress: { done: number; total: number; failed: number }) => void,
+) {
+	let failed = 0;
+	for (const [index, object] of objects.entries()) {
 		try {
 			await getStorageDriver(object.provedor).remove({ bucket: object.bucket, caminho: object.caminho });
 		} catch (error) {
+			failed++;
 			console.error("[DELETE ORGANIZATION] Falha ao remover arquivo do armazenamento:", object.bucket, object.caminho, error);
 		}
+		onProgress?.({ done: index + 1, total: objects.length, failed });
 	}
+	return { failed };
+}
+
+// Monta subqueries sem conexão: o SQL é embutido no comando de quem executa a etapa.
+const subquery = new QueryBuilder();
+
+export type TOrganizationDeletionContext = { organizationName: string };
+
+export type TOrganizationDeletionStep = {
+	/** Rótulo do grupo, para logs ("Vendas", "Fiscal"...). */
+	group: string;
+	table: PgTable;
+	where: (organizationId: string) => SQL;
+	/**
+	 * Em vez de apagar, anula estas colunas nas linhas do `where` (um UPDATE só). Serve a linhas
+	 * que ficam (histórico de parceria, sessão de usuário) e a ciclos de FK: anular um lado antes
+	 * deixa apagar os dois em ordem, sem SET NULL linha a linha.
+	 */
+	detach?: { columns: PgColumn[]; extraSet?: (context: TOrganizationDeletionContext) => SQL };
+};
+
+function byOrganization(group: string, table: PgTable & { organizacaoId: PgColumn }): TOrganizationDeletionStep {
+	return { group, table, where: (organizationId) => eq(table.organizacaoId, organizationId) };
+}
+
+function audienceIdsOf(organizationId: string) {
+	return subquery.select({ id: audiences.id }).from(audiences).where(eq(audiences.organizacaoId, organizationId));
+}
+
+function accessPrincipalIdsOf(organizationId: string) {
+	return subquery.select({ id: accessPrincipals.id }).from(accessPrincipals).where(eq(accessPrincipals.organizacaoId, organizationId));
 }
 
 /**
- * Exclui todos os dados de uma organização com deletes explícitos e set-based,
- * sempre de filhos para pais, para não depender do encadeamento de cascades
- * (cascades disparam triggers por linha e já causaram sobrecarga no banco).
- * O onDelete: "cascade" das FKs permanece apenas como rede de segurança para
- * tabelas futuras que não estejam listadas aqui.
+ * Ordem de exclusão dos dados de uma organização: comandos explícitos e set-based, sempre de filhos
+ * para pais. Nenhuma linha deve sair por cascade nem ser anulada por SET NULL de FK: essas ações
+ * rodam por linha (um comando por linha apagada na mãe) e já sobrecarregaram o banco. O
+ * onDelete das FKs fica só como rede de segurança.
+ *
+ * Toda tabela com dados da organização entra aqui, depois de todas as que a referenciam.
+ * `scripts/delete-organization.ts` confere o plano contra as FKs reais do banco (tabela de fora,
+ * filha depois da mãe, FK sem índice) — rode a simulação depois de mexer nesta lista.
  */
-export async function deleteAllOrganizationData({
-	trx,
-	organizationId,
-	organizationName,
-}: {
-	trx: DBTransaction;
-	organizationId: string;
-	organizationName: string;
-}): Promise<{ storedObjects: TOrganizationStoredObject[] }> {
+export const ORGANIZATION_DELETION_STEPS: TOrganizationDeletionStep[] = [
+	// --- Desvínculos (antes de tudo) ---
+	// Sessões de login são do usuário: só perdem a organização ativa.
+	{
+		group: "Desvínculos",
+		table: authSessions,
+		where: (organizationId) => eq(authSessions.organizacaoAtivaId, organizationId),
+		detach: { columns: [authSessions.organizacaoAtivaId] },
+	},
+	// Parcerias: preservam o histórico de indicação e comissão, com o nome da organização.
+	{
+		group: "Desvínculos",
+		table: platformPartnerReferrals,
+		where: (organizationId) => eq(platformPartnerReferrals.organizacaoId, organizationId),
+		detach: {
+			columns: [platformPartnerReferrals.organizacaoId],
+			extraSet: ({ organizationName }) => sql`${sql.identifier(platformPartnerReferrals.organizacaoNomeSnapshot.name)} = ${organizationName}`,
+		},
+	},
+	{
+		group: "Desvínculos",
+		table: platformPartnerCommissions,
+		where: (organizationId) => eq(platformPartnerCommissions.organizacaoId, organizationId),
+		detach: { columns: [platformPartnerCommissions.organizacaoId] },
+	},
+	// Ciclos: lançamento ↔ compra, lançamento ↔ regra de recorrência; e o lançamento aponta para o
+	// lote, que sai antes dele.
+	{
+		group: "Desvínculos",
+		table: accountingEntries,
+		where: (organizationId) =>
+			and(
+				eq(accountingEntries.organizacaoId, organizationId),
+				or(isNotNull(accountingEntries.loteId), isNotNull(accountingEntries.compraId), isNotNull(accountingEntries.recorrenciaRegraId)),
+			) as SQL,
+		detach: { columns: [accountingEntries.loteId, accountingEntries.compraId, accountingEntries.recorrenciaRegraId] },
+	},
+	// Ciclos: transação financeira ↔ tentativa de pagamento, transação financeira ↔ cobrança.
+	{
+		group: "Desvínculos",
+		table: financialTransactions,
+		where: (organizationId) =>
+			and(
+				eq(financialTransactions.organizacaoId, organizationId),
+				or(isNotNull(financialTransactions.tentativaPagamentoId), isNotNull(financialTransactions.cobrancaId)),
+			) as SQL,
+		detach: { columns: [financialTransactions.tentativaPagamentoId, financialTransactions.cobrancaId] },
+	},
+
 	// --- Vínculos sem organizacao_id próprio (via subquery no pai) ---
-	await trx
-		.delete(saleItemModifiers)
-		.where(inArray(saleItemModifiers.itemVendaId, trx.select({ id: saleItems.id }).from(saleItems).where(eq(saleItems.organizacaoId, organizationId))));
-	await trx
-		.delete(fiscalDocumentEvents)
-		.where(
+	{
+		group: "Vínculos sem organização",
+		table: saleItemModifiers,
+		where: (organizationId) =>
+			inArray(saleItemModifiers.itemVendaId, subquery.select({ id: saleItems.id }).from(saleItems).where(eq(saleItems.organizacaoId, organizationId))),
+	},
+	{
+		group: "Vínculos sem organização",
+		table: fiscalDocumentEvents,
+		where: (organizationId) =>
 			inArray(
 				fiscalDocumentEvents.documentoFiscalId,
-				trx.select({ id: fiscalOutboundDocuments.id }).from(fiscalOutboundDocuments).where(eq(fiscalOutboundDocuments.organizacaoId, organizationId)),
+				subquery
+					.select({ id: fiscalOutboundDocuments.id })
+					.from(fiscalOutboundDocuments)
+					.where(eq(fiscalOutboundDocuments.organizacaoId, organizationId)),
 			),
-		);
-	await trx.delete(audienceDestinationMembers).where(
-		inArray(
-			audienceDestinationMembers.destinoId,
-			trx
-				.select({ id: audienceDestinations.id })
-				.from(audienceDestinations)
-				.where(
-					inArray(audienceDestinations.audienciaId, trx.select({ id: audiences.id }).from(audiences).where(eq(audiences.organizacaoId, organizationId))),
-				),
-		),
-	);
-	await trx
-		.delete(audienceDestinations)
-		.where(
-			inArray(audienceDestinations.audienciaId, trx.select({ id: audiences.id }).from(audiences).where(eq(audiences.organizacaoId, organizationId))),
-		);
-	await trx
-		.delete(productAddOnReferences)
-		.where(
+	},
+	{
+		group: "Vínculos sem organização",
+		table: audienceDestinationMembers,
+		where: (organizationId) =>
+			inArray(
+				audienceDestinationMembers.destinoId,
+				subquery
+					.select({ id: audienceDestinations.id })
+					.from(audienceDestinations)
+					.where(inArray(audienceDestinations.audienciaId, audienceIdsOf(organizationId))),
+			),
+	},
+	{
+		group: "Vínculos sem organização",
+		table: audienceDestinations,
+		where: (organizationId) => inArray(audienceDestinations.audienciaId, audienceIdsOf(organizationId)),
+	},
+	{
+		group: "Vínculos sem organização",
+		table: productAddOnReferences,
+		where: (organizationId) =>
 			inArray(
 				productAddOnReferences.produtoAddOnId,
-				trx.select({ id: productAddOns.id }).from(productAddOns).where(eq(productAddOns.organizacaoId, organizationId)),
+				subquery.select({ id: productAddOns.id }).from(productAddOns).where(eq(productAddOns.organizacaoId, organizationId)),
 			),
-		);
+	},
 
 	// --- Agentes de IA ---
-	// Antes das conversas: `ai_agent_runs` referencia `chats` e `chat_messages`.
-	await trx.delete(aiAgentToolCalls).where(eq(aiAgentToolCalls.organizacaoId, organizationId));
-	await trx.delete(aiAgentOperations).where(eq(aiAgentOperations.organizacaoId, organizationId));
-	await trx.delete(aiAgentRuns).where(eq(aiAgentRuns.organizacaoId, organizationId));
-	await trx.delete(aiAgentKnowledge).where(eq(aiAgentKnowledge.organizacaoId, organizationId));
-	await trx.delete(aiAgents).where(eq(aiAgents.organizacaoId, organizationId));
+	// Antes das conversas: `ai_agent_runs` e `ai_agent_follow_ups` referenciam chats e atendimentos.
+	byOrganization("Agentes de IA", aiAgentFollowUps),
+	byOrganization("Agentes de IA", aiAgentToolCalls),
+	byOrganization("Agentes de IA", aiAgentOperations),
+	byOrganization("Agentes de IA", aiAgentRuns),
+	byOrganization("Agentes de IA", aiAgentKnowledge),
+	byOrganization("Agentes de IA", aiAgents),
 
 	// --- Atendimento / conversas ---
-	await trx.delete(chatMessages).where(eq(chatMessages.organizacaoId, organizationId));
-	await trx.delete(chatAssignments).where(eq(chatAssignments.organizacaoId, organizationId));
-	await trx.delete(chatServices).where(eq(chatServices.organizacaoId, organizationId));
+	byOrganization("Atendimento", chatMessages),
+	byOrganization("Atendimento", chatAssignments),
+	byOrganization("Atendimento", chatServices),
 
 	// --- Inbox de eventos externos (webhooks) ---
 	// Payloads contêm dados pessoais (telefone, nome, conteúdo de mensagem). Só as linhas
 	// carimbadas com a organização saem aqui; as com organizacao_id null (ownership ambíguo)
 	// caem na retenção de 30 dias do cron retention-cleanup.
-	await trx.delete(externalEvents).where(eq(externalEvents.organizacaoId, organizationId));
+	byOrganization("Eventos externos", externalEvents),
 
 	// --- Marketing / campanhas (vínculos) ---
-	await trx.delete(campaignConversions).where(eq(campaignConversions.organizacaoId, organizationId));
-	await trx.delete(campaignSegmentations).where(eq(campaignSegmentations.organizacaoId, organizationId));
-	// Pipeline de disparos: destinatários antes dos disparos (FK); contadores de quota por último.
-	await trx.delete(campaignDispatchRecipients).where(eq(campaignDispatchRecipients.organizacaoId, organizationId));
-	await trx.delete(campaignDispatches).where(eq(campaignDispatches.organizacaoId, organizationId));
-	await trx.delete(sendCounters).where(eq(sendCounters.organizacaoId, organizationId));
+	byOrganization("Campanhas", campaignConversions),
+	byOrganization("Campanhas", campaignSegmentations),
+	// Pipeline de disparos: destinatários → disparos → eventos que os geraram; contadores de quota por último.
+	byOrganization("Campanhas", campaignDispatchRecipients),
+	byOrganization("Campanhas", campaignDispatches),
+	byOrganization("Campanhas", campaignEvents),
+	byOrganization("Campanhas", sendCounters),
 
 	// --- Cashback (movimentações) ---
-	await trx.delete(cashbackProgramTransactions).where(eq(cashbackProgramTransactions.organizacaoId, organizationId));
-	await trx.delete(cashbackProgramBalances).where(eq(cashbackProgramBalances.organizacaoId, organizationId));
+	byOrganization("Cashback", cashbackProgramTransactions),
+	byOrganization("Cashback", cashbackProgramBalances),
 
 	// --- Cupons (vínculos e usos) ---
-	await trx.delete(couponRedemptions).where(eq(couponRedemptions.organizacaoId, organizationId));
-	await trx.delete(couponGrants).where(eq(couponGrants.organizacaoId, organizationId));
-	await trx.delete(couponTargets).where(eq(couponTargets.organizacaoId, organizationId));
-	await trx.delete(couponAudiences).where(eq(couponAudiences.organizacaoId, organizationId));
+	byOrganization("Cupons", couponRedemptions),
+	byOrganization("Cupons", couponGrants),
+	byOrganization("Cupons", couponTargets),
+	byOrganization("Cupons", couponAudiences),
 
 	// --- POI / loja ---
-	await trx.delete(poiTransactionRequests).where(eq(poiTransactionRequests.organizacaoId, organizationId));
-	await trx.delete(shopOrderRequests).where(eq(shopOrderRequests.organizacaoId, organizationId));
+	byOrganization("Ponto de interação e loja", poiTransactionRequests),
+	byOrganization("Ponto de interação e loja", poiTransactionIdempotencyRequests),
+	byOrganization("Ponto de interação e loja", shopOrderRequests),
 
-	// --- Estoque / produção (movimentos antes de lotes, lotes antes de produções) ---
-	await trx.delete(productStockTransactions).where(eq(productStockTransactions.organizacaoId, organizationId));
-	await trx.delete(productStockLots).where(eq(productStockLots.organizacaoId, organizationId));
-	await trx.delete(productionInputs).where(eq(productionInputs.organizacaoId, organizationId));
-	await trx.delete(productionOutputs).where(eq(productionOutputs.organizacaoId, organizationId));
-	await trx.delete(productionRecipeInputs).where(eq(productionRecipeInputs.organizacaoId, organizationId));
-	await trx.delete(productionRecipeOutputs).where(eq(productionRecipeOutputs.organizacaoId, organizationId));
+	// --- Estoque / produção (movimentos → insumos/saídas → lotes; lotes antes de produções) ---
+	byOrganization("Estoque e produção", productStockTransactions),
+	byOrganization("Estoque e produção", productionInputs),
+	byOrganization("Estoque e produção", productionOutputs),
+	byOrganization("Estoque e produção", productStockLots),
+	byOrganization("Estoque e produção", productionRecipeInputs),
+	byOrganization("Estoque e produção", productionRecipeOutputs),
 
 	// --- Metas / vínculos diversos ---
-	await trx.delete(goalsSellers).where(eq(goalsSellers.organizacaoId, organizationId));
-	await trx.delete(supplierProductMappings).where(eq(supplierProductMappings.organizacaoId, organizationId));
-	await trx.delete(productFiscalProfiles).where(eq(productFiscalProfiles.organizacaoId, organizationId));
-	await trx.delete(fiscalTaxGroupRules).where(eq(fiscalTaxGroupRules.organizacaoId, organizationId));
-	await trx.delete(clientTagReferences).where(eq(clientTagReferences.organizacaoId, organizationId));
-	await trx.delete(productClientReferences).where(eq(productClientReferences.organizacaoId, organizationId));
+	byOrganization("Vínculos diversos", goalsSellers),
+	byOrganization("Vínculos diversos", supplierProductMappings),
+	byOrganization("Vínculos diversos", productFiscalProfiles),
+	byOrganization("Vínculos diversos", fiscalTaxGroupRules),
+	byOrganization("Vínculos diversos", clientTagReferences),
+	byOrganization("Vínculos diversos", clientSellerReferences),
+	byOrganization("Vínculos diversos", clientDuplicateCandidates),
+	byOrganization("Vínculos diversos", clientMergeLogs),
+	byOrganization("Vínculos diversos", clientCustomFieldValues),
+	byOrganization("Vínculos diversos", productClientReferences),
 
 	// --- Produções (referenciam vendas/itens; deletar antes das vendas) ---
-	await trx.delete(productions).where(eq(productions.organizacaoId, organizationId));
-	await trx.delete(productionRecipes).where(eq(productionRecipes.organizacaoId, organizationId));
+	byOrganization("Produções", productions),
+	byOrganization("Produções", productionRecipes),
 
 	// --- Fiscal (documentos referenciam compras/vendas/lançamentos; deletar antes deles) ---
-	await trx.delete(fiscalOutboundDocuments).where(eq(fiscalOutboundDocuments.organizacaoId, organizationId));
-	await trx.delete(fiscalInboundDocuments).where(eq(fiscalInboundDocuments.organizacaoId, organizationId));
-	await trx.delete(fiscalInboundSyncStates).where(eq(fiscalInboundSyncStates.organizacaoId, organizationId));
+	byOrganization("Documentos fiscais", fiscalOutboundDocuments),
+	byOrganization("Documentos fiscais", fiscalInboundDocuments),
+	byOrganization("Documentos fiscais", fiscalInboundSyncStates),
 
 	// --- Compras (itens referenciam produtos; compras referenciam lançamentos/fornecedores) ---
-	await trx.delete(purchaseItems).where(eq(purchaseItems.organizacaoId, organizationId));
-	await trx.delete(purchases).where(eq(purchases.organizacaoId, organizationId));
+	byOrganization("Compras", purchaseItems),
+	byOrganization("Compras", purchases),
 
 	// --- Conciliação bancária (matches → linhas de extrato → importações → conexões/regras) ---
-	await trx.delete(financialReconciliationMatches).where(eq(financialReconciliationMatches.organizacaoId, organizationId));
-	await trx.delete(financialStatementTransactions).where(eq(financialStatementTransactions.organizacaoId, organizationId));
-	await trx.delete(financialStatementImports).where(eq(financialStatementImports.organizacaoId, organizationId));
-	await trx.delete(financialOpenFinanceConnections).where(eq(financialOpenFinanceConnections.organizacaoId, organizationId));
-	await trx.delete(financialReconciliationRules).where(eq(financialReconciliationRules.organizacaoId, organizationId));
+	byOrganization("Conciliação bancária", financialReconciliationMatches),
+	byOrganization("Conciliação bancária", financialStatementTransactions),
+	byOrganization("Conciliação bancária", financialStatementImports),
+	byOrganization("Conciliação bancária", financialOpenFinanceConnections),
+	byOrganization("Conciliação bancária", financialReconciliationRules),
 
-	// Cobranças: eventos e registros antes da cobrança e das integrações (FK restrict).
-	await trx.delete(paymentChargeEvents).where(eq(paymentChargeEvents.organizacaoId, organizationId));
-	await trx.delete(paymentChargeOrders).where(eq(paymentChargeOrders.organizacaoId, organizationId));
-	await trx.delete(paymentCharges).where(eq(paymentCharges.organizacaoId, organizationId));
+	// Cobranças: referenciam a transação que as quitou; eventos e registros antes da cobrança e das
+	// integrações (FK restrict).
+	byOrganization("Cobranças", paymentChargeEvents),
+	byOrganization("Cobranças", paymentChargeOrders),
+	byOrganization("Cobranças", paymentCharges),
+
+	// --- Pagamentos (referenciam vendas, contas, sessões de caixa e transações) ---
+	byOrganization("Pagamentos", tabPayments),
+	byOrganization("Pagamentos", paymentAttemptEvents),
+	byOrganization("Pagamentos", paymentAttempts),
 
 	// --- Financeiro (transações → lançamentos → contas → plano de contas) ---
-	await trx.delete(financialTransactions).where(eq(financialTransactions.organizacaoId, organizationId));
-	await trx.delete(accountingEntryLines).where(eq(accountingEntryLines.organizacaoId, organizationId));
-	await trx.delete(accountingEntries).where(eq(accountingEntries.organizacaoId, organizationId));
+	byOrganization("Financeiro", financialTransactions),
+	byOrganization("Financeiro", accountingEntryLines),
+	// A regra aponta para o lançamento que a originou.
+	byOrganization("Financeiro", financialRecurringRules),
+	byOrganization("Financeiro", accountingEntries),
 
 	// --- Vendas (itens antes; vendas referenciam clientes/vendedores/campanhas/sessões) ---
-	await trx.delete(saleItems).where(eq(saleItems.organizacaoId, organizationId));
-	await trx.delete(sales).where(eq(sales.organizacaoId, organizationId));
+	byOrganization("Vendas", saleItems),
+	byOrganization("Vendas", sales),
 	// Mesas e comandas: depois das vendas (sales.tab_id) e itens (sale_items.tab_order_id).
-	await trx.delete(tabOrderRequests).where(eq(tabOrderRequests.organizacaoId, organizationId));
-	await trx.delete(tabOrders).where(eq(tabOrders.organizacaoId, organizationId));
-	await trx.delete(tabs).where(eq(tabs.organizacaoId, organizationId));
-	await trx.delete(serviceCards).where(eq(serviceCards.organizacaoId, organizationId));
-	await trx.delete(servicePoints).where(eq(servicePoints.organizacaoId, organizationId));
-	await trx.delete(serviceSettings).where(eq(serviceSettings.organizacaoId, organizationId));
-	await trx.delete(interactions).where(eq(interactions.organizacaoId, organizationId));
-	await trx.delete(salesSessionReconciliations).where(eq(salesSessionReconciliations.organizacaoId, organizationId));
-	await trx.delete(salesSessions).where(eq(salesSessions.organizacaoId, organizationId));
-	await trx.delete(financialAccounts).where(eq(financialAccounts.organizacaoId, organizationId));
-	await trx.delete(accountsCharts).where(eq(accountsCharts.organizacaoId, organizationId));
+	byOrganization("Vendas", tabOrderRequests),
+	byOrganization("Vendas", tabOrders),
+	byOrganization("Vendas", tabs),
+	byOrganization("Vendas", serviceCards),
+	byOrganization("Vendas", servicePoints),
+	byOrganization("Vendas", serviceSettings),
+	byOrganization("Vendas", interactions),
+	byOrganization("Vendas", salesSessionReconciliations),
+	byOrganization("Vendas", salesSessions),
+	byOrganization("Vendas", financialAccounts),
+	byOrganization("Vendas", accountsCharts),
 
 	// --- Fiscal (configurações) ---
-	await trx.delete(fiscalOperationProfiles).where(eq(fiscalOperationProfiles.organizacaoId, organizationId));
-	await trx.delete(fiscalSeries).where(eq(fiscalSeries.organizacaoId, organizationId));
-	await trx.delete(fiscalTaxGroups).where(eq(fiscalTaxGroups.organizacaoId, organizationId));
+	byOrganization("Configurações fiscais", fiscalOperationProfiles),
+	byOrganization("Configurações fiscais", fiscalSeries),
+	byOrganization("Configurações fiscais", fiscalCreditRates),
+	byOrganization("Configurações fiscais", fiscalTaxGroups),
 
 	// --- Conversas / campanhas / programas (pais) ---
-	await trx.delete(chats).where(eq(chats.organizacaoId, organizationId));
-	await trx.delete(campaigns).where(eq(campaigns.organizacaoId, organizationId));
-	await trx.delete(cashbackProgramPrizes).where(eq(cashbackProgramPrizes.organizacaoId, organizationId));
-	await trx.delete(cashbackPrograms).where(eq(cashbackPrograms.organizacaoId, organizationId));
-	await trx.delete(coupons).where(eq(coupons.organizacaoId, organizationId));
+	byOrganization("Conversas, campanhas e programas", chats),
+	byOrganization("Conversas, campanhas e programas", campaigns),
+	// Depois das campanhas: campaigns.gatilho_pesquisa_campo_id é RESTRICT.
+	byOrganization("Conversas, campanhas e programas", customFields),
+	byOrganization("Conversas, campanhas e programas", segmentCadences),
+	byOrganization("Conversas, campanhas e programas", cashbackProgramPrizes),
+	byOrganization("Conversas, campanhas e programas", cashbackPrograms),
+	byOrganization("Conversas, campanhas e programas", coupons),
+
+	// --- Catálogo e canais de venda (antes de integrações, produtos e arquivos) ---
+	// catalog_links.integracao_id é RESTRICT; canais pertencem à integração.
+	byOrganization("Catálogo e canais de venda", catalogLinks),
+	byOrganization("Catálogo e canais de venda", productAddOnOptionChannelSettings),
+	byOrganization("Catálogo e canais de venda", productChannelSettings),
+	// Kits de comunicação visual apontam para o canal, produtos/variantes e arquivos.
+	byOrganization("Catálogo e canais de venda", visualKitPieceFiles),
+	byOrganization("Catálogo e canais de venda", visualKitItems),
+	byOrganization("Catálogo e canais de venda", visualKitPieces),
+	byOrganization("Catálogo e canais de venda", visualKits),
+	byOrganization("Catálogo e canais de venda", salesChannels),
+	byOrganization("Catálogo e canais de venda", mediaAds),
 
 	// --- Templates / WhatsApp / integrações ---
-	await trx.delete(messageTemplates).where(eq(messageTemplates.organizacaoId, organizationId));
-	await trx
-		.delete(whatsappConnectionPhones)
-		.where(
+	byOrganization("Templates, WhatsApp e integrações", messageTemplates),
+	{
+		group: "Templates, WhatsApp e integrações",
+		table: whatsappConnectionPhones,
+		where: (organizationId) =>
 			inArray(
 				whatsappConnectionPhones.conexaoId,
-				trx.select({ id: whatsappConnections.id }).from(whatsappConnections).where(eq(whatsappConnections.organizacaoId, organizationId)),
+				subquery.select({ id: whatsappConnections.id }).from(whatsappConnections).where(eq(whatsappConnections.organizacaoId, organizationId)),
 			),
-		);
-	await trx.delete(whatsappConnections).where(eq(whatsappConnections.organizacaoId, organizationId));
-	await trx.delete(audiences).where(eq(audiences.organizacaoId, organizationId));
+	},
+	byOrganization("Templates, WhatsApp e integrações", whatsappConnections),
+	byOrganization("Templates, WhatsApp e integrações", audiences),
 	// A FK integracao_id usa RESTRICT: os jobs precisam sair antes das integrações.
-	await trx.delete(integrationImportJobs).where(eq(integrationImportJobs.organizacaoId, organizationId));
-	await trx.delete(integrations).where(eq(integrations.organizacaoId, organizationId));
-	await trx.delete(actionApprovalRequests).where(eq(actionApprovalRequests.organizacaoId, organizationId));
-	await trx.delete(links).where(eq(links.organizacaoId, organizationId));
+	byOrganization("Templates, WhatsApp e integrações", integrationImportJobs),
+	byOrganization("Templates, WhatsApp e integrações", integrations),
+	byOrganization("Templates, WhatsApp e integrações", actionApprovalRequests),
+	byOrganization("Templates, WhatsApp e integrações", links),
+
+	// --- Impressão e dispositivos (agente desktop, estações, credenciais de acesso) ---
+	// Depois das tentativas de pagamento (dispositivo_id é RESTRICT) e dos pedidos de aprovação.
+	byOrganization("Impressão e dispositivos", printJobs),
+	byOrganization("Impressão e dispositivos", agentPrinters),
+	byOrganization("Impressão e dispositivos", preparationStationRules),
+	byOrganization("Impressão e dispositivos", preparationStations),
+	byOrganization("Impressão e dispositivos", accessEvents),
+	{
+		group: "Impressão e dispositivos",
+		table: accessCredentials,
+		where: (organizationId) => inArray(accessCredentials.principalId, accessPrincipalIdsOf(organizationId)),
+	},
+	{
+		group: "Impressão e dispositivos",
+		table: accessGrants,
+		where: (organizationId) => inArray(accessGrants.principalId, accessPrincipalIdsOf(organizationId)),
+	},
+	byOrganization("Impressão e dispositivos", accessEnrollmentChallenges),
+	byOrganization("Impressão e dispositivos", accessOauthAuthorizationCodes),
+	byOrganization("Impressão e dispositivos", accessPrincipals),
 
 	// --- Clientes / parceiros / metas ---
-	await trx.delete(clientLocations).where(eq(clientLocations.organizacaoId, organizationId));
-	await trx.delete(clientTags).where(eq(clientTags.organizacaoId, organizationId));
-	await trx.delete(partners).where(eq(partners.organizacaoId, organizationId));
-	await trx.delete(clients).where(eq(clients.organizacaoId, organizationId));
-	await trx.delete(goals).where(eq(goals.organizacaoId, organizationId));
-
-	// --- Kits de comunicação visual (antes de produtos/variantes, canais e arquivos) ---
-	await trx.delete(visualKitPieceFiles).where(eq(visualKitPieceFiles.organizacaoId, organizationId));
-	await trx.delete(visualKitItems).where(eq(visualKitItems.organizacaoId, organizationId));
-	await trx.delete(visualKitPieces).where(eq(visualKitPieces.organizacaoId, organizationId));
-	await trx.delete(visualKits).where(eq(visualKits.organizacaoId, organizationId));
+	byOrganization("Clientes, parceiros e metas", clientLocations),
+	byOrganization("Clientes, parceiros e metas", clientTags),
+	byOrganization("Clientes, parceiros e metas", partners),
+	byOrganization("Clientes, parceiros e metas", clients),
+	byOrganization("Clientes, parceiros e metas", goals),
 
 	// --- Arquivos (uploads referenciam files; os bytes saem do provedor após o commit) ---
-	await trx.delete(uploads).where(eq(uploads.organizacaoId, organizationId));
-	const storedObjects = await trx
-		.delete(files)
-		.where(eq(files.organizacaoId, organizationId))
-		.returning({ provedor: files.provedor, bucket: files.bucket, caminho: files.caminho });
+	byOrganization("Arquivos", uploads),
+	byOrganization("Arquivos", files),
 
 	// --- Produtos (variantes/opções/complementos antes dos produtos) ---
-	await trx.delete(productVariantOptionValues).where(eq(productVariantOptionValues.organizacaoId, organizationId));
-	await trx.delete(productOptionValues).where(eq(productOptionValues.organizacaoId, organizationId));
-	await trx.delete(productOptions).where(eq(productOptions.organizacaoId, organizationId));
-	await trx.delete(productAddOnOptions).where(eq(productAddOnOptions.organizacaoId, organizationId));
-	await trx.delete(productAddOns).where(eq(productAddOns.organizacaoId, organizationId));
-	await trx.delete(productVariants).where(eq(productVariants.organizacaoId, organizationId));
-	await trx.delete(products).where(eq(products.organizacaoId, organizationId));
+	byOrganization("Produtos", productVariantOptionValues),
+	byOrganization("Produtos", productOptionValues),
+	byOrganization("Produtos", productOptions),
+	byOrganization("Produtos", productAddOnOptions),
+	byOrganization("Produtos", productAddOns),
+	byOrganization("Produtos", productVariants),
+	byOrganization("Produtos", products),
 
 	// --- Pessoas / base da organização ---
-	await trx.delete(organizationMembershipInvitations).where(eq(organizationMembershipInvitations.organizacaoId, organizationId));
-	await trx.delete(organizationMembers).where(eq(organizationMembers.organizacaoId, organizationId));
-	await trx.delete(sellers).where(eq(sellers.organizacaoId, organizationId));
-	await trx.delete(suppliers).where(eq(suppliers.organizacaoId, organizationId));
-	await trx.delete(shopSettings).where(eq(shopSettings.organizacaoId, organizationId));
-	await trx.delete(utils).where(eq(utils.organizacaoId, organizationId));
-	await trx.delete(organizationManualPayments).where(eq(organizationManualPayments.organizacaoId, organizationId));
+	byOrganization("Pessoas e base da organização", organizationMembershipInvitations),
+	byOrganization("Pessoas e base da organização", organizationMembers),
+	byOrganization("Pessoas e base da organização", sellers),
+	byOrganization("Pessoas e base da organização", suppliers),
+	byOrganization("Pessoas e base da organização", shopSettings),
+	byOrganization("Pessoas e base da organização", utils),
+	byOrganization("Pessoas e base da organização", organizationManualPayments),
+	byOrganization("Pessoas e base da organização", organizationOnboardings),
+	byOrganization("Pessoas e base da organização", controlLifecycleSyncs),
 
-	// --- Parcerias: preserva o histórico de indicação (organizacao_id vira null via FK) ---
-	await trx
-		.update(platformPartnerReferrals)
-		.set({ organizacaoNomeSnapshot: organizationName })
-		.where(eq(platformPartnerReferrals.organizacaoId, organizationId));
+	// --- Organização (por último; o cascade das FKs cobre só o que faltar nesta lista) ---
+	{ group: "Organização", table: organizations, where: (organizationId) => eq(organizations.id, organizationId) },
+];
 
-	// --- Organização (cascade cobre qualquer tabela futura não listada acima) ---
-	await trx.delete(organizations).where(eq(organizations.id, organizationId));
+export type TOrganizationDeletionAction = "DELETE" | "DETACH";
+
+export type TOrganizationDeletionStepResult = {
+	/** Posição da etapa, a partir de 1. */
+	index: number;
+	total: number;
+	group: string;
+	tableName: string;
+	action: TOrganizationDeletionAction;
+	/** Linhas apagadas (DELETE) ou desvinculadas (DETACH). */
+	affected: number;
+	durationMs: number;
+};
+
+function buildDetachSet(detach: NonNullable<TOrganizationDeletionStep["detach"]>, context: TOrganizationDeletionContext) {
+	const assignments = detach.columns.map((column) => sql`${sql.identifier(column.name)} = null`);
+	if (detach.extraSet) assignments.push(detach.extraSet(context));
+	return sql.join(assignments, sql`, `);
+}
+
+/**
+ * Exclui todos os dados de uma organização percorrendo `ORGANIZATION_DELETION_STEPS` na mesma
+ * transação. `onStepStart`/`onStepDone` recebem cada etapa, para quem quiser relatar progresso.
+ */
+export async function deleteAllOrganizationData({
+	trx,
+	organizationId,
+	organizationName,
+	onStepStart,
+	onStepDone,
+}: {
+	trx: DBTransaction;
+	organizationId: string;
+	organizationName: string;
+	onStepStart?: (step: { index: number; total: number; group: string; tableName: string; action: TOrganizationDeletionAction }) => void;
+	onStepDone?: (result: TOrganizationDeletionStepResult) => void;
+}): Promise<{ storedObjects: TOrganizationStoredObject[] }> {
+	let storedObjects: TOrganizationStoredObject[] = [];
+	const total = ORGANIZATION_DELETION_STEPS.length;
+	for (const [position, step] of ORGANIZATION_DELETION_STEPS.entries()) {
+		const index = position + 1;
+		const tableName = getTableName(step.table);
+		const action: TOrganizationDeletionAction = step.detach ? "DETACH" : "DELETE";
+		onStepStart?.({ index, total, group: step.group, tableName, action });
+		const startedAt = performance.now();
+		const where = step.where(organizationId);
+
+		let affected: number;
+		if (step.detach) {
+			const result = await trx.execute(sql`update ${step.table} set ${buildDetachSet(step.detach, { organizationName })} where ${where}`);
+			affected = result.count;
+		} else {
+			// Os bytes saem do provedor só depois do commit; aqui guardamos onde estão.
+			if (step.table === files) {
+				storedObjects = await trx.select({ provedor: files.provedor, bucket: files.bucket, caminho: files.caminho }).from(files).where(where);
+			}
+			const result = await trx.delete(step.table).where(where);
+			affected = result.count;
+		}
+		onStepDone?.({ index, total, group: step.group, tableName, action, affected, durationMs: performance.now() - startedAt });
+	}
 
 	return { storedObjects };
 }

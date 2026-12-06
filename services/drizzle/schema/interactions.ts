@@ -1,5 +1,5 @@
 import type { TInteractionMetadata } from "@/schemas/interactions";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import { index, jsonb, text, timestamp, varchar } from "drizzle-orm/pg-core";
 import { campaigns } from "./campaigns";
 import { clients } from "./clients";
@@ -77,6 +77,11 @@ export const interactions = newTable(
 		sellerPortfolioIdx: index("idx_interactions_org_vendedor_status_data").on(table.organizacaoId, table.vendedorId, table.status, table.dataInteracao),
 		// FK ON DELETE CASCADE por cliente_id sozinho (0163).
 		clienteIdIdx: index("idx_interactions_cliente_id").on(table.clienteId),
+		// FK por vendedor_id sozinho (0179): o índice da carteira começa por organizacao_id e não
+		// serve à checagem da FK ao apagar um vendedor. Quase toda interação tem null.
+		vendedorIdIdx: index("idx_interactions_vendedor_id")
+			.on(table.vendedorId)
+			.where(sql`${table.vendedorId} IS NOT NULL`),
 	}),
 );
 export const interactionRelations = relations(interactions, ({ one }) => ({

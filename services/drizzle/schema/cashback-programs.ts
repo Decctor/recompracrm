@@ -209,6 +209,13 @@ export const cashbackProgramTransactions = newTable(
 		// FK para clientes sem índice (0162): o extrato do cliente e o merge de duplicatas varriam a
 		// tabela inteira.
 		clienteIdIdx: index("idx_cashback_program_transactions_cliente_id").on(table.clienteId),
+		// FKs esparsas (0179): apagar uma campanha ou um vendedor varria a tabela inteira.
+		campanhaIdIdx: index("idx_cashback_program_transactions_campanha_id")
+			.on(table.campanhaId)
+			.where(sql`${table.campanhaId} IS NOT NULL`),
+		operadorVendedorIdIdx: index("idx_cashback_program_transactions_operador_vendedor_id")
+			.on(table.operadorVendedorId)
+			.where(sql`${table.operadorVendedorId} IS NOT NULL`),
 	}),
 );
 export const cashbackProgramTransactionRelations = relations(cashbackProgramTransactions, ({ one }) => ({

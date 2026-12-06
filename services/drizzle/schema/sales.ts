@@ -160,6 +160,20 @@ export const sales = newTable(
 		tabRascunhoIdx: uniqueIndex("idx_sales_tab_rascunho")
 			.on(table.tabId)
 			.where(sql`status_venda = 'ORCAMENTO' AND tab_id IS NOT NULL`),
+		// FKs esparsas (0179): sem índice, apagar um endereço, campanha, operador ou parceiro varre as
+		// vendas de todas as organizações. Parciais: a venda que não preenche a coluna não toca o índice.
+		entregaLocalizacaoIdx: index("idx_sales_entrega_localizacao_id")
+			.on(table.entregaLocalizacaoId)
+			.where(sql`${table.entregaLocalizacaoId} IS NOT NULL`),
+		atribuicaoCampanhaPrincipalIdx: index("idx_sales_atribuicao_campanha_principal_id")
+			.on(table.atribuicaoCampanhaPrincipalId)
+			.where(sql`${table.atribuicaoCampanhaPrincipalId} IS NOT NULL`),
+		operadorVendedorIdx: index("idx_sales_operador_vendedor_id")
+			.on(table.operadorVendedorId)
+			.where(sql`${table.operadorVendedorId} IS NOT NULL`),
+		parceiroIdIdx: index("idx_sales_parceiro_id")
+			.on(table.parceiroId)
+			.where(sql`${table.parceiroId} IS NOT NULL`),
 	}),
 );
 export type TSaleEntity = typeof sales.$inferSelect;
@@ -265,6 +279,10 @@ export const saleItems = newTable(
 		// Agregações por organização (stats de produtos, filtros de produto no histórico de vendas) sem
 		// varrer os itens de todas as organizações.
 		orgProdutoIdx: index("idx_sale_items_org_produto").on(table.organizacaoId, table.produtoId),
+		// FK esparsa (0179): apagar uma variante varria os itens de todas as organizações.
+		produtoVarianteIdIdx: index("idx_sale_items_produto_variante_id")
+			.on(table.produtoVarianteId)
+			.where(sql`${table.produtoVarianteId} IS NOT NULL`),
 	}),
 );
 export const saleItemsRelations = relations(saleItems, ({ one, many }) => ({
@@ -330,6 +348,10 @@ export const saleItemModifiers = newTable(
 		produtoIdIdx: index("idx_sale_item_modifiers_produto_id")
 			.on(table.produtoId)
 			.where(sql`${table.produtoId} is not null`),
+		// FK esparsa (0179).
+		produtoVarianteIdIdx: index("idx_sale_item_modifiers_produto_variante_id")
+			.on(table.produtoVarianteId)
+			.where(sql`${table.produtoVarianteId} IS NOT NULL`),
 	}),
 );
 

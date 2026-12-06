@@ -611,6 +611,10 @@ export const fiscalOutboundDocuments = newTable(
     documentoOrigemIdIdx: index(
       "idx_fiscal_outbound_documents_documento_origem_id",
     ).on(table.documentoOrigemId),
+    // FK esparsa (0179).
+    compraIdIdx: index("idx_fiscal_outbound_documents_compra_id")
+      .on(table.compraId)
+      .where(sql`${table.compraId} IS NOT NULL`),
   }),
 );
 

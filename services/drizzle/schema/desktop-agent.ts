@@ -1,7 +1,7 @@
 // Impressão via agente desktop local (recompra-local-agent): impressoras sincronizadas pelo
 // agent e fila durável de jobs de impressão. O agent é um principal AGENTE_DESKTOP da fundação
 // de acesso externo (ver access.ts). Modelo e decisões: docs/dev-planning/desktop-agent-printing-plan.md.
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { accessPrincipals } from "./access";
 import { newTable } from "./common";
@@ -109,6 +109,10 @@ export const printJobs = newTable(
 		organizacaoChaveIdempotenciaIdx: uniqueIndex("idx_print_jobs_org_chave_idempotencia").on(table.organizacaoId, table.chaveIdempotencia),
 		// Sustenta o claim e a listagem do dashboard.
 		organizacaoStatusDataIdx: index("idx_print_jobs_organizacao_status_data").on(table.organizacaoId, table.status, table.dataInsercao),
+		// FK esparsa (0179): só tickets de preparo roteados por estação preenchem.
+		estacaoPreparoIdIdx: index("idx_print_jobs_estacao_preparo_id")
+			.on(table.estacaoPreparoId)
+			.where(sql`${table.estacaoPreparoId} IS NOT NULL`),
 	}),
 );
 

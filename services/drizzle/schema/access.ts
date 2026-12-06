@@ -2,7 +2,7 @@
 // acessando o RecompraCRM — chamadas de ENTRADA. Não confundir com `integrations`, que
 // guarda credenciais para chamadas de SAÍDA (Meta, Bling, iFood…).
 // Modelo e decisões: docs/dev-planning/poi-mobile-react-native-plan.md §9.
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import { type AnyPgColumn, boolean, index, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { newTable } from "./common";
 import {
@@ -237,6 +237,10 @@ export const accessEvents = newTable(
 		organizacaoDataIdx: index("idx_access_events_organizacao_data").on(table.organizacaoId, table.dataInsercao),
 		// Sustenta o rate limiting por IP do enrollment (contagem de falhas recentes).
 		tipoIpDataIdx: index("idx_access_events_tipo_ip_data").on(table.tipo, table.enderecoIp, table.dataInsercao),
+		// FK esparsa (0179).
+		credencialIdIdx: index("idx_access_events_credencial_id")
+			.on(table.credencialId)
+			.where(sql`${table.credencialId} IS NOT NULL`),
 	}),
 );
 

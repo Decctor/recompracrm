@@ -350,6 +350,13 @@ export const chatMessages = newTable(
 		index("idx_chat_messages_autor_cliente_id")
 			.on(table.autorClienteId)
 			.where(sql`${table.autorClienteId} IS NOT NULL`),
+		// FKs esparsas (0179): apagar um template ou um serviço varria as mensagens de todas as organizações.
+		index("idx_chat_messages_whatsapp_template_id")
+			.on(table.whatsappTemplateId)
+			.where(sql`${table.whatsappTemplateId} IS NOT NULL`),
+		index("idx_chat_messages_servico_id")
+			.on(table.servicoId)
+			.where(sql`${table.servicoId} IS NOT NULL`),
 	],
 );
 export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({

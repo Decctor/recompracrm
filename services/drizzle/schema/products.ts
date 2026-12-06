@@ -88,6 +88,10 @@ export const products = newTable(
 		// Shortlist por similaridade na conciliação de itens de nota fiscal: a descrição impressa
 		// raramente bate o nome do catálogo palavra por palavra. Mesmo padrão de `idx_clients_nome`.
 		nomeIdx: index("idx_products_nome").using("gist", sql`unaccent_immutable(lower(${table.nome})) gist_trgm_ops`),
+		// FK esparsa (0179): apagar um fornecedor varria os produtos de todas as organizações.
+		fornecedorPrincipalIdIdx: index("idx_products_fornecedor_principal_id")
+			.on(table.fornecedorPrincipalId)
+			.where(sql`${table.fornecedorPrincipalId} IS NOT NULL`),
 	}),
 );
 export const productsRelations = relations(products, ({ one, many }) => ({
@@ -656,6 +660,11 @@ export const productClientReferences = newTable(
 		clienteIdIdx: index("idx_product_client_references_cliente_id").on(table.clienteId),
 		clienteJanelaIdx: index("idx_product_client_references_cliente_janela").on(table.organizacaoId, table.clienteId, table.janela),
 		atualizacaoIdx: index("idx_product_client_references_data_atualizacao").on(table.organizacaoId, table.dataUltimaAtualizacao),
+		// FK esparsa (0179). Parcial de propósito: a tabela é reconstruída o tempo todo pelo cron e
+		// quase nenhuma linha tem variante, então quase nenhuma escrita toca este índice.
+		produtoVarianteIdIdx: index("idx_product_client_references_produto_variante_id")
+			.on(table.produtoVarianteId)
+			.where(sql`${table.produtoVarianteId} IS NOT NULL`),
 	}),
 );
 export const productClientReferencesRelations = relations(productClientReferences, ({ one }) => ({
