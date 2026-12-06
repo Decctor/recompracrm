@@ -10,6 +10,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { GeneralBlock } from "./Blocks/General";
+import { OperatorAccessBlock } from "./Blocks/OperatorAccess";
 
 type EditSellerProps = {
 	sellerId: string;
@@ -92,6 +93,7 @@ export default function EditSeller({ sellerId, user, callbacks, closeModal }: Ed
 			closeMenu={closeModal}
 		>
 			<GeneralBlock seller={state.seller} updateSeller={updateSeller} avatarHolder={state.avatarHolder} updateAvatar={updateAvatarHolder} />
+			{seller ? <OperatorAccessBlock sellerId={sellerId} saved={seller} draft={state.seller} /> : null}
 		</ResponsiveMenu>
 	);
 }
