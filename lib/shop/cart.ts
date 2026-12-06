@@ -11,6 +11,7 @@ export type TShopCartLineModifier = {
 };
 
 export type TShopCartLine = {
+	cartItem: TShopCartItem;
 	tempId: string | null;
 	produtoId: string;
 	produtoVarianteId: string | null;
@@ -60,6 +61,7 @@ export function buildShopCartLines(items: TShopCartItem[], products: TShopCatalo
 		const unitFinal = unitPrice + modifiersPrice;
 
 		lines.push({
+			cartItem: item,
 			tempId: item.tempId ?? null,
 			produtoId: item.produtoId,
 			produtoVarianteId: item.produtoVarianteId ?? null,

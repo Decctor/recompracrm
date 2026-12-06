@@ -2,17 +2,18 @@
 
 import { Button } from "@/components/ui/button";
 import { formatCashbackValue, formatToMoney, formatToPhone } from "@/lib/formatting";
-import { buildShopCartLines } from "@/lib/shop/cart";
+import type { TShopCartLine } from "@/lib/shop/cart";
 import { readAppliedCouponWaivedDeliveryFee } from "@/lib/coupons/free-shipping";
 import { resolveShopDeliveryFee } from "@/lib/shop/config";
 import type { TShopPaymentMethod } from "@/schemas/shop";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Banknote, Clock3, CreditCard, Gift, Info, Package, QrCode, Send, Sparkles, Ticket, Truck, User } from "lucide-react";
 import Image from "next/image";
-import { useMemo, type ComponentType } from "react";
+import type { ComponentType } from "react";
 import { useShop } from "../ShopProvider";
 
 type OrderReviewStepProps = {
+  cartLines: TShopCartLine[];
   onSubmit: () => void;
   isSubmitting: boolean;
 };
@@ -87,17 +88,15 @@ function SummaryTile({ icon: Icon, label, value, detail, delay, reduced }: Summa
   );
 }
 
-export default function OrderReviewStep({ onSubmit, isSubmitting }: OrderReviewStepProps) {
+export default function OrderReviewStep({ cartLines, onSubmit, isSubmitting }: OrderReviewStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const reduced = prefersReducedMotion ?? false;
 
   const { catalog, availability, orderState } = useShop();
-  const { customer, delivery, cashback, cart, payment, coupon, reward } =
+  const { customer, delivery, cashback, payment, coupon, reward } =
     orderState.state;
   const config = catalog.shopSettings.configuracoes;
   const shopIsOpen = availability.status === "ABERTA";
-
-  const cartLines = useMemo(() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde), [cart.items, catalog.products, orderState.state.coupon.resgate?.brinde]);
 
   const subtotal = cartLines.reduce((sum, line) => sum + line.lineTotal, 0);
   const couponDiscount = coupon.resgate?.valorDesconto ?? 0;
@@ -254,6 +253,9 @@ export default function OrderReviewStep({ onSubmit, isSubmitting }: OrderReviewS
         </div>
 
         <div className="flex flex-col gap-2">
+          {cartLines.length === 0 && (
+            <p className="text-sm text-muted-foreground">Adicione um produto disponível para enviar o pedido.</p>
+          )}
           {cartLines.map((item, index) => {
             return (
               <motion.div
@@ -423,7 +425,7 @@ export default function OrderReviewStep({ onSubmit, isSubmitting }: OrderReviewS
           variant="brand"
           className="group flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-base font-black"
           onClick={onSubmit}
-          disabled={isSubmitting || !shopIsOpen}
+          disabled={isSubmitting || !shopIsOpen || cartLines.length === 0}
         >
           ENVIAR PEDIDO
           <Send className="size-4 transition-transform group-hover:translate-x-0.5 group-active:translate-x-1" />

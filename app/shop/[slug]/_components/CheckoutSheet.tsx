@@ -18,6 +18,7 @@ import {
 	getShopCheckoutSteps,
 } from "@/lib/shop/checkout";
 import { useShopAvailableCoupons } from "@/lib/queries/shop";
+import type { TCreateShopOrderInput } from "@/schemas/shop";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -40,7 +41,7 @@ export default function CheckoutSheet() {
 
 	const { mutate: submitOrder, isPending } = useMutation({
 		mutationKey: ["create-shop-order", orgId],
-		mutationFn: () => createShopOrder({ orgId, input: orderState.orderInput }),
+		mutationFn: (input: TCreateShopOrderInput) => createShopOrder({ orgId, input }),
 		onSuccess: (data) => {
 			triggerHaptic(HAPTICS.success);
 			orderState.clearCart();
@@ -64,6 +65,10 @@ export default function CheckoutSheet() {
 		() => buildShopCartLines(cart.items, catalog.products, orderState.state.coupon.resgate?.brinde),
 		[cart.items, catalog.products, orderState.state.coupon.resgate?.brinde],
 	);
+	const handleSubmit = () => {
+		if (cartLines.length === 0) return;
+		submitOrder({ ...orderState.orderInput, itens: cartLines.map((line) => line.cartItem) });
+	};
 	const couponItems = useMemo(
 		() =>
 			cartLines.map((line) => ({
@@ -211,7 +216,7 @@ export default function CheckoutSheet() {
 
 						{checkoutStep === "PAGAMENTO" && <PaymentStep onNext={advanceStep} />}
 
-						{checkoutStep === "REVISAO" && <OrderReviewStep onSubmit={() => submitOrder()} isSubmitting={isPending} />}
+						{checkoutStep === "REVISAO" && <OrderReviewStep cartLines={cartLines} onSubmit={handleSubmit} isSubmitting={isPending} />}
 					</div>
 
 					{isPending && (
