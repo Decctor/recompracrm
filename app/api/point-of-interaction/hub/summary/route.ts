@@ -72,7 +72,7 @@ async function getCouponsSummary({ organizacaoId }: { organizacaoId: string }) {
 	const [row] = await db
 		.select({
 			ativos: count(),
-			terminando: sql<number>`count(*) filter (where ${coupons.vigenciaFim} is not null and ${coupons.vigenciaFim} <= ${endingLimit})`.mapWith(Number),
+			terminando: sql<number>`count(*) filter (where ${coupons.vigenciaFim} is not null and ${coupons.vigenciaFim} <= ${endingLimit.toISOString()})`.mapWith(Number),
 		})
 		.from(coupons)
 		.where(
