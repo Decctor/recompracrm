@@ -116,6 +116,8 @@ export const appRoutes = {
 	management: {
 		goals: () => "/dashboard/management/goals",
 		competitions: () => "/dashboard/management/competitions",
+		competition: (competitionId: string) => `/dashboard/management/competitions/${competitionId}`,
+		newCompetition: () => "/dashboard/management/competitions/new",
 		sellers: () => "/dashboard/management/sellers",
 		seller: (sellerId: string) => `/dashboard/management/sellers/${sellerId}`,
 		partners: () => "/dashboard/management/partners",

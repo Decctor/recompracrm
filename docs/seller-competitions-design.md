@@ -345,10 +345,35 @@ vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
 - Um membro vinculado a um vendedor (`usuarioVendedorId`), sem permissão de metas, vê a visão do
   vendedor, anonimizada conforme a competição. Não há entrada na sidebar para ele (a sidebar usa a
   capability `goals`); ele chega pela URL ou pelo link do WhatsApp.
-- Tela `/dashboard/management/competitions` (sidebar: Competições), duas abas:
-  - **Ranking:** placar do período (navegação entre rodadas), "apurar agora", editar, e as
-    rodadas apuradas com o estado da entrega de cada prêmio (marcar entregue / pagar).
-  - **Competições:** lista com publicar, cancelar e excluir rascunho.
+- `/dashboard/management/competitions` (sidebar: Competições): a competição vigente em destaque
+  (rodada atual, quanto falta, pódio ao vivo) e todas as competições em cartões; cada cartão abre a
+  página dela. O vendedor vinculado vê só o placar da vigente.
+- `/dashboard/management/competitions/new`: **construtor** em seis etapas (formato, pontuação,
+  prêmios, participantes, visibilidade e envio, revisão), com a tela do vendedor e a imagem do
+  WhatsApp ao lado mudando a cada escolha. Nada é gravado antes da revisão, que salva como rascunho
+  ou já publica.
+- `/dashboard/management/competitions/[id]`: cabeçalho com situação e regras, PUBLICAR e o menu de
+  cancelar/excluir (com confirmação que diz o que acontece depois), e três abas:
+  - **Ranking:** placar da rodada (`?rodada=`), navegação entre rodadas, "apurar agora".
+  - **Rodadas e prêmios:** rodadas apuradas e a entrega de cada prêmio (marcar entregue / pagar).
+  - **Cadastro:** editável por seção, com barra de aplicar (o idioma do cadastro de cupom). Cada
+    seção envia o rascunho dela por cima do que está gravado (`mergeSellerCompetitionSection`).
+    Cancelada, fica só leitura.
+- Não há modal de competição: criar é o construtor, editar é a página.
+- Os campos do formulário (`components/SellerCompetitions/Form/`) são os mesmos no construtor e no
+  cadastro. Escolhas exclusivas são cartões com ícone e frase, não selects; critérios são um
+  catálogo que liga e desliga, com a regra escrita como frase e um simulador ("um vendedor que
+  vendeu R$ 5.000 faria quantos pontos?") que usa a conta da apuração; o pódio dá a posição pela
+  ordem, sem campo para digitar.
+- As prévias usam um time de exemplo (`lib/seller-competitions/preview.ts`) pontuado pelas regras
+  em edição e passado por `buildStandingsView` como vendedor — o anonimato aparece como vai
+  aparecer. A imagem vem de `GET /api/seller-competitions/ranking-preview?regras=<json>`, o mesmo
+  `renderSellerRankingHeaderPng` do envio, nas cores da loja.
+- Prêmio em dinheiro sem descrição sai com "Bônus em dinheiro" (`CASH_PRIZE_DEFAULT_DESCRIPTION`):
+  a descrição não leva o valor, porque o valor é magnitude e o "só pontos" o esconde.
+- Ícones e tons por métrica, situação e recorrência vivem em
+  `components/SellerCompetitions/competition-visuals.ts` (sem violeta/magenta/laranja, que são dos
+  benefícios de cupom; o bronze do pódio é o mesmo das coroas do `Ranking`).
 - Rascunho se exclui; publicada se cancela (histórico e prêmios ficam).
 
 ## 13. Implementação
@@ -356,11 +381,11 @@ vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
 | Camada | Onde |
 |---|---|
 | Migrações | `drizzle/0180_seller_competitions_enums.sql` (enums e origem `PREMIACAO`, fora de transação) e `drizzle/0181_seller_competitions.sql` (tabelas, `btree_gist`, exclusão de vigência, `sellers.recebe_ranking_whatsapp`) |
-| Núcleo puro (testado) | `lib/seller-competitions/{calendar,periods,metrics,scoring,visibility,prize-delivery,schedule}.ts` — `npm run test:seller-competitions` |
+| Núcleo puro (testado) | `lib/seller-competitions/{calendar,periods,metrics,scoring,visibility,prize-delivery,schedule,form,preview}.ts` — `npm run test:seller-competitions` |
 | Banco | `metrics-query.ts`, `standings.ts`, `period-sync.ts`, `settlement.ts`, `prize-accounting.ts`, `board.ts`, `management.ts` |
 | WhatsApp | `whatsapp-template.ts`, `ranking-header.tsx`, `notifications.ts`, `seller-link.ts`, `scripts/create-seller-ranking-template.ts` |
-| Rotas | `app/api/seller-competitions/{route,publish,cancel,settle,standings,history,prize-delivery}`, `app/api/cron/seller-competitions` |
-| Telas | `app/dashboard/management/competitions/`, `components/SellerCompetitions/`, `components/Modals/SellerCompetitions/`, `app/(external)/seller-ranking/[code]` |
+| Rotas | `app/api/seller-competitions/{route,publish,cancel,settle,standings,history,prize-delivery,ranking-preview}`, `app/api/cron/seller-competitions` |
+| Telas | `app/dashboard/management/competitions/` (lista, `new/` construtor, `[competitionId]/` página), `components/SellerCompetitions/` (placar, cartões, `Form/`), `state-hooks/use-seller-competition-section-editor.tsx`, `app/(external)/seller-ranking/[code]` |
 
 **Antes do deploy:** aplicar 0180 e depois 0181 (`npx tsx scripts/apply-sql-migration.ts <arquivo>`)
 e registrar o template na WABA da plataforma. Sem o template aprovado a rotina apura normalmente

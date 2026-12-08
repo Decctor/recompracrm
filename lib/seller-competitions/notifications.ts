@@ -13,9 +13,7 @@ import { getSellerRankingLink } from "./seller-link";
 import { computeLiveStandings, loadSettledStandings } from "./standings";
 import { buildStandingsView, type TStandingRow } from "./visibility";
 import {
-	buildRankingHighlight,
-	formatRankingPosition,
-	SELLER_RANKING_PARAM_NAMES,
+	buildSellerRankingMessageValues,
 	SELLER_RANKING_TEMPLATE_LANGUAGE,
 	SELLER_RANKING_TEMPLATE_NAME,
 	type TSellerRankingMessageKind,
@@ -27,12 +25,6 @@ function isDialablePhone(phone: string | null): phone is string {
 	const digits = phone.replace(/\D/g, "");
 	return digits.length >= 10 && digits.length <= 13;
 }
-
-function firstName(name: string) {
-	return name.trim().split(/\s+/)[0] || name.trim();
-}
-
-const POINTS_FORMATTER = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 
 export type TSendRankingMessagesSummary = {
 	enviadas: number;
@@ -145,7 +137,15 @@ async function sendToParticipant({
 			origin,
 		});
 
-		const text = (name: string, value: string) => ({ type: "text" as const, parameter_name: name, text: sanitizeTemplateParameter(value) });
+		const values = buildSellerRankingMessageValues({
+			kind,
+			vendedorNome: participant.nome,
+			competicaoTitulo: competition.titulo,
+			organizacaoNome: organization.nome,
+			periodo: periodLabel,
+			participantes: view.length,
+			own,
+		});
 		const result = await sendTemplateWhatsappMessage({
 			fromPhoneNumberId: sender.fromPhoneNumberId,
 			whatsappToken: sender.whatsappToken,
@@ -161,19 +161,7 @@ async function sendToParticipant({
 						{ type: "header", parameters: [{ type: "image", image: { id: mediaId } }] },
 						{
 							type: "body",
-							parameters: [
-								text(SELLER_RANKING_PARAM_NAMES.vendedorNome, firstName(participant.nome)),
-								text(SELLER_RANKING_PARAM_NAMES.tipoRanking, kind === "RESULTADO" ? "resultado final" : "parcial"),
-								text(SELLER_RANKING_PARAM_NAMES.competicaoTitulo, competition.titulo),
-								text(SELLER_RANKING_PARAM_NAMES.organizacaoNome, organization.nome),
-								text(SELLER_RANKING_PARAM_NAMES.periodo, periodLabel),
-								text(SELLER_RANKING_PARAM_NAMES.posicao, formatRankingPosition({ posicao: own.posicao, participantes: view.length })),
-								text(SELLER_RANKING_PARAM_NAMES.pontos, `${POINTS_FORMATTER.format(own.pontuacao)} pts`),
-								text(
-									SELLER_RANKING_PARAM_NAMES.destaque,
-									buildRankingHighlight({ kind, posicao: own.posicao, pontosParaProxima: own.pontosParaProxima, premiacaoDescricao: own.premiacaoDescricao }),
-								),
-							],
+							parameters: Object.entries(values).map(([name, value]) => ({ type: "text" as const, parameter_name: name, text: sanitizeTemplateParameter(value) })),
 						},
 						{ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: link.codigo }] },
 					],

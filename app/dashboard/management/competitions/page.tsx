@@ -1,6 +1,5 @@
 import UnauthorizedPage from "@/components/Utils/UnauthorizedPage";
 import { getCurrentSession } from "@/lib/authentication/session";
-import { canEditFinances } from "@/lib/permissions/finances";
 import { resolveGoalPermissions } from "@/lib/permissions/goals";
 import { redirect } from "next/navigation";
 import CompetitionsPage from "./competitions-page";
@@ -18,12 +17,5 @@ export default async function Competitions() {
 	if (!goalPermissions.visualizar && !membership.usuarioVendedorId) {
 		return <UnauthorizedPage message="Oops, aparentemente você não possui permissão para visualizar competições." />;
 	}
-	return (
-		<CompetitionsPage
-			goalPermissions={goalPermissions}
-			isSellerView={!goalPermissions.visualizar}
-			organizationHasErp={membership.organizacao.configuracao.recursos.erp.acesso}
-			canEditFinances={canEditFinances(membership.permissoes)}
-		/>
-	);
+	return <CompetitionsPage goalPermissions={goalPermissions} isSellerView={!goalPermissions.visualizar} />;
 }

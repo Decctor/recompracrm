@@ -25,6 +25,15 @@ import {
 	resolveSellerRankingLinkAvailableUntil,
 	verifySellerRankingAccessToken,
 } from "./ranking-access";
+import {
+	buildSellerCompetitionPayload,
+	CASH_PRIZE_DEFAULT_DESCRIPTION,
+	findFirstInvalidSellerCompetitionSection,
+	mergeSellerCompetitionSection,
+	validateSellerCompetitionSection,
+} from "./form";
+import { buildSampleStandingRows, SAMPLE_VIEWER_ID } from "./preview";
+import { buildSellerRankingMessageValues, renderSellerRankingMessageBody, SELLER_RANKING_TEMPLATE_BODY_TEXT } from "./whatsapp-template";
 
 describe("calendar", () => {
 	it("converte o dia local de São Paulo para o instante UTC da meia-noite", () => {
@@ -402,5 +411,113 @@ describe("seller ranking access", () => {
 		assert.equal(isSellerRankingPasswordUsable("123"), false);
 		assert.equal(isSellerRankingPasswordUsable(""), false);
 		assert.equal(isSellerRankingPasswordUsable("12a45"), false);
+	});
+});
+
+describe("competition form", () => {
+	const base = {
+		competition: {
+			titulo: "Desafio de dezembro",
+			descricao: "  ",
+			recorrencia: "SEMANAL" as const,
+			escopoParticipantes: "TODOS_ATIVOS" as const,
+			exibicaoIdentidade: "NOMINAL" as const,
+			exibicaoValores: "SO_PONTOS" as const,
+			envioRanking: { ativo: true, diaSemana: 1, hora: 9 },
+		},
+		criteria: [{ metrica: "VALOR_VENDIDO" as const, pontosPorUnidade: 0.1, parametros: null }],
+		prizes: [
+			{ tipo: "POSICAO" as const, posicao: 1, descricao: "", valor: 300 },
+			{ tipo: "POSICAO" as const, posicao: 2, descricao: " Folga no sábado ", valor: null },
+		],
+		period: { startDay: "2026-12-07", lastDay: null },
+		participantIds: ["a", "b"],
+	};
+
+	it("prêmio em dinheiro sem descrição sai com a padrão; recado vazio vira null; sem participantes em TODOS_ATIVOS", () => {
+		const payload = buildSellerCompetitionPayload(base);
+		assert.equal(payload.competition.premiacoes[0]!.descricao, CASH_PRIZE_DEFAULT_DESCRIPTION);
+		assert.equal(payload.competition.premiacoes[1]!.descricao, "Folga no sábado");
+		assert.equal(payload.competition.descricao, null);
+		assert.deepEqual(payload.participantIds, []);
+	});
+
+	it("aponta a primeira seção com erro", () => {
+		assert.equal(findFirstInvalidSellerCompetitionSection(base), null);
+		assert.equal(findFirstInvalidSellerCompetitionSection({ ...base, competition: { ...base.competition, recorrencia: "NENHUMA" } }), "FORMATO");
+		assert.equal(findFirstInvalidSellerCompetitionSection({ ...base, prizes: [{ tipo: "POSICAO", posicao: 1, descricao: "", valor: null }] }), "PREMIOS");
+		assert.deepEqual(validateSellerCompetitionSection({ ...base, prizes: [{ tipo: "POSICAO", posicao: 1, descricao: "x", valor: 0 }] }, "PREMIOS"), [
+			"O prêmio do 1º lugar precisa de um valor.",
+		]);
+		assert.equal(
+			findFirstInvalidSellerCompetitionSection({ ...base, competition: { ...base.competition, escopoParticipantes: "SELECIONADOS" }, participantIds: [] }),
+			"PARTICIPANTES",
+		);
+	});
+});
+
+describe("competition section merge", () => {
+	const saved = {
+		competition: {
+			titulo: "Gravada",
+			descricao: null,
+			recorrencia: "SEMANAL" as const,
+			escopoParticipantes: "TODOS_ATIVOS" as const,
+			exibicaoIdentidade: "NOMINAL" as const,
+			exibicaoValores: "SO_PONTOS" as const,
+			envioRanking: { ativo: true, diaSemana: 1, hora: 9 },
+		},
+		criteria: [{ metrica: "VALOR_VENDIDO" as const, pontosPorUnidade: 0.1, parametros: null }],
+		prizes: [],
+		period: { startDay: "2026-12-07", lastDay: null },
+		participantIds: [],
+	};
+
+	it("envia só a seção aplicada; o resto vem do que está gravado", () => {
+		const draft = {
+			...saved,
+			competition: { ...saved.competition, titulo: "Rascunho", exibicaoIdentidade: "ANONIMA" as const },
+			criteria: [{ metrica: "NOVOS_CLIENTES" as const, pontosPorUnidade: 10, parametros: null }],
+		};
+		const merged = mergeSellerCompetitionSection({ saved, draft, section: "PONTUACAO" });
+		assert.equal(merged.competition.titulo, "Gravada");
+		assert.equal(merged.competition.exibicaoIdentidade, "NOMINAL");
+		assert.equal(merged.criteria[0]!.metrica, "NOVOS_CLIENTES");
+		const visibility = mergeSellerCompetitionSection({ saved, draft, section: "VISIBILIDADE" });
+		assert.equal(visibility.competition.exibicaoIdentidade, "ANONIMA");
+		assert.equal(visibility.criteria[0]!.metrica, "VALOR_VENDIDO");
+	});
+});
+
+describe("preview standings", () => {
+	it("pontua o time de exemplo com as regras do cadastro", () => {
+		const rows = buildSampleStandingRows({
+			criteria: [{ metrica: "VALOR_VENDIDO", pontosPorUnidade: 0.1, parametros: null }],
+			prizes: [{ tipo: "POSICAO", posicao: 1, descricao: "Bônus", valor: 300 }],
+		});
+		assert.equal(rows.length, 5);
+		assert.equal(rows[0]!.pontuacao, 1840);
+		assert.equal(rows[0]!.premiacaoValor, 300);
+		assert.equal(rows.find((row) => row.vendedorId === SAMPLE_VIEWER_ID)!.posicao, 3);
+	});
+});
+
+describe("ranking message", () => {
+	const base = { vendedorNome: "Carla Dias", competicaoTitulo: "Desafio de Dezembro", organizacaoNome: "Loja Centro", periodo: "14/12 a 20/12", participantes: 5 };
+
+	it("fills every variable of the approved body", () => {
+		const values = buildSellerRankingMessageValues({ ...base, kind: "PARCIAL", own: { posicao: 3, pontuacao: 1290, pontosParaProxima: 220, premiacaoDescricao: null } });
+		const body = renderSellerRankingMessageBody(values);
+		assert.ok(!body.includes("{{"), body);
+		assert.equal(Object.keys(values).length, (SELLER_RANKING_TEMPLATE_BODY_TEXT.match(/{{/g) ?? []).length);
+		assert.ok(body.startsWith("Olá, Carla! Saiu o ranking (*parcial*) da competição *Desafio de Dezembro* em Loja Centro, referente a 14/12 a 20/12."));
+		assert.ok(body.includes("Você está em *3º lugar de 5*, com *1.290 pts*. Faltam 220 pts para subir uma posição."));
+	});
+
+	it("names the prize in the final result", () => {
+		const values = buildSellerRankingMessageValues({ ...base, kind: "RESULTADO", own: { posicao: 1, pontuacao: 1840, pontosParaProxima: null, premiacaoDescricao: "Folga no sábado" } });
+		const body = renderSellerRankingMessageBody(values);
+		assert.ok(body.includes("(*resultado final*)"));
+		assert.ok(body.includes("Parabéns, você foi premiado: Folga no sábado."));
 	});
 });

@@ -43,6 +43,58 @@ export const SELLER_RANKING_TEMPLATE_BUTTON_URL = `${SELLER_RANKING_PRODUCTION_O
 
 export type TSellerRankingMessageKind = "PARCIAL" | "RESULTADO";
 
+export type TSellerRankingParamName = (typeof SELLER_RANKING_PARAM_NAMES)[keyof typeof SELLER_RANKING_PARAM_NAMES];
+export type TSellerRankingMessageValues = Record<TSellerRankingParamName, string>;
+
+const POINTS_FORMATTER = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+
+function firstName(name: string) {
+	return name.trim().split(/\s+/)[0] || name.trim();
+}
+
+/**
+ * Os valores do corpo para um vendedor, a partir da linha dele na própria visão do ranking. Uma
+ * fonte só para o envio e para a prévia do cadastro: o que o gestor lê é o que chega.
+ */
+export function buildSellerRankingMessageValues({
+	kind,
+	vendedorNome,
+	competicaoTitulo,
+	organizacaoNome,
+	periodo,
+	participantes,
+	own,
+}: {
+	kind: TSellerRankingMessageKind;
+	vendedorNome: string;
+	competicaoTitulo: string;
+	organizacaoNome: string;
+	periodo: string;
+	participantes: number;
+	own: { posicao: number; pontuacao: number; pontosParaProxima: number | null; premiacaoDescricao: string | null };
+}): TSellerRankingMessageValues {
+	return {
+		[SELLER_RANKING_PARAM_NAMES.vendedorNome]: firstName(vendedorNome),
+		[SELLER_RANKING_PARAM_NAMES.tipoRanking]: kind === "RESULTADO" ? "resultado final" : "parcial",
+		[SELLER_RANKING_PARAM_NAMES.competicaoTitulo]: competicaoTitulo,
+		[SELLER_RANKING_PARAM_NAMES.organizacaoNome]: organizacaoNome,
+		[SELLER_RANKING_PARAM_NAMES.periodo]: periodo,
+		[SELLER_RANKING_PARAM_NAMES.posicao]: formatRankingPosition({ posicao: own.posicao, participantes }),
+		[SELLER_RANKING_PARAM_NAMES.pontos]: `${POINTS_FORMATTER.format(own.pontuacao)} pts`,
+		[SELLER_RANKING_PARAM_NAMES.destaque]: buildRankingHighlight({
+			kind,
+			posicao: own.posicao,
+			pontosParaProxima: own.pontosParaProxima,
+			premiacaoDescricao: own.premiacaoDescricao,
+		}),
+	} as TSellerRankingMessageValues;
+}
+
+/** O corpo como o WhatsApp mostra: o texto aprovado com os valores no lugar das variáveis. */
+export function renderSellerRankingMessageBody(values: TSellerRankingMessageValues) {
+	return SELLER_RANKING_TEMPLATE_BODY_TEXT.replace(/\{\{(\w+)\}\}/g, (match, name: string) => (name in values ? values[name as TSellerRankingParamName] : match));
+}
+
 /** "2º lugar de 8". */
 export function formatRankingPosition({ posicao, participantes }: { posicao: number; participantes: number }) {
 	return participantes > 1 ? `${posicao}º lugar de ${participantes}` : `${posicao}º lugar`;

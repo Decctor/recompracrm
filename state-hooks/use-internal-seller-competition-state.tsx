@@ -86,11 +86,13 @@ export function useInternalSellerCompetitionState({ initialState }: { initialSta
 
 	const addPrize = useCallback((tipo: TSellerCompetitionStatePrize["tipo"]) => {
 		setState((prev) => {
-			if (tipo === "PONTUACAO_MINIMA") return { ...prev, prizes: [...prev.prizes, { tipo, pontos: 100, descricao: "", valor: null }] };
-			const takenPositions = new Set(prev.prizes.flatMap((prize) => (prize.tipo === "POSICAO" ? [prize.posicao] : [])));
-			let posicao = 1;
-			while (takenPositions.has(posicao)) posicao += 1;
-			return { ...prev, prizes: [...prev.prizes, { tipo, posicao, descricao: "", valor: null }] };
+			if (tipo === "PONTUACAO_MINIMA") {
+				const highest = Math.max(0, ...prev.prizes.flatMap((prize) => (prize.tipo === "PONTUACAO_MINIMA" ? [prize.pontos] : [])));
+				return { ...prev, prizes: [...prev.prizes, { tipo, pontos: highest > 0 ? highest * 2 : 100, descricao: "", valor: null }] };
+			}
+			// O pódio é contínuo: o próximo prêmio é sempre o do lugar seguinte ao último premiado.
+			const lastPosition = Math.max(0, ...prev.prizes.flatMap((prize) => (prize.tipo === "POSICAO" ? [prize.posicao] : [])));
+			return { ...prev, prizes: [...prev.prizes, { tipo, posicao: lastPosition + 1, descricao: "", valor: null }] };
 		});
 	}, []);
 
@@ -98,8 +100,17 @@ export function useInternalSellerCompetitionState({ initialState }: { initialSta
 		setState((prev) => ({ ...prev, prizes: prev.prizes.map((current, currentIndex) => (currentIndex === index ? prize : current)) }));
 	}, []);
 
+	/** Tirar o 2º lugar de um pódio de três sobe o 3º para 2º: posição premiada sem buraco no meio. */
 	const removePrize = useCallback((index: number) => {
-		setState((prev) => ({ ...prev, prizes: prev.prizes.filter((_, current) => current !== index) }));
+		setState((prev) => {
+			const removed = prev.prizes[index];
+			const remaining = prev.prizes.filter((_, current) => current !== index);
+			if (removed?.tipo !== "POSICAO") return { ...prev, prizes: remaining };
+			return {
+				...prev,
+				prizes: remaining.map((prize) => (prize.tipo === "POSICAO" && prize.posicao > removed.posicao ? { ...prize, posicao: prize.posicao - 1 } : prize)),
+			};
+		});
 	}, []);
 
 	const updateParticipantIds = useCallback((participantIds: string[]) => {
