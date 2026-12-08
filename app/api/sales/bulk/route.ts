@@ -3,6 +3,7 @@ import { runPagesRouteHandler, type PagesRouteHandler, type PagesRouteRequest, t
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { formatPhoneAsBase, formatStringAsOnlyDigits, formatToCPForCNPJ, formatToPhone } from "@/lib/formatting";
 import { linkPartnerToClient } from "@/lib/partners/link-partner-to-client";
+import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { db, DBTransaction } from "@/services/drizzle";
 import { cashbackProgramBalances, clients, partners, sales, sellers } from "@/services/drizzle/schema";
 import dayjs from "dayjs";
@@ -205,6 +206,7 @@ async function resolveOrCreateSeller({ tx, orgId, sellerName }: { tx: DBTransact
 			organizacaoId: orgId,
 			nome: normalized,
 			identificador: normalized,
+			senhaOperador: await generateOperatorPassword({ executor: tx, organizacaoId: orgId }),
 		})
 		.returning({ id: sellers.id });
 	const sellerId = insertedSeller[0]?.id;

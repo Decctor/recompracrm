@@ -4,6 +4,8 @@ import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { DEFAULT_PAGE_SIZE, pageSizeInputSchema } from "@/lib/pagination";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getSalesIntegrationCondition } from "@/lib/sales/integration-filter";
+import { OPERATOR_PASSWORD_WEAKNESS_MESSAGES, isWeakOperatorPassword, resolveOperatorPasswordWeakness } from "@/lib/sellers/operator-access/password";
+import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { SellerSchema } from "@/schemas/sellers";
 import { db } from "@/services/drizzle";
 import { sales, sellers } from "@/services/drizzle/schema";
@@ -127,9 +129,12 @@ async function getSellers({ input, session }: GetSellersParams) {
 		});
 		if (!seller) throw new createHttpError.NotFound("Vendedor não encontrado.");
 
+		// A senha de operador libera o caixa e a página do ranking do vendedor: só volta para quem
+		// pode editar o cadastro (o modal de edição a mostra e a grava).
+		const canSeeOperatorPassword = !!session.membership?.permissoes.usuarios.editar;
 		return {
 			data: {
-				byId: seller,
+				byId: { ...seller, senhaOperador: canSeeOperatorPassword ? seller.senhaOperador : "" },
 				default: undefined,
 				simplified: undefined,
 			},
@@ -138,6 +143,7 @@ async function getSellers({ input, session }: GetSellersParams) {
 	if (input.simplified) {
 		const sellers = await db.query.sellers.findMany({
 			where: (fields, { and, eq }) => and(eq(fields.ativo, true), eq(fields.organizacaoId, userOrgId)),
+			columns: { senhaOperador: false },
 		});
 
 		return {
@@ -247,10 +253,13 @@ async function getSellers({ input, session }: GetSellersParams) {
 	const statsBySellerMatchedCount = statsBySellerMatchedCountResult[0]?.count ?? 0;
 	const sellersResult = unrestrictedSellers ?? (await loadSellers(statsBySeller.map((seller) => seller.sellerId)));
 
-	const sellersWithStats = sellersResult.map((seller) => {
+	// A senha nunca sai na lista; quem edita vendedores recebe só se ela é fraca, para trocar sob demanda.
+	const canEditSellers = !!session.membership?.permissoes.usuarios.editar;
+	const sellersWithStats = sellersResult.map(({ senhaOperador, ...seller }) => {
 		const stats = statsBySeller.find((s) => s.sellerId === seller.id);
 		return {
 			...seller,
+			senhaOperadorFraca: canEditSellers ? isWeakOperatorPassword(senhaOperador) : null,
 			estatisticas: {
 				vendasValorTotal: stats?.totalSalesValue ? Number(stats.totalSalesValue) : 0,
 				vendasQtdeTotal: stats?.totalSalesQty ? Number(stats.totalSalesQty) : 0,
@@ -302,6 +311,20 @@ const getSellersHandler: PagesRouteHandler<TGetSellersOutput> = async (req, res)
 
 const SELLER_EDIT_FORBIDDEN_MESSAGE = "Você não possui permissão para editar vendedores.";
 
+/** A senha digitada pelo gestor: forte e livre na loja (ela também identifica o operador no caixa). */
+async function assertOperatorPasswordAvailable({ organizacaoId, password, exceptSellerId }: { organizacaoId: string; password: string; exceptSellerId?: string }) {
+	const weakness = resolveOperatorPasswordWeakness(password);
+	if (weakness) throw new createHttpError.BadRequest(`${OPERATOR_PASSWORD_WEAKNESS_MESSAGES[weakness]} Deixe em branco para gerar uma automaticamente.`);
+	const existingPassword = await db.query.sellers.findFirst({
+		where: (fields, { and, eq, ne }) =>
+			and(eq(fields.senhaOperador, password), eq(fields.organizacaoId, organizacaoId), exceptSellerId ? ne(fields.id, exceptSellerId) : undefined),
+		columns: { id: true },
+	});
+	if (existingPassword) {
+		throw new createHttpError.Conflict("Esta senha do operador já está sendo utilizada por outro vendedor nesta organização. Por favor, defina uma nova senha única.");
+	}
+}
+
 const UpdateSellerInputSchema = z.object({
 	sellerId: z.string({
 		required_error: "ID do vendedor não informado.",
@@ -325,22 +348,15 @@ async function updateSeller({ input, session }: UpdateSellerParams) {
 	});
 	if (!seller) throw new createHttpError.NotFound("Vendedor não encontrado.");
 
-	const senhaParaValidar = input.seller.senhaOperador ?? seller.senhaOperador;
-
-	const existingPassword = await db.query.sellers.findFirst({
-		where: (fields, { and, eq, ne }) =>
-			and(eq(fields.senhaOperador, senhaParaValidar), eq(fields.organizacaoId, userOrgId), ne(fields.id, input.sellerId)),
-	});
-
-	if (existingPassword) {
-		throw new createHttpError.Conflict(
-			"Esta senha do operador já está sendo utilizada por outro vendedor nesta organização. Por favor, defina uma nova senha única.",
-		);
-	}
+	// Só a senha TROCADA passa pelas regras: a que já estava salva, mesmo fraca ou repetida, não
+	// impede editar o resto do cadastro (a troca das senhas antigas é sob demanda, pelo gestor).
+	const nextPassword = input.seller.senhaOperador?.trim();
+	const passwordChanged = nextPassword !== undefined && nextPassword !== seller.senhaOperador;
+	if (passwordChanged) await assertOperatorPasswordAvailable({ organizacaoId: userOrgId, password: nextPassword, exceptSellerId: input.sellerId });
 
 	const updatedSeller = await db
 		.update(sellers)
-		.set({ ...input.seller, organizacaoId: userOrgId })
+		.set({ ...input.seller, ...(passwordChanged ? { senhaOperador: nextPassword } : {}), organizacaoId: userOrgId })
 		.where(and(eq(sellers.id, input.sellerId), eq(sellers.organizacaoId, userOrgId)))
 		.returning({ id: sellers.id });
 	const updatedSellerId = updatedSeller[0]?.id;
@@ -377,22 +393,19 @@ async function createSeller({ input, session }: CreateSellerParams) {
 	const userOrgId = session.membership?.organizacao.id;
 	if (!userOrgId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 
-	const [existingSeller, existingPassword] = await Promise.all([
-		db.query.sellers.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.identificador, input.identificador), eq(fields.organizacaoId, userOrgId)),
-		}),
-		db.query.sellers.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.senhaOperador, input.senhaOperador), eq(fields.organizacaoId, userOrgId)),
-		}),
-	]);
-
+	const existingSeller = await db.query.sellers.findFirst({
+		where: (fields, { and, eq }) => and(eq(fields.identificador, input.identificador), eq(fields.organizacaoId, userOrgId)),
+	});
 	if (existingSeller) throw new createHttpError.Conflict("Já existe um vendedor com este identificador nesta organização.");
 
-	if (existingPassword) throw new createHttpError.Conflict("Já existe um vendedor utilizando esta senha do operador nesta organização.");
+	// Em branco, a senha é sorteada; digitada, precisa ser forte e livre.
+	const typedPassword = input.senhaOperador.trim();
+	if (typedPassword) await assertOperatorPasswordAvailable({ organizacaoId: userOrgId, password: typedPassword });
+	const senhaOperador = typedPassword || (await generateOperatorPassword({ organizacaoId: userOrgId }));
 
 	const createdSeller = await db
 		.insert(sellers)
-		.values({ ...input, organizacaoId: userOrgId })
+		.values({ ...input, senhaOperador, organizacaoId: userOrgId })
 		.returning({ id: sellers.id });
 
 	const createdSellerId = createdSeller[0]?.id;
@@ -402,7 +415,9 @@ async function createSeller({ input, session }: CreateSellerParams) {
 		data: {
 			createdId: createdSellerId,
 		},
-		message: "Vendedor criado com sucesso.",
+		message: typedPassword
+			? "Vendedor criado com sucesso."
+			: `Vendedor criado com sucesso. Senha do operador gerada: ${senhaOperador} (envie pelo WhatsApp em EDITAR).`,
 	};
 }
 

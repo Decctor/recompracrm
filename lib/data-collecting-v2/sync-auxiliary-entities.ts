@@ -2,6 +2,7 @@ import type { TCanonicalClient, TCanonicalImportBatch } from "@/lib/data-connect
 import { normalizeLocation } from "@/lib/geo/brazilian-locations";
 import { formatToCPForCNPJ } from "@/lib/formatting";
 import { linkPartnerToClient } from "@/lib/partners/link-partner-to-client";
+import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { catalogLinks, clients, partners, productAddOnOptions, productAddOns, productVariants, products, sellers } from "@/services/drizzle/schema";
 import { and, arrayOverlaps, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { indexCatalogLinksByExternalItemId } from "./catalog-link-index";
@@ -390,7 +391,13 @@ export async function syncAuxiliaryEntities({
 		if (context.sellersByIdentifier.has(seller.identifier)) continue;
 		const inserted = await tx
 			.insert(sellers)
-			.values({ organizacaoId: batch.organizationId, nome: seller.name, identificador: seller.identifier })
+			.values({
+				organizacaoId: batch.organizationId,
+				nome: seller.name,
+				identificador: seller.identifier,
+				// Sem senha o vendedor ficaria com "0000", igual a todos os outros vindos da integração.
+				senhaOperador: await generateOperatorPassword({ executor: tx, organizacaoId: batch.organizationId }),
+			})
 			.returning({ id: sellers.id });
 		context.sellersByIdentifier.set(seller.identifier, inserted[0].id);
 		context.createdSellersCount += 1;

@@ -19,6 +19,7 @@ import { isPeriodDueForSettlement, isResultMessageTimely, resolvePartialDispatch
 import {
 	SELLER_RANKING_ACCESS_MAX_AGE_DAYS,
 	isOperatorPasswordMatch,
+	isSellerRankingPasswordUsable,
 	isSellerRankingLinkAvailable,
 	issueSellerRankingAccessToken,
 	resolveSellerRankingLinkAvailableUntil,
@@ -387,5 +388,19 @@ describe("seller ranking access", () => {
 		assert.equal(isOperatorPasswordMatch({ stored: "12345", presented: " 12345 " }), true);
 		assert.equal(isOperatorPasswordMatch({ stored: "12345", presented: "1234" }), false);
 		assert.equal(isOperatorPasswordMatch({ stored: "01234", presented: "1234" }), false);
+	});
+
+	it("only protects the page with a strong operator password", () => {
+		assert.equal(isSellerRankingPasswordUsable("48213"), true);
+		assert.equal(isSellerRankingPasswordUsable(" 48213 "), true);
+		// Sequência dos convites, dígitos repetidos e escadas se adivinham.
+		assert.equal(isSellerRankingPasswordUsable("00007"), false);
+		assert.equal(isSellerRankingPasswordUsable("11111"), false);
+		assert.equal(isSellerRankingPasswordUsable("12345"), false);
+		// O padrão do cadastro e senhas curtas ou vazias deixariam o link encaminhado abrir de primeira.
+		assert.equal(isSellerRankingPasswordUsable("0000"), false);
+		assert.equal(isSellerRankingPasswordUsable("123"), false);
+		assert.equal(isSellerRankingPasswordUsable(""), false);
+		assert.equal(isSellerRankingPasswordUsable("12a45"), false);
 	});
 });

@@ -1,6 +1,7 @@
 import CheckboxInput from "@/components/Inputs/CheckboxInput";
 import TextInput from "@/components/Inputs/TextInput";
 import { formatToNumericPassword, formatToPhone } from "@/lib/formatting";
+import { OPERATOR_PASSWORD_WEAKNESS_MESSAGES, resolveOperatorPasswordWeakness } from "@/lib/sellers/operator-access/password";
 import type { TSellerState } from "@/schemas/sellers";
 import { Code, LayoutGrid } from "lucide-react";
 import Image from "next/image";
@@ -13,6 +14,8 @@ type SellerGeneralBlockProps = {
 	updateAvatar: (changes: Partial<TSellerState["avatarHolder"]>) => void;
 };
 export function GeneralBlock({ seller, updateSeller, avatarHolder, updateAvatar }: SellerGeneralBlockProps) {
+	// Em branco é válido no cadastro: o servidor sorteia. Digitada, precisa ser forte.
+	const passwordWeakness = seller.senhaOperador ? resolveOperatorPasswordWeakness(seller.senhaOperador) : null;
 	return (
 		<div className="flex w-full flex-col gap-3">
 			<div className="flex w-fit items-center gap-2 rounded bg-primary/20 px-2 py-1">
@@ -65,9 +68,10 @@ export function GeneralBlock({ seller, updateSeller, avatarHolder, updateAvatar 
 				<TextInput
 					label="SENHA DO OPERADOR"
 					value={seller.senhaOperador}
-					placeholder="Preencha aqui a senha do operador do vendedor..."
+					placeholder="Deixe em branco para gerar uma senha automaticamente..."
 					handleChange={(value) => updateSeller({ senhaOperador: formatToNumericPassword(value) })}
 				/>
+				{passwordWeakness ? <p className="text-[0.7rem] text-amber-700 dark:text-amber-400">{OPERATOR_PASSWORD_WEAKNESS_MESSAGES[passwordWeakness]}</p> : null}
 			</div>
 		</div>
 	);

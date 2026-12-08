@@ -300,9 +300,18 @@ vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
   httpOnly por link (`ranking_acesso_<linkId>`, path `/seller-ranking`), assinado com uma chave
   derivada (HKDF) de `INTEGRATION_SECRETS_KEY`. A assinatura inclui uma impressão da senha, nunca
   a senha: trocar a senha de operador desliga todos os aparelhos liberados com a antiga.
+- **Só senha forte abre a página** (`isWeakOperatorPassword`, `lib/sellers/operator-access/password.ts`):
+  fora de 5 dígitos, abaixo de `01000` (a antiga sequência dos convites), dígitos repetidos ou
+  escada (`12345`) é fraca, e a página pede ao vendedor que o gestor gere uma nova. Todo vendedor
+  novo nasce com senha sorteada (`generateOperatorPassword`); as antigas são trocadas **sob demanda**
+  no cadastro ("gerar nova senha e enviar"), nunca em massa, porque a senha também é o que o
+  operador digita no caixa. `GET /api/sellers` não devolve a senha nas listas, e no `byId`
+  só para quem tem `usuarios.editar`.
 - **Limite de tentativas por link**, não só por IP — quem tem o link encaminhado troca de IP à
   vontade, e a senha tem 100 mil combinações: 5 erros por hora bloqueiam o link por uma hora
-  (inclusive para a senha certa); 20 erros por IP em 15 minutos bloqueiam o IP. As falhas ficam em
+  (inclusive para a senha certa); 20 erros por IP em 15 minutos bloqueiam o IP. A tentativa é
+  reservada (gravada como falha) **antes** de conferir a senha e devolvida se ela estiver certa:
+  contar antes e gravar depois deixava uma rajada paralela passar inteira pela contagem. As falhas ficam em
   `access_events` (`RANKING_VENDEDOR_SENHA_FALHA`, com o `linkId`, nunca a senha tentada).
 - **Validade:** o link abre até 30 dias depois do fim da competição (dias locais); competição sem
   fim não vence enquanto estiver no ar. É derivada, como a situação: editar o fim move a
@@ -325,6 +334,8 @@ vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
 | Apuração refeita | Não existe. Prêmio errado se corrige cancelando a transação no financeiro. |
 | Rotina e "apurar agora" ao mesmo tempo | A apuração trava o período (`FOR UPDATE`); a segunda vê `JA_APURADO`. |
 | Edição que contradiz rodada apurada | Recusada: recorrência e início ficam travados depois da primeira apuração. |
+| Início recuado além de 31 dias | Recusado na criação, na edição (só quem **recua** o início; manter o de uma competição antiga passa) e na publicação de rascunho antigo: cada rodada passada seria apurada de uma vez, com conta a pagar por prêmio. |
+| Cancelamento com rodada encerrada ainda não apurada | A rodada é apurada antes de cancelar (e o resultado sai, se no prazo). Só o período em andamento some. |
 
 ## 12. Permissões e telas
 

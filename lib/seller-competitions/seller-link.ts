@@ -3,7 +3,12 @@ import { buildPublicLinkUrl } from "@/lib/links/registry";
 import { getOrCreateLink } from "@/lib/links/service";
 import { SellerRankingLinkDestinationSchema } from "@/schemas/links";
 import { db } from "@/services/drizzle";
-import { SELLER_RANKING_LINK_GRACE_DAYS, isSellerRankingLinkAvailable, resolveSellerRankingLinkAvailableUntil } from "./ranking-access";
+import {
+	SELLER_RANKING_LINK_GRACE_DAYS,
+	isSellerRankingLinkAvailable,
+	isSellerRankingPasswordUsable,
+	resolveSellerRankingLinkAvailableUntil,
+} from "./ranking-access";
 
 /**
  * O link do ranking de um vendedor numa competição: sempre o mesmo código para (competição,
@@ -77,6 +82,12 @@ export async function loadSellerRankingAccessContext({ code, now = new Date() }:
 		return {
 			ok: false as const,
 			message: `Este link venceu: o ranking fica aberto até ${SELLER_RANKING_LINK_GRACE_DAYS} dias depois do fim da competição. Para ver resultados antigos, fale com seu gestor.`,
+		};
+	// Antes da senha: com a senha padrão ou curta, qualquer um que tenha o link entraria.
+	if (!isSellerRankingPasswordUsable(seller.senhaOperador))
+		return {
+			ok: false as const,
+			message: "Sua senha de operador precisa ser trocada antes de abrir o ranking. Peça ao seu gestor para gerar uma nova senha no seu cadastro e depois abra este link de novo.",
 		};
 
 	return {

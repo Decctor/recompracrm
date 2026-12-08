@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { isWeakOperatorPassword } from "@/lib/sellers/operator-access/password";
 import { addDaysToKey, dayKeyToInstant, instantToDayKey } from "./calendar";
 
 /**
@@ -46,6 +47,16 @@ export function isSellerRankingLinkAvailable({ competition, now }: { competition
 /** Um cookie por link: quem tem links de duas competições (ou de duas lojas) libera cada um. */
 export function sellerRankingAccessCookieName(linkId: string) {
 	return `ranking_acesso_${linkId}`;
+}
+
+/**
+ * Só uma senha forte protege a página (`isWeakOperatorPassword`). O padrão antigo do cadastro era
+ * "0000", os convites davam 00001, 00002… e muita loja usa 11111: com elas o link encaminhado abriria
+ * na primeira tentativa. Sem senha forte a página fica fechada para todos, inclusive o próprio
+ * vendedor, até o gestor gerar uma nova no cadastro.
+ */
+export function isSellerRankingPasswordUsable(senhaOperador: string) {
+	return !isWeakOperatorPassword(senhaOperador);
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest();

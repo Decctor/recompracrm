@@ -93,7 +93,18 @@ export default function EditSeller({ sellerId, user, callbacks, closeModal }: Ed
 			closeMenu={closeModal}
 		>
 			<GeneralBlock seller={state.seller} updateSeller={updateSeller} avatarHolder={state.avatarHolder} updateAvatar={updateAvatarHolder} />
-			{seller ? <OperatorAccessBlock sellerId={sellerId} saved={seller} draft={state.seller} /> : null}
+			{seller ? (
+				<OperatorAccessBlock
+					sellerId={sellerId}
+					saved={seller}
+					draft={state.seller}
+					onPasswordRegenerated={() => {
+						queryClient.invalidateQueries({ queryKey });
+						// A lista mostra o aviso de senha fraca.
+						callbacks?.onSettled?.();
+					}}
+				/>
+			) : null}
 		</ResponsiveMenu>
 	);
 }

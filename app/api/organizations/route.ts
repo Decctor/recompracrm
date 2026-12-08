@@ -46,6 +46,7 @@ import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { generateOrganizationPoiQrCodes } from "@/lib/organizations/poi-qr-codes";
 import { isValidOrganizationSlug, ORGANIZATION_SLUG_INVALID_MESSAGE } from "@/lib/organizations/slug";
+import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { getUniqueOrganizationSlug, isOrganizationSlugTaken } from "@/lib/organizations/slug-server";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
@@ -316,7 +317,7 @@ async function createOrganization({
 			telefone: sessionUser.telefone,
 			email: sessionUser.email,
 			avatarUrl: sessionUser.avatarUrl,
-			senhaOperador: "00000",
+			senhaOperador: await generateOperatorPassword({ executor: tx, organizacaoId: createdOrgId }),
 		});
 		// 4. Inserting org default RFM Config to avoid "blank canvas" paralysis
 		await tx.insert(utils).values({

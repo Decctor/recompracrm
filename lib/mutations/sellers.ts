@@ -1,5 +1,6 @@
 import type { TCreateSellerInput, TCreateSellerOutput, TUpdateSellerInput, TUpdateSellerOutput } from "@/app/api/sellers/route";
 import type { TSendOperatorAccessInput, TSendOperatorAccessOutput } from "@/app/api/sellers/operator-access/route";
+import type { TRegenerateOperatorPasswordInput, TRegenerateOperatorPasswordOutput } from "@/app/api/sellers/operator-password/route";
 import axios from "axios";
 
 export async function updateSeller(info: TUpdateSellerInput) {
@@ -26,5 +27,10 @@ export async function createSeller(info: TCreateSellerInput) {
 
 export async function sendSellerOperatorAccess(info: TSendOperatorAccessInput) {
 	const { data } = await axios.post<TSendOperatorAccessOutput>("/api/sellers/operator-access", info);
+	return data;
+}
+
+export async function regenerateSellerOperatorPassword(info: TRegenerateOperatorPasswordInput) {
+	const { data } = await axios.post<TRegenerateOperatorPasswordOutput>("/api/sellers/operator-password", info);
 	return data;
 }

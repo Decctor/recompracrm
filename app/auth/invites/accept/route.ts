@@ -1,10 +1,11 @@
 import { createSession, deleteSession, deleteSessionTokenCookie, generateSessionToken, setSetSessionCookie } from "@/lib/authentication/session";
 import { createEmailMatchCondition } from "@/lib/authentication/email";
 import { formatAsSlug, normalizeEmail } from "@/lib/formatting";
+import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { db } from "@/services/drizzle";
 import { organizationMembers, organizationMembershipInvitations, sellers, users } from "@/services/drizzle/schema";
 import dayjs from "dayjs";
-import { and, count, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -93,12 +94,8 @@ export async function GET(request: NextRequest) {
 				.set({ usuarioVendedorId: invitation.vendedorId })
 				.where(and(eq(organizationMembers.usuarioId, invitedUserId), eq(organizationMembers.organizacaoId, invitation.organizacaoId)));
 		} else {
-			const currentSellersCountResult = await db
-				.select({ count: count(sellers.id) })
-				.from(sellers)
-				.where(eq(sellers.organizacaoId, invitation.organizacaoId));
-			const newSellersCount = (currentSellersCountResult[0]?.count ?? 0) + 1;
-			const newSellerOperatorPassword = `${newSellersCount.toString().padStart(5, "0")}`;
+			// Sorteada, nunca a posição na equipe: a sequência (00001, 00002…) se adivinhava.
+			const newSellerOperatorPassword = await generateOperatorPassword({ organizacaoId: invitation.organizacaoId });
 			await db.insert(sellers).values({
 				organizacaoId: invitation.organizacaoId,
 				nome: invitation.nome,

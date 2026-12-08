@@ -27,7 +27,7 @@ export function SellerRankingUnlockForm({ code }: { code: string }) {
 		onError: () => setPassword(""),
 	});
 	const submit = (value: string) => {
-		if (value.length < 4 || isPending) return;
+		if (value.length < OPERATOR_PASSWORD_LENGTH || isPending) return;
 		mutate({ code, password: value });
 	};
 
@@ -76,7 +76,7 @@ export function SellerRankingUnlockForm({ code }: { code: string }) {
 					{getErrorMessage(error)}
 				</p>
 			) : null}
-			<Button type="submit" disabled={isPending || password.length < 4} className="w-full max-w-xs">
+			<Button type="submit" disabled={isPending || password.length < OPERATOR_PASSWORD_LENGTH} className="w-full max-w-xs">
 				{isPending ? "CONFERINDO..." : "VER MEU RANKING"}
 			</Button>
 			<p className="text-xs text-muted-foreground">Não lembra a senha? Peça ao seu gestor para reenviar.</p>

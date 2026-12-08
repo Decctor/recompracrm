@@ -597,6 +597,14 @@ function SellersPageSellerCard({ seller, handleEditClick, userHasViewPermission,
 					>
 						{seller.ativo ? "ATIVO" : "INATIVO"}
 					</span>
+					{seller.senhaOperadorFraca ? (
+						<span
+							className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[0.65rem] font-bold tracking-tight text-amber-700 dark:text-amber-400"
+							title="A senha do operador é fácil de adivinhar. Em EDITAR, gere uma nova."
+						>
+							SENHA FRACA
+						</span>
+					) : null}
 					{seller.telefone ? (
 						<div className="flex items-center gap-1.5">
 							<Phone className="w-3 min-w-3 h-3 min-h-3" />
