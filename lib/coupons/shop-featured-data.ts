@@ -63,6 +63,7 @@ export async function getShopFeaturedCoupons({
 		titulo: coupon.titulo,
 		descricao: coupon.descricao,
 		beneficioTipo: coupon.beneficioTipo,
+		beneficioAplicacao: coupon.beneficioAplicacao,
 		beneficioValor: coupon.beneficioValor,
 		beneficioDescontoMaximo: coupon.beneficioDescontoMaximo,
 		beneficioCompreQuantidade: coupon.beneficioCompreQuantidade,

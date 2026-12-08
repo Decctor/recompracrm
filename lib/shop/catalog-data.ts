@@ -78,8 +78,13 @@ export async function getShopCatalogData(orgId: string) {
 		channelState?.channel.ordemGrupos ?? [],
 	);
 
-	// Depois do catálogo porque o alcance de cada cupom depende do que a loja vende.
-	const featuredCoupons = await getShopFeaturedCoupons({ orgId, configuracoes, products: catalogProducts });
+	// Depois do catálogo porque o alcance de cada cupom depende do que a loja vende. A faixa é
+	// acessória: uma falha aqui some com ela, nunca com a loja (a página trata erro do catálogo
+	// inteiro como "loja indisponível").
+	const featuredCoupons = await getShopFeaturedCoupons({ orgId, configuracoes, products: catalogProducts }).catch((error) => {
+		console.error("[shop] cupons em destaque indisponíveis", error);
+		return [];
+	});
 
 	const featuredProducts = orderProductsByIds(catalogProducts, configuracoes.produtos.destaqueIds);
 	const mostOrderedProducts = orderProductsByIds(catalogProducts, mostOrderedIds);

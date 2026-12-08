@@ -117,6 +117,7 @@ export type TShopFeaturedCoupon = Pick<
 	| "titulo"
 	| "descricao"
 	| "beneficioTipo"
+	| "beneficioAplicacao"
 	| "beneficioValor"
 	| "beneficioDescontoMaximo"
 	| "beneficioCompreQuantidade"
@@ -164,17 +165,30 @@ function splitTargets(coupon: Pick<TShopFeaturedCoupon, "alvos">) {
 
 const ITEM_SCOPED: TCouponBenefitTypeEnum[] = ["PRECO_FIXO", "COMPRE_X_LEVE_Y"];
 
+/**
+ * O benefício vale só para alguns itens: preço fixo e leve-pague sempre; desconto fixo/percentual
+ * quando aplicado em `ITENS_ELEGIVEIS` (o motor desconta só dos beneficiados, senão dos elegíveis).
+ */
+function isItemScoped(coupon: Pick<TShopFeaturedCoupon, "beneficioTipo" | "beneficioAplicacao">): boolean {
+	if (ITEM_SCOPED.includes(coupon.beneficioTipo)) return true;
+	return (
+		coupon.beneficioAplicacao === "ITENS_ELEGIVEIS" && (coupon.beneficioTipo === "DESCONTO_PERCENTUAL" || coupon.beneficioTipo === "DESCONTO_FIXO")
+	);
+}
+
 /** A oferta em uma frase curta, sem as regras: "Entrega grátis", "Camisetas por R$ 39,90". */
 function describeOffer(coupon: TShopFeaturedCoupon): string {
 	const { gifts, eligible } = splitTargets(coupon);
 	const value = coupon.beneficioValor ?? 0;
+	const discountScope = isItemScoped(coupon) ? (gifts.length > 0 ? gifts : eligible) : [];
+	const discountSuffix = discountScope.length > 0 ? ` em ${shortLabels(discountScope)}` : "";
 	switch (coupon.beneficioTipo) {
 		case "FRETE_GRATIS":
 			return "Entrega grátis";
 		case "DESCONTO_PERCENTUAL":
-			return `${formatPercent(value)}% de desconto`;
+			return `${formatPercent(value)}% de desconto${discountSuffix}`;
 		case "DESCONTO_FIXO":
-			return `${formatFeaturedMoney(value)} de desconto`;
+			return `${formatFeaturedMoney(value)} de desconto${discountSuffix}`;
 		case "PRECO_FIXO": {
 			const scope = gifts.length > 0 ? gifts : eligible;
 			return scope.length > 0 ? `${shortLabels(scope)} por ${formatFeaturedMoney(value)}` : `Por ${formatFeaturedMoney(value)}`;
@@ -218,7 +232,7 @@ export function describeFeaturedCoupon(coupon: TShopFeaturedCoupon): { resumo: s
 	if (coupon.beneficioTipo === "BRINDE") {
 		if (gifts.length > 1) regras.push(`Brinde à escolha: ${joinLabels(gifts)}`);
 		if (eligible.length > 0) regras.push(describeEligibility(eligible, coupon.condicaoAlvosOperador));
-	} else if (ITEM_SCOPED.includes(coupon.beneficioTipo)) {
+	} else if (isItemScoped(coupon)) {
 		// Com alvos beneficiados, os elegíveis são condição à parte; sem eles, são o próprio escopo.
 		if (gifts.length > 0) {
 			regras.push(`Vale para: ${joinLabels(gifts)}`);

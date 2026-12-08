@@ -109,6 +109,7 @@ const baseFeatured: TShopFeaturedCoupon = {
 	titulo: "Frete grátis de Natal",
 	descricao: null,
 	beneficioTipo: "FRETE_GRATIS",
+	beneficioAplicacao: "VENDA_TOTAL",
 	beneficioValor: null,
 	beneficioDescontoMaximo: null,
 	beneficioCompreQuantidade: null,
@@ -170,6 +171,33 @@ test("item-scoped offers name what they apply to", () => {
 	});
 	assert.equal(buyMore.resumo, "Leve 3, pague 2 em Água e mais 2");
 	assert.ok(buyMore.regras.includes("Vale para: Água, Suco e Refrigerante"));
+});
+
+test("a discount on eligible items names the items instead of promising the whole order", () => {
+	const onItems = describeFeaturedCoupon({
+		...baseFeatured,
+		beneficioTipo: "DESCONTO_PERCENTUAL",
+		beneficioAplicacao: "ITENS_ELEGIVEIS",
+		beneficioValor: 10,
+		condicaoValorMinimoVenda: null,
+		alvos: [
+			{ papel: "ELEGIVEL", rotulo: "Pizza G" },
+			{ papel: "BENEFICIADO", rotulo: "Refrigerantes" },
+		],
+	});
+	assert.equal(onItems.resumo, "10% de desconto em Refrigerantes");
+	assert.ok(onItems.regras.includes("Vale para: Refrigerantes"));
+	assert.ok(onItems.regras.includes("Com Pizza G no carrinho"));
+
+	const onOrder = describeFeaturedCoupon({
+		...baseFeatured,
+		beneficioTipo: "DESCONTO_FIXO",
+		beneficioValor: 15,
+		condicaoValorMinimoVenda: null,
+		alvos: [{ papel: "ELEGIVEL", rotulo: "Pizza G" }],
+	});
+	assert.equal(onOrder.resumo, "R$ 15 de desconto");
+	assert.ok(onOrder.regras.includes("Com Pizza G no carrinho"));
 });
 
 test("a gift names the product when there is only one, and the choice otherwise", () => {
