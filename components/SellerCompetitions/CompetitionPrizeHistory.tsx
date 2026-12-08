@@ -13,6 +13,7 @@ import { formatPoints } from "@/lib/seller-competitions/metrics";
 import { PRIZE_DELIVERY_STATUS_LABELS, type TPrizeDeliveryStatus } from "@/lib/seller-competitions/prize-delivery";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { History } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,6 +25,8 @@ const STATUS_CLASSNAMES: Record<TPrizeDeliveryStatus, string> = {
 };
 const MONEY_FORMATTER = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+/** As rodadas mais recentes aparecem de cara; uma competição semanal acumula 50 por ano. */
+const RECENT_PERIODS_SHOWN = 3;
 
 /**
  * O acerto do gestor: rodadas apuradas, quem ganhou o quê e se já recebeu. Prêmio que foi para o
@@ -49,7 +52,15 @@ export function CompetitionPrizeHistory({
 		onSettled: () => queryClient.invalidateQueries({ queryKey }),
 	});
 
+	const [showAll, setShowAll] = useState(false);
 	const periods = data?.periodos ?? [];
+	const shownPeriods = showAll ? periods : periods.slice(0, RECENT_PERIODS_SHOWN);
+	// O que o gestor ainda deve: prêmios em dinheiro sem entrega, de todas as rodadas (não só das visíveis).
+	const pendingCash = periods
+		.flatMap((period) => period.resultados)
+		.filter((result) => result.entrega.status === "PENDENTE" && result.premiacaoValor !== null)
+		.reduce((acc, result) => ({ count: acc.count + 1, total: acc.total + (result.premiacaoValor ?? 0) }), { count: 0, total: 0 });
+	const now = Date.now();
 	return (
 		<Section.Root>
 			<Section.Header>
@@ -58,6 +69,11 @@ export function CompetitionPrizeHistory({
 				</Section.Icon>
 				<Section.Title>Rodadas apuradas</Section.Title>
 				{periods.length > 0 ? <Section.Count>{periods.length}</Section.Count> : null}
+				{pendingCash.count > 0 ? (
+					<Badge className="rounded-full bg-warning-surface text-[0.6rem] font-bold text-warning-surface-foreground">
+						{MONEY_FORMATTER.format(pendingCash.total)} A PAGAR · {pendingCash.count} {pendingCash.count === 1 ? "PRÊMIO" : "PRÊMIOS"}
+					</Badge>
+				) : null}
 			</Section.Header>
 			{isLoading ? <Section.Body><p className="text-sm text-muted-foreground">Carregando...</p></Section.Body> : null}
 			{isError ? <ErrorComponent msg={getErrorMessage(error)} /> : null}
@@ -68,7 +84,7 @@ export function CompetitionPrizeHistory({
 			) : null}
 			{periods.length > 0 ? (
 				<Section.Bleed>
-					{periods.map((period) => (
+					{shownPeriods.map((period) => (
 						<div key={period.id} className="flex flex-col gap-2 border-b border-border px-3 py-3 last:border-b-0">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<span className="text-sm font-bold tabular-nums">{period.rotulo}</span>
@@ -83,6 +99,8 @@ export function CompetitionPrizeHistory({
 									{period.resultados.map((result) => {
 										const delivery = result.entrega;
 										const isMutating = isPending && variables?.resultId === result.id;
+										const paymentDueAt = delivery.status === "PENDENTE" && delivery.viaFinanceiro && result.dataPrevisaoPagamento ? new Date(result.dataPrevisaoPagamento) : null;
+										const isOverdue = !!paymentDueAt && paymentDueAt.getTime() < now;
 										return (
 											<li key={result.id} className="flex flex-wrap items-center gap-2">
 												<span className="w-6 text-center text-xs font-bold tabular-nums">{result.posicao}º</span>
@@ -102,9 +120,9 @@ export function CompetitionPrizeHistory({
 															{PRIZE_DELIVERY_STATUS_LABELS[delivery.status]}
 															{delivery.data ? ` ${DATE_FORMATTER.format(new Date(delivery.data))}` : ""}
 														</Badge>
-														{delivery.status === "PENDENTE" && delivery.viaFinanceiro && result.dataPrevisaoPagamento ? (
-															<span className="text-[0.65rem] text-muted-foreground">
-																a pagar até {DATE_FORMATTER.format(new Date(result.dataPrevisaoPagamento))}
+														{paymentDueAt ? (
+															<span className={cn("text-[0.65rem]", isOverdue ? "font-bold text-destructive" : "text-muted-foreground")}>
+																{isOverdue ? `vencido desde ${DATE_FORMATTER.format(paymentDueAt)}` : `a pagar até ${DATE_FORMATTER.format(paymentDueAt)}`}
 															</span>
 														) : null}
 														{canEdit && delivery.status === "PENDENTE" && (!delivery.viaFinanceiro || canEditFinances) ? (
@@ -126,6 +144,13 @@ export function CompetitionPrizeHistory({
 							)}
 						</div>
 					))}
+					{periods.length > RECENT_PERIODS_SHOWN ? (
+						<div className="flex justify-center px-3 py-2">
+							<Button size="xs" variant="ghost" onClick={() => setShowAll((current) => !current)}>
+								{showAll ? "MOSTRAR SÓ AS RECENTES" : `VER TODAS AS ${periods.length} RODADAS`}
+							</Button>
+						</div>
+					) : null}
 				</Section.Bleed>
 			) : null}
 		</Section.Root>

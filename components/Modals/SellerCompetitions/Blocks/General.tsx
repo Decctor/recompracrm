@@ -70,7 +70,7 @@ export default function SellerCompetitionGeneralBlock({ competition, period, upd
 				/>
 				<DateInput
 					label={competition.recorrencia === "NENHUMA" ? "ÚLTIMO DIA" : "ÚLTIMO DIA (OPCIONAL)"}
-					value={period.lastDay ?? undefined}
+					value={period.lastDay ?? ""}
 					handleChange={(value) => updatePeriod({ lastDay: value ?? null })}
 					required={competition.recorrencia === "NENHUMA"}
 				/>

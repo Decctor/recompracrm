@@ -37,7 +37,7 @@ export default function SellerCompetitionPrizesBlock({ prizes, addPrize, updateP
 							<Trash2 />
 						</Button>
 					</div>
-					<div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+					<div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_11rem]">
 						{prize.tipo === "POSICAO" ? (
 							<NumberInput
 								label="POSIÇÃO"
@@ -47,26 +47,26 @@ export default function SellerCompetitionPrizesBlock({ prizes, addPrize, updateP
 							/>
 						) : (
 							<NumberInput
-								label="A PARTIR DE (PONTOS)"
+								label="A PARTIR DE (PTS)"
 								placeholder="Ex.: 500"
 								value={prize.pontos}
 								handleChange={(value) => updatePrize(index, { ...prize, pontos: value })}
 							/>
 						)}
+						<TextInput
+							label="PRÊMIO"
+							placeholder="Ex.: Bônus de R$ 200, folga no sábado..."
+							value={prize.descricao}
+							handleChange={(value) => updatePrize(index, { ...prize, descricao: value })}
+							required
+						/>
 						<NumberInput
-							label="VALOR EM DINHEIRO (OPCIONAL)"
+							label="VALOR EM R$ (OPCIONAL)"
 							placeholder="Sem valor"
 							value={prize.valor ?? null}
 							handleChange={(value) => updatePrize(index, { ...prize, valor: value || null })}
 						/>
 					</div>
-					<TextInput
-						label="PRÊMIO"
-						placeholder="Ex.: Bônus de R$ 200, folga no sábado, vale-jantar..."
-						value={prize.descricao}
-						handleChange={(value) => updatePrize(index, { ...prize, descricao: value })}
-						required
-					/>
 				</div>
 			))}
 			<div className="flex w-full flex-wrap gap-2">

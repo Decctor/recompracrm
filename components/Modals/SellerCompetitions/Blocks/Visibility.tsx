@@ -31,6 +31,7 @@ type SellerCompetitionVisibilityBlockProps = {
  */
 export default function SellerCompetitionVisibilityBlock({ competition, updateCompetition }: SellerCompetitionVisibilityBlockProps) {
 	const delivery = competition.envioRanking;
+	const hasPartial = competition.recorrencia !== "SEMANAL";
 	return (
 		<ResponsiveMenuSection title="VISIBILIDADE E ENVIO" icon={<Eye className="h-4 min-h-4 w-4 min-w-4" />}>
 			<div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
@@ -66,17 +67,20 @@ export default function SellerCompetitionVisibilityBlock({ competition, updateCo
 				handleChange={(value) => updateCompetition({ envioRanking: { ...delivery, ativo: value } })}
 			/>
 			<div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+				{/* Rodada semanal não tem parcial: o resultado já sai toda semana. */}
+				{hasPartial ? (
+					<SelectInput
+						label="DIA DA PARCIAL"
+						value={String(delivery.diaSemana)}
+						editable={delivery.ativo}
+						resetOptionLabel="SELECIONE"
+						options={WEEKDAY_OPTIONS}
+						handleChange={(value) => updateCompetition({ envioRanking: { ...delivery, diaSemana: Number(value) } })}
+						onReset={() => updateCompetition({ envioRanking: { ...delivery, diaSemana: 1 } })}
+					/>
+				) : null}
 				<SelectInput
-					label="DIA DA PARCIAL"
-					value={String(delivery.diaSemana)}
-					editable={delivery.ativo && competition.recorrencia !== "SEMANAL"}
-					resetOptionLabel="SELECIONE"
-					options={WEEKDAY_OPTIONS}
-					handleChange={(value) => updateCompetition({ envioRanking: { ...delivery, diaSemana: Number(value) } })}
-					onReset={() => updateCompetition({ envioRanking: { ...delivery, diaSemana: 1 } })}
-				/>
-				<SelectInput
-					label="HORÁRIO"
+					label={hasPartial ? "HORÁRIO" : "HORÁRIO DA APURAÇÃO E DO ENVIO"}
 					value={String(delivery.hora)}
 					resetOptionLabel="SELECIONE"
 					options={HOUR_OPTIONS}

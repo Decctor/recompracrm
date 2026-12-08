@@ -58,10 +58,25 @@ function PeriodStep({ periodId, navigation, label, children }: { periodId: strin
 	);
 }
 
+function PrizeBadge({ row, className }: { row: TCompetitionBoardData["ranking"][number]; className?: string }) {
+	if (!row.premiacaoDescricao) return null;
+	return (
+		<Badge className={cn("max-w-full gap-1 rounded-full bg-brand/15 text-[0.6rem] font-bold text-foreground", className)}>
+			<Gift className="size-3 shrink-0" />
+			<span className="truncate">{row.premiacaoValor !== null ? `${row.premiacaoDescricao} · ${MONEY_FORMATTER.format(row.premiacaoValor)}` : row.premiacaoDescricao}</span>
+		</Badge>
+	);
+}
+
 function describePeriodStatus(periodo: NonNullable<TCompetitionBoardData["periodo"]>) {
 	if (periodo.dataApuracao) return `Resultado apurado em ${DATE_TIME_FORMATTER.format(new Date(periodo.dataApuracao))}.`;
 	if (periodo.emAndamento) return "Parcial ao vivo: os pontos mudam a cada venda.";
-	if (periodo.apuracaoPrevista) return `Período encerrado. Apuração em ${DATE_TIME_FORMATTER.format(new Date(periodo.apuracaoPrevista))}.`;
+	if (periodo.apuracaoPrevista) {
+		const dueAt = new Date(periodo.apuracaoPrevista);
+		// Passou da hora e ainda não apurou: a rotina roda de hora em hora, ou o gestor apura agora.
+		if (dueAt.getTime() <= Date.now()) return `Período encerrado. Aguardando apuração (prevista para ${DATE_TIME_FORMATTER.format(dueAt)}).`;
+		return `Período encerrado. Apuração em ${DATE_TIME_FORMATTER.format(dueAt)}.`;
+	}
 	return "Período encerrado.";
 }
 
@@ -140,8 +155,9 @@ export function CompetitionBoard({ board, navigation, actions }: { board: TCompe
 					{board.vendasSemVendedor ? (
 						<Callout.Root tone="warning">
 							<Callout.Description>
-								{board.vendasSemVendedor === 1 ? "1 venda do período está" : `${board.vendasSemVendedor} vendas do período estão`} sem vendedor e não
-								contam para ninguém. Atribua o vendedor na venda para que ela pontue.
+								{board.vendasSemVendedor === 1
+									? "1 venda do período está sem vendedor e não conta para ninguém. Atribua o vendedor na venda para que ela pontue."
+									: `${board.vendasSemVendedor} vendas do período estão sem vendedor e não contam para ninguém. Atribua o vendedor nas vendas para que elas pontuem.`}
 							</Callout.Description>
 						</Callout.Root>
 					) : null}
@@ -155,7 +171,11 @@ export function CompetitionBoard({ board, navigation, actions }: { board: TCompe
 						{hidesIdentity || hidesValues ? (
 							<span className="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
 								<EyeOff className="size-3" />
-								{hidesIdentity ? "Os nomes dos colegas ficam ocultos nesta competição." : "Os valores dos colegas ficam ocultos nesta competição."}
+								{hidesIdentity && hidesValues
+									? "Os nomes e os valores dos colegas ficam ocultos nesta competição."
+									: hidesIdentity
+										? "Os nomes dos colegas ficam ocultos nesta competição."
+										: "Os valores dos colegas ficam ocultos nesta competição."}
 							</span>
 						) : null}
 					</Ranking.Header>
@@ -164,7 +184,7 @@ export function CompetitionBoard({ board, navigation, actions }: { board: TCompe
 							<Ranking.Empty>Nenhum vendedor participando neste período.</Ranking.Empty>
 						) : (
 							ranking.map((row, index) => (
-								<Ranking.Item key={row.vendedorId ?? `oculto-${index}`} rank={row.posicao} className={cn(row.ehVoce && "ring-2 ring-primary/50")}>
+								<Ranking.Item key={row.vendedorId ?? `oculto-${index}`} rank={row.posicao} className={cn(row.ehVoce && "ring-2 ring-inset ring-primary/50")}>
 									<Ranking.ItemMedia>
 										{row.nome ? (
 											<Avatar className="h-8 w-8 min-h-8 min-w-8">
@@ -182,14 +202,11 @@ export function CompetitionBoard({ board, navigation, actions }: { board: TCompe
 											// Placeholder de tamanho fixo: o nome real não veio, e o tamanho da barra não entrega o tamanho do nome.
 											<span className="h-3 w-28 rounded-full bg-muted" role="img" aria-label="Vendedor oculto" />
 										)}
-										{row.premiacaoDescricao ? (
-											<Badge className="gap-1 rounded-full bg-brand/15 text-[0.6rem] font-bold text-foreground">
-												<Gift className="size-3" />
-												{row.premiacaoValor !== null ? `${row.premiacaoDescricao} · ${MONEY_FORMATTER.format(row.premiacaoValor)}` : row.premiacaoDescricao}
-											</Badge>
-										) : null}
+										{/* No celular o prêmio desce para a linha de baixo: na mesma linha ele espremia o nome até "An…". */}
+										<PrizeBadge row={row} className="hidden sm:inline-flex" />
 									</Ranking.ItemTitleRow>
-									<Ranking.ItemMeta>
+									<Ranking.ItemMeta className="flex-col items-start gap-1 sm:flex-row sm:items-center">
+										<PrizeBadge row={row} className="sm:hidden" />
 										{row.metricas ? (
 											<span className="flex min-w-0 flex-wrap gap-x-2 text-[0.65rem] font-medium tabular-nums">
 												{competicao.criterios.map((criterion) => (
@@ -199,7 +216,8 @@ export function CompetitionBoard({ board, navigation, actions }: { board: TCompe
 												))}
 											</span>
 										) : (
-											<span className="text-[0.65rem]">Valores ocultos</span>
+											// Valores ocultos: o aviso fica uma vez no cabeçalho do ranking, aqui só o placeholder.
+											<span className="h-2 w-20 rounded-full bg-muted" role="img" aria-label="Valores ocultos" />
 										)}
 									</Ranking.ItemMeta>
 									<Ranking.ItemMetric icon={Trophy} value={formatPoints(row.pontuacao)} />
