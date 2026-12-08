@@ -208,6 +208,10 @@
 			"schedule": "20 * * * *"
 		},
 		{
+			"path": "/api/cron/seller-competitions",
+			"schedule": "7 * * * *"
+		},
+		{
 			"path": "/api/cron/sweep-client-duplicates",
 			"schedule": "30 3 * * *"
 		},

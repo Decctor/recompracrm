@@ -114,7 +114,7 @@ export async function resolveLink({ codigo, origin }: { codigo: string; origin: 
 
 	// O jsonb foi gravado por versões diferentes do app ao longo do tempo: valida antes de montar.
 	const parsedDestination = LinkDestinationSchema.safeParse(link.destino);
-	const url = parsedDestination.success ? buildLinkTargetUrl({ organizacaoId: link.organizacaoId, destino: parsedDestination.data, origin }) : null;
+	const url = parsedDestination.success ? buildLinkTargetUrl({ organizacaoId: link.organizacaoId, destino: parsedDestination.data, origin, codigo: normalizedCode }) : null;
 	if (!url) return { status: "INDISPONIVEL", motivo: "DESTINO_INVALIDO", organizacaoId: link.organizacaoId };
 
 	return { status: "OK", url, link: { id: link.id, organizacaoId: link.organizacaoId, tipo: link.tipo } };

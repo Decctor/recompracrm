@@ -76,3 +76,14 @@ export function buildStandingsView({
 		};
 	});
 }
+
+/**
+ * O placar resumido (imagem do WhatsApp, cartões): os cinco primeiros, ou — se quem vê está abaixo
+ * deles — o pódio, uma reticência e a linha dele. O placar é de quem recebe: a linha dele sempre
+ * aparece.
+ */
+export function selectCompactStandingRows(rows: TStandingViewRow[], maximumRows = 5): (TStandingViewRow | "GAP")[] {
+	const self = rows.find((row) => row.ehVoce);
+	if (!self || rows.slice(0, maximumRows).includes(self)) return rows.slice(0, maximumRows);
+	return [...rows.slice(0, 3), "GAP", self];
+}

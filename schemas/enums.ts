@@ -1372,7 +1372,7 @@ export type TUploadPurposeEnum = z.infer<typeof UploadPurposeEnum>;
 // -- Links (primitivo de redirecionamento; ver lib/links/README.md) --
 
 // A coluna `tipo` é varchar: um tipo novo entra aqui e no registro de lib/links, sem migração.
-export const LinkTypeEnum = z.enum(["PERFIL_CLIENTE", "WHATSAPP_CLIENTE"], {
+export const LinkTypeEnum = z.enum(["PERFIL_CLIENTE", "WHATSAPP_CLIENTE", "RANKING_VENDEDOR"], {
 	required_error: "Tipo do link não informado.",
 	invalid_type_error: "Tipo não válido para o tipo do link.",
 });

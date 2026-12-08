@@ -13,8 +13,9 @@ import {
 	resolveSettlementDueAt,
 } from "./periods";
 import { computeScore, rankSellers, resolvePrizeAward, type TScoredSeller } from "./scoring";
-import { buildStandingsView, type TStandingRow } from "./visibility";
+import { buildStandingsView, selectCompactStandingRows, type TStandingRow } from "./visibility";
 import { resolvePrizeDeliveryStatus } from "./prize-delivery";
+import { isPeriodDueForSettlement, isResultMessageTimely, resolvePartialDispatchDay } from "./schedule";
 
 describe("calendar", () => {
 	it("converte o dia local de São Paulo para o instante UTC da meia-noite", () => {
@@ -261,5 +262,71 @@ describe("prize delivery", () => {
 		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: null, dataCancelamento: null } }).status, "PENDENTE");
 		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: new Date(), dataCancelamento: null } }).status, "ENTREGUE");
 		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: null, dataCancelamento: new Date() } }).status, "CANCELADO");
+	});
+});
+
+describe("schedule", () => {
+	// Dezembro de 2026, mensal: 01/12 (terça) até 31/12.
+	const month = { inicio: dayKeyToInstant("2026-12-01"), fim: dayKeyToInstant("2027-01-01"), dataApuracao: null };
+	const delivery = { ativo: true, diaSemana: 1, hora: 9 };
+
+	it("apura na hora escolhida do dia em que o período termina, não antes", () => {
+		const week = { inicio: dayKeyToInstant("2026-11-30"), fim: dayKeyToInstant("2026-12-07"), dataApuracao: null };
+		assert.equal(isPeriodDueForSettlement({ period: week, hora: 9, now: dayKeyToInstant("2026-12-07", 8) }), false);
+		assert.equal(isPeriodDueForSettlement({ period: week, hora: 9, now: dayKeyToInstant("2026-12-07", 9) }), true);
+		assert.equal(isPeriodDueForSettlement({ period: { ...week, dataApuracao: new Date() }, hora: 9, now: dayKeyToInstant("2026-12-08") }), false);
+	});
+
+	it("não manda resultado de uma apuração muito atrasada", () => {
+		const week = { inicio: dayKeyToInstant("2026-11-30"), fim: dayKeyToInstant("2026-12-07") };
+		assert.equal(isResultMessageTimely({ period: week, hora: 9, now: dayKeyToInstant("2026-12-08", 9) }), true);
+		assert.equal(isResultMessageTimely({ period: week, hora: 9, now: dayKeyToInstant("2026-12-10", 9) }), false);
+	});
+
+	it("manda a parcial no dia e hora escolhidos, só em períodos longos", () => {
+		assert.equal(resolvePartialDispatchDay({ period: month, envioRanking: delivery, now: dayKeyToInstant("2026-12-07", 10) }), "2026-12-07");
+		assert.equal(resolvePartialDispatchDay({ period: month, envioRanking: delivery, now: dayKeyToInstant("2026-12-07", 8) }), null);
+		assert.equal(resolvePartialDispatchDay({ period: month, envioRanking: delivery, now: dayKeyToInstant("2026-12-08", 10) }), null);
+		assert.equal(resolvePartialDispatchDay({ period: month, envioRanking: { ...delivery, ativo: false }, now: dayKeyToInstant("2026-12-07", 10) }), null);
+		const week = { inicio: dayKeyToInstant("2026-12-07"), fim: dayKeyToInstant("2026-12-14"), dataApuracao: null };
+		assert.equal(resolvePartialDispatchDay({ period: week, envioRanking: delivery, now: dayKeyToInstant("2026-12-07", 10) }), null);
+	});
+
+	it("não manda parcial no primeiro nem no último dia do período", () => {
+		const startsMonday = { inicio: dayKeyToInstant("2026-12-07"), fim: dayKeyToInstant("2027-01-05"), dataApuracao: null };
+		assert.equal(resolvePartialDispatchDay({ period: startsMonday, envioRanking: delivery, now: dayKeyToInstant("2026-12-07", 10) }), null);
+		assert.equal(resolvePartialDispatchDay({ period: startsMonday, envioRanking: delivery, now: dayKeyToInstant("2027-01-04", 10) }), null);
+		assert.equal(resolvePartialDispatchDay({ period: startsMonday, envioRanking: delivery, now: dayKeyToInstant("2026-12-14", 10) }), "2026-12-14");
+	});
+});
+
+describe("ranking header rows", () => {
+	const row = (posicao: number, ehVoce = false) => ({
+		vendedorId: null,
+		nome: null,
+		avatarUrl: null,
+		posicao,
+		pontuacao: 100 - posicao,
+		pontosParaProxima: null,
+		metricas: null,
+		premiacaoDescricao: null,
+		premiacaoValor: null,
+		ehVoce,
+	});
+
+	it("mostra os cinco primeiros quando quem recebe está entre eles", () => {
+		const rows = [1, 2, 3, 4, 5, 6, 7].map((p) => row(p, p === 4));
+		assert.deepEqual(
+			selectCompactStandingRows(rows).map((r) => (r === "GAP" ? "GAP" : r.posicao)),
+			[1, 2, 3, 4, 5],
+		);
+	});
+
+	it("mostra o pódio, uma reticência e a linha de quem recebe quando ele está abaixo", () => {
+		const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((p) => row(p, p === 8));
+		assert.deepEqual(
+			selectCompactStandingRows(rows).map((r) => (r === "GAP" ? "GAP" : r.posicao)),
+			[1, 2, 3, "GAP", 8],
+		);
 	});
 });
