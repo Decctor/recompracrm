@@ -61,6 +61,7 @@
 		"test:fiscal-inbound-sync": "node --import tsx --test lib/fiscal/inbound/sync-cooldown.test.ts lib/fiscal/providers/spedy/sync-response.test.ts lib/fiscal/providers/spedy/rate-limit.test.ts",
 		"test:nuvemshop-pagination": "node --import tsx --test lib/data-connectors/nuvemshop/pagination.test.ts",
 		"test:help-guides": "node --import tsx --test lib/help/guides.test.ts",
+		"test:seller-competitions": "node --import tsx --test lib/seller-competitions/seller-competitions.test.ts",
 		"test:pos-stock": "node --import tsx --test lib/pos/stock-availability.test.ts lib/products/variant-axes.test.ts",
 		"analyze:product-add-ons": "tsx ./scripts/analyze-product-add-ons.ts",
 		"verify:organization-slugs": "tsx ./scripts/verify-organization-slugs.ts",

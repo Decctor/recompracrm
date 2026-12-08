@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { addMonthsToKey, dayKeyToInstant, instantLocalHour, instantToDayKey, mondayOfWeekKey, weekdayOfKey } from "./calendar";
+import { formatMetricValue, describeCriterionRule, prorateGoalsToPeriod, resolveMetricValues, type TSellerRawAggregates } from "./metrics";
+import {
+	buildCompetitionPeriods,
+	describeCompetitionBoundsAsDays,
+	findPeriodContaining,
+	formatPeriodLabel,
+	intervalsOverlap,
+	resolveCompetitionBounds,
+	resolveCompetitionLifecycle,
+	resolveSettlementDueAt,
+} from "./periods";
+import { computeScore, rankSellers, resolvePrizeAward, type TScoredSeller } from "./scoring";
+import { buildStandingsView, type TStandingRow } from "./visibility";
+import { resolvePrizeDeliveryStatus } from "./prize-delivery";
+
+describe("calendar", () => {
+	it("converte o dia local de São Paulo para o instante UTC da meia-noite", () => {
+		assert.equal(dayKeyToInstant("2026-12-07").toISOString(), "2026-12-07T03:00:00.000Z");
+		assert.equal(dayKeyToInstant("2026-12-07", 9).toISOString(), "2026-12-07T12:00:00.000Z");
+	});
+
+	it("lê o dia e a hora local de um instante", () => {
+		// 01:30 UTC do dia 8 ainda é 22:30 do dia 7 em São Paulo.
+		const instant = new Date("2026-12-08T01:30:00.000Z");
+		assert.equal(instantToDayKey(instant), "2026-12-07");
+		assert.equal(instantLocalHour(instant), 22);
+	});
+
+	it("soma meses sem passar do último dia do mês", () => {
+		assert.equal(addMonthsToKey("2026-01-31", 1), "2026-02-28");
+		assert.equal(addMonthsToKey("2026-12-15", 1), "2027-01-15");
+	});
+
+	it("acha a segunda-feira da semana", () => {
+		assert.equal(weekdayOfKey("2026-12-07"), 1);
+		assert.equal(mondayOfWeekKey("2026-12-13"), "2026-12-07");
+		assert.equal(mondayOfWeekKey("2026-12-07"), "2026-12-07");
+	});
+});
+
+describe("periods", () => {
+	it("grava o último dia como fim exclusivo e devolve os mesmos dias", () => {
+		const bounds = resolveCompetitionBounds({ recorrencia: "NENHUMA", startDay: "2026-12-01", lastDay: "2026-12-31" });
+		assert.ok(bounds.ok);
+		if (!bounds.ok) return;
+		assert.equal(bounds.dataInicio.toISOString(), "2026-12-01T03:00:00.000Z");
+		assert.equal(bounds.dataFim?.toISOString(), "2027-01-01T03:00:00.000Z");
+		assert.deepEqual(describeCompetitionBoundsAsDays(bounds), { startDay: "2026-12-01", lastDay: "2026-12-31" });
+	});
+
+	it("recusa competição única sem fim e fim antes do início", () => {
+		assert.equal(resolveCompetitionBounds({ recorrencia: "NENHUMA", startDay: "2026-12-01", lastDay: null }).ok, false);
+		assert.equal(resolveCompetitionBounds({ recorrencia: "SEMANAL", startDay: "2026-12-10", lastDay: "2026-12-01" }).ok, false);
+		assert.equal(resolveCompetitionBounds({ recorrencia: "SEMANAL", startDay: "2026-12-07", lastDay: null }).ok, true);
+	});
+
+	it("gera semanas a partir do início até agora", () => {
+		const periods = buildCompetitionPeriods({
+			recorrencia: "SEMANAL",
+			dataInicio: dayKeyToInstant("2026-11-23"),
+			dataFim: null,
+			until: dayKeyToInstant("2026-12-08", 10),
+		});
+		assert.deepEqual(
+			periods.map(formatPeriodLabel),
+			["23/11 a 29/11", "30/11 a 06/12", "07/12 a 13/12"],
+		);
+	});
+
+	it("corta o último período no fim da competição", () => {
+		const periods = buildCompetitionPeriods({
+			recorrencia: "SEMANAL",
+			dataInicio: dayKeyToInstant("2026-12-01"),
+			dataFim: dayKeyToInstant("2026-12-11"),
+			until: dayKeyToInstant("2027-01-01"),
+		});
+		assert.deepEqual(periods.map(formatPeriodLabel), ["01/12 a 07/12", "08/12 a 10/12"]);
+	});
+
+	it("gera meses do mesmo dia ao mesmo dia", () => {
+		const periods = buildCompetitionPeriods({
+			recorrencia: "MENSAL",
+			dataInicio: dayKeyToInstant("2026-10-01"),
+			dataFim: null,
+			until: dayKeyToInstant("2026-12-08"),
+		});
+		assert.deepEqual(periods.map(formatPeriodLabel), ["01/10 a 31/10", "01/11 a 30/11", "01/12 a 31/12"]);
+	});
+
+	it("não gera período para competição que ainda não começou", () => {
+		assert.deepEqual(
+			buildCompetitionPeriods({ recorrencia: "NENHUMA", dataInicio: dayKeyToInstant("2027-01-01"), dataFim: dayKeyToInstant("2027-02-01"), until: dayKeyToInstant("2026-12-08") }),
+			[],
+		);
+	});
+
+	it("acha o período aberto e nenhum depois do fim", () => {
+		const base = { recorrencia: "SEMANAL" as const, dataInicio: dayKeyToInstant("2026-12-07"), dataFim: dayKeyToInstant("2026-12-21") };
+		assert.equal(formatPeriodLabel(findPeriodContaining({ ...base, at: dayKeyToInstant("2026-12-15", 12) })!), "14/12 a 20/12");
+		assert.equal(findPeriodContaining({ ...base, at: dayKeyToInstant("2026-12-21", 1) }), null);
+	});
+
+	it("apura na hora configurada do dia seguinte ao último dia", () => {
+		const due = resolveSettlementDueAt({ fim: dayKeyToInstant("2026-12-14"), hora: 9 });
+		assert.equal(due.toISOString(), "2026-12-14T12:00:00.000Z");
+	});
+
+	it("deriva o estado da competição", () => {
+		const base = { dataPublicacao: new Date("2026-11-01"), dataCancelamento: null, dataInicio: dayKeyToInstant("2026-12-01"), dataFim: dayKeyToInstant("2027-01-01") };
+		assert.equal(resolveCompetitionLifecycle({ ...base, dataPublicacao: null }, new Date("2026-12-08")), "RASCUNHO");
+		assert.equal(resolveCompetitionLifecycle(base, new Date("2026-11-20")), "AGENDADA");
+		assert.equal(resolveCompetitionLifecycle(base, new Date("2026-12-08")), "EM_ANDAMENTO");
+		assert.equal(resolveCompetitionLifecycle(base, new Date("2027-01-02")), "ENCERRADA");
+		assert.equal(resolveCompetitionLifecycle({ ...base, dataCancelamento: new Date() }, new Date("2026-12-08")), "CANCELADA");
+	});
+
+	it("detecta sobreposição como a restrição do banco ([a, b), sem fim = infinito)", () => {
+		const december = { dataInicio: dayKeyToInstant("2026-12-01"), dataFim: dayKeyToInstant("2027-01-01") };
+		assert.equal(intervalsOverlap(december, { dataInicio: dayKeyToInstant("2027-01-01"), dataFim: null }), false);
+		assert.equal(intervalsOverlap(december, { dataInicio: dayKeyToInstant("2026-12-31"), dataFim: null }), true);
+		assert.equal(intervalsOverlap({ dataInicio: dayKeyToInstant("2026-01-01"), dataFim: null }, december), true);
+	});
+});
+
+describe("metrics", () => {
+	const aggregates: TSellerRawAggregates = {
+		valorVendido: 4000,
+		quantidadeVendas: 10,
+		quantidadeVendasAcimaMinimo: 8,
+		vendasIdentificadas: 6,
+		novosClientes: 2,
+		metaValor: 5000,
+	};
+
+	it("calcula só as métricas dos critérios", () => {
+		const values = resolveMetricValues({
+			criteria: [{ metrica: "VALOR_VENDIDO" }, { metrica: "QUANTIDADE_VENDAS" }, { metrica: "ATINGIMENTO_META" }],
+			aggregates,
+		});
+		assert.deepEqual(values, { VALOR_VENDIDO: 4000, QUANTIDADE_VENDAS: 8, ATINGIMENTO_META: 80 });
+	});
+
+	it("não dá ticket médio abaixo do mínimo de vendas", () => {
+		assert.equal(resolveMetricValues({ criteria: [{ metrica: "TICKET_MEDIO", parametros: { minimoVendas: 11 } }], aggregates }).TICKET_MEDIO, null);
+		assert.equal(resolveMetricValues({ criteria: [{ metrica: "TICKET_MEDIO", parametros: { minimoVendas: 10 } }], aggregates }).TICKET_MEDIO, 400);
+	});
+
+	it("sem meta, atingimento é nulo (e não zero)", () => {
+		assert.equal(resolveMetricValues({ criteria: [{ metrica: "ATINGIMENTO_META" }], aggregates: { ...aggregates, metaValor: null } }).ATINGIMENTO_META, null);
+	});
+
+	it("rateia a meta mensal pelos dias da semana", () => {
+		const targets = prorateGoalsToPeriod({
+			goals: [{ vendedorId: "ana", objetivoValor: 31000, dataInicio: dayKeyToInstant("2026-12-01"), dataFim: new Date(dayKeyToInstant("2027-01-01").getTime() - 1) }],
+			period: { inicio: dayKeyToInstant("2026-12-07"), fim: dayKeyToInstant("2026-12-14") },
+		});
+		assert.equal(Math.round(targets.get("ana") ?? 0), 7000);
+	});
+
+	it("descreve a regra como o vendedor entende", () => {
+		assert.equal(describeCriterionRule({ metrica: "VALOR_VENDIDO", pontosPorUnidade: 0.1 }), "1 pt a cada R$ 10");
+		assert.equal(describeCriterionRule({ metrica: "NOVOS_CLIENTES", pontosPorUnidade: 20 }), "20 pts por cliente novo");
+		assert.equal(formatMetricValue("ATINGIMENTO_META", null), "—");
+	});
+});
+
+describe("scoring", () => {
+	const seller = (vendedorId: string, nome: string, pontuacao: number): TScoredSeller => ({ vendedorId, nome, avatarUrl: null, pontuacao, metricas: {} });
+
+	it("soma pontos por unidade", () => {
+		assert.equal(
+			computeScore({
+				criteria: [
+					{ metrica: "VALOR_VENDIDO", pontosPorUnidade: 0.1 },
+					{ metrica: "NOVOS_CLIENTES", pontosPorUnidade: 20 },
+					{ metrica: "TICKET_MEDIO", pontosPorUnidade: 1 },
+				],
+				values: { VALOR_VENDIDO: 1234.5, NOVOS_CLIENTES: 3, TICKET_MEDIO: null },
+			}),
+			183.45,
+		);
+	});
+
+	it("empate divide a posição e a seguinte pula", () => {
+		const ranked = rankSellers([seller("c", "Carla", 80), seller("a", "Ana", 120), seller("b", "Bruno", 120), seller("d", "Davi", 0)]);
+		assert.deepEqual(
+			ranked.map((row) => [row.nome, row.posicao, row.pontosParaProxima]),
+			[
+				["Ana", 1, null],
+				["Bruno", 1, null],
+				["Carla", 3, 40],
+				["Davi", 4, 80],
+			],
+		);
+	});
+
+	it("dá prêmio de posição aos empatados e soma pontuação mínima", () => {
+		const prizes = [
+			{ tipo: "POSICAO" as const, posicao: 1, descricao: "R$ 300", valor: 300 },
+			{ tipo: "PONTUACAO_MINIMA" as const, pontos: 100, descricao: "Folga no sábado", valor: null },
+		];
+		assert.deepEqual(resolvePrizeAward({ posicao: 1, pontuacao: 120, prizes }), { descricao: "R$ 300 + Folga no sábado", valor: 300 });
+		assert.deepEqual(resolvePrizeAward({ posicao: 3, pontuacao: 100, prizes }), { descricao: "Folga no sábado", valor: null });
+		assert.equal(resolvePrizeAward({ posicao: 3, pontuacao: 80, prizes }), null);
+	});
+
+	it("ninguém vence com zero ponto", () => {
+		assert.equal(resolvePrizeAward({ posicao: 1, pontuacao: 0, prizes: [{ tipo: "POSICAO", posicao: 1, descricao: "Troféu", valor: null }] }), null);
+	});
+});
+
+describe("visibility", () => {
+	const rows: TStandingRow[] = [
+		{ vendedorId: "a", nome: "Ana", avatarUrl: "a.png", posicao: 1, pontuacao: 120, pontosParaProxima: null, metricas: { VALOR_VENDIDO: 9000 }, premiacaoDescricao: "R$ 300", premiacaoValor: 300 },
+		{ vendedorId: "b", nome: "Bruno", avatarUrl: null, posicao: 2, pontuacao: 80, pontosParaProxima: 40, metricas: { VALOR_VENDIDO: 5000 } },
+	];
+
+	it("anônima: o vendedor vê a si mesmo e nenhum nome dos outros", () => {
+		const view = buildStandingsView({ rows, viewer: { tipo: "VENDEDOR", vendedorId: "b" }, exibicaoIdentidade: "ANONIMA", exibicaoValores: "VALORES" });
+		assert.equal(view[0]!.nome, null);
+		assert.equal(view[0]!.vendedorId, null);
+		assert.equal(view[0]!.avatarUrl, null);
+		assert.deepEqual(view[0]!.metricas, { VALOR_VENDIDO: 9000 });
+		assert.equal(view[1]!.nome, "Bruno");
+		assert.equal(view[1]!.ehVoce, true);
+	});
+
+	it("só pontos: esconde valores e o prêmio em dinheiro dos outros", () => {
+		const view = buildStandingsView({ rows, viewer: { tipo: "VENDEDOR", vendedorId: "b" }, exibicaoIdentidade: "NOMINAL", exibicaoValores: "SO_PONTOS" });
+		assert.equal(view[0]!.nome, "Ana");
+		assert.equal(view[0]!.metricas, null);
+		assert.equal(view[0]!.premiacaoValor, null);
+		assert.equal(view[0]!.pontuacao, 120);
+		assert.deepEqual(view[1]!.metricas, { VALOR_VENDIDO: 5000 });
+	});
+
+	it("gestor vê tudo", () => {
+		const view = buildStandingsView({ rows, viewer: { tipo: "GESTOR" }, exibicaoIdentidade: "ANONIMA", exibicaoValores: "SO_PONTOS" });
+		assert.equal(view[0]!.nome, "Ana");
+		assert.equal(view[0]!.premiacaoValor, 300);
+	});
+});
+
+describe("prize delivery", () => {
+	const base = { premiacaoDescricao: "R$ 300", lancamentoContabilId: null, dataEntregaPremio: null, transacao: null };
+
+	it("sem prêmio não tem entrega", () => {
+		assert.equal(resolvePrizeDeliveryStatus({ ...base, premiacaoDescricao: null }).status, "SEM_PREMIO");
+	});
+
+	it("sem lançamento, vale a marcação do gestor", () => {
+		assert.equal(resolvePrizeDeliveryStatus(base).status, "PENDENTE");
+		assert.equal(resolvePrizeDeliveryStatus({ ...base, dataEntregaPremio: new Date() }).status, "ENTREGUE");
+	});
+
+	it("com lançamento, vale a transação — e a marcação manual é ignorada", () => {
+		const withEntry = { ...base, lancamentoContabilId: "l1", dataEntregaPremio: new Date() };
+		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: null, dataCancelamento: null } }).status, "PENDENTE");
+		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: new Date(), dataCancelamento: null } }).status, "ENTREGUE");
+		assert.equal(resolvePrizeDeliveryStatus({ ...withEntry, transacao: { dataEfetivacao: null, dataCancelamento: new Date() } }).status, "CANCELADO");
+	});
+});

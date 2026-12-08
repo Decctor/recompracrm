@@ -258,6 +258,8 @@ export const accountingEntryOriginTypeEnum = pgEnum("accounting_entry_origin_typ
 	"PERDA_ESTOQUE",
 	"RECORRENCIA",
 	"PAGAMENTO_CARTAO",
+	// Prêmio em dinheiro de competição de vendedores, com ERP (docs/seller-competitions-design.md §8).
+	"PREMIACAO",
 ]);
 
 export const accountingEntryLineNatureEnum = pgEnum("accounting_entry_line_nature", ["DEBITO", "CREDITO"]);
@@ -737,3 +739,10 @@ export const paymentChargeOrderStatusEnum = pgEnum("payment_charge_order_status"
 	"ESTORNO_SOLICITADO",
 	"ESTORNADO",
 ]);
+
+// Competições de vendedores (docs/seller-competitions-design.md).
+export const sellerCompetitionRecurrenceEnum = pgEnum("seller_competition_recurrence", ["NENHUMA", "SEMANAL", "MENSAL"]);
+export const sellerCompetitionParticipantScopeEnum = pgEnum("seller_competition_participant_scope", ["TODOS_ATIVOS", "SELECIONADOS"]);
+export const sellerCompetitionIdentityDisplayEnum = pgEnum("seller_competition_identity_display", ["NOMINAL", "ANONIMA"]);
+export const sellerCompetitionValueDisplayEnum = pgEnum("seller_competition_value_display", ["VALORES", "SO_PONTOS"]);
+export const sellerCompetitionNotificationStatusEnum = pgEnum("seller_competition_notification_status", ["ENVIADA", "FALHOU", "PULADA"]);

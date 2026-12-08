@@ -257,6 +257,7 @@ export const AccountingEntryOriginTypeEnum = z.enum([
 	"PERDA_ESTOQUE",
 	"RECORRENCIA",
 	"PAGAMENTO_CARTAO",
+	"PREMIACAO",
 ]);
 export type TAccountingEntryOriginTypeEnum = z.infer<typeof AccountingEntryOriginTypeEnum>;
 
@@ -1678,3 +1679,53 @@ export const ProductExportScopeEnum = z.enum(["PRODUTOS", "ESTOQUE"], {
 	invalid_type_error: "Tipo não válido para origem da exportação.",
 });
 export type TProductExportScopeEnum = z.infer<typeof ProductExportScopeEnum>;
+
+// ============================================================================
+// COMPETIÇÕES DE VENDEDORES (docs/seller-competitions-design.md)
+// ============================================================================
+
+export const SellerCompetitionRecurrenceEnum = z.enum(["NENHUMA", "SEMANAL", "MENSAL"], {
+	required_error: "Recorrência da competição não informada.",
+	invalid_type_error: "Tipo não válido para a recorrência da competição.",
+});
+export type TSellerCompetitionRecurrenceEnum = z.infer<typeof SellerCompetitionRecurrenceEnum>;
+
+export const SellerCompetitionParticipantScopeEnum = z.enum(["TODOS_ATIVOS", "SELECIONADOS"], {
+	required_error: "Escopo de participantes não informado.",
+	invalid_type_error: "Tipo não válido para o escopo de participantes.",
+});
+export type TSellerCompetitionParticipantScopeEnum = z.infer<typeof SellerCompetitionParticipantScopeEnum>;
+
+export const SellerCompetitionIdentityDisplayEnum = z.enum(["NOMINAL", "ANONIMA"], {
+	required_error: "Exibição de identidade não informada.",
+	invalid_type_error: "Tipo não válido para a exibição de identidade.",
+});
+export type TSellerCompetitionIdentityDisplayEnum = z.infer<typeof SellerCompetitionIdentityDisplayEnum>;
+
+export const SellerCompetitionValueDisplayEnum = z.enum(["VALORES", "SO_PONTOS"], {
+	required_error: "Exibição de valores não informada.",
+	invalid_type_error: "Tipo não válido para a exibição de valores.",
+});
+export type TSellerCompetitionValueDisplayEnum = z.infer<typeof SellerCompetitionValueDisplayEnum>;
+
+export const SellerCompetitionNotificationStatusEnum = z.enum(["ENVIADA", "FALHOU", "PULADA"], {
+	required_error: "Status do envio não informado.",
+	invalid_type_error: "Tipo não válido para o status do envio.",
+});
+export type TSellerCompetitionNotificationStatusEnum = z.infer<typeof SellerCompetitionNotificationStatusEnum>;
+
+/** Catálogo de métricas (lib/seller-competitions/metrics.ts). Vive só no Zod: entra no jsonb `criterios`. */
+export const SellerCompetitionMetricEnum = z.enum(
+	["VALOR_VENDIDO", "QUANTIDADE_VENDAS", "TICKET_MEDIO", "NOVOS_CLIENTES", "VENDAS_IDENTIFICADAS", "ATINGIMENTO_META"],
+	{
+		required_error: "Métrica do critério não informada.",
+		invalid_type_error: "Tipo não válido para a métrica do critério.",
+	},
+);
+export type TSellerCompetitionMetricEnum = z.infer<typeof SellerCompetitionMetricEnum>;
+
+export const SellerCompetitionPrizeTypeEnum = z.enum(["POSICAO", "PONTUACAO_MINIMA"], {
+	required_error: "Tipo da premiação não informado.",
+	invalid_type_error: "Tipo não válido para o tipo da premiação.",
+});
+export type TSellerCompetitionPrizeTypeEnum = z.infer<typeof SellerCompetitionPrizeTypeEnum>;

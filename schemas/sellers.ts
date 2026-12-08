@@ -18,6 +18,10 @@ export const SellerSchema = z.object({
 			invalid_type_error: "Tipo não válido para a senha do operador do vendedor.",
 		})
 		.default("0000"),
+	// Opt-out do ranking das competições no WhatsApp pessoal (docs/seller-competitions-design.md §10).
+	recebeRankingWhatsapp: z
+		.boolean({ invalid_type_error: "Tipo não válido para o recebimento do ranking por WhatsApp." })
+		.default(true),
 	dataInsercao: z
 		.string({
 			required_error: "Data de inserção do vendedor não informada.",

@@ -229,6 +229,20 @@ export const OrganizationDefaultsSchema = z.object({
 					creditoContaId: null,
 					creditoContaKey: null,
 				}),
+			// Prêmio em dinheiro de competição de vendedores (docs/seller-competitions-design.md §8).
+			premiacoes: z
+				.object({
+					debitoContaId: z.string({ invalid_type_error: "Tipo não válido para a conta de débito padrão de premiações." }).nullable(),
+					debitoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de débito padrão de premiações." }).nullable(),
+					creditoContaId: z.string({ invalid_type_error: "Tipo não válido para a conta de crédito padrão de premiações." }).nullable(),
+					creditoContaKey: z.string({ invalid_type_error: "Tipo não válido para a chave da conta de crédito padrão de premiações." }).nullable(),
+				})
+				.default({
+					debitoContaId: null,
+					debitoContaKey: null,
+					creditoContaId: null,
+					creditoContaKey: null,
+				}),
 		}),
 	}),
 	pagamentos: z.object({

@@ -351,6 +351,12 @@ export const DEFAULT_ORGANIZATION_CONFIGURATION_DEFAULTS: TOrganizationDefaults 
 				creditoContaId: null,
 				creditoContaKey: null,
 			},
+			premiacoes: {
+				debitoContaId: null,
+				debitoContaKey: null,
+				creditoContaId: null,
+				creditoContaKey: null,
+			},
 			perdasEstoque: {
 				debitoContaId: null,
 				debitoContaKey: null,
