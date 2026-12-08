@@ -1034,6 +1034,11 @@ export const AppRoutes = [
 		description: "Painel de acompanhamento e gestão das metas de vendas.",
 	},
 	{
+		path: "/dashboard/management/competitions",
+		title: "Competições",
+		description: "Competições entre vendedores: ranking ao vivo, prêmios e envio semanal no WhatsApp.",
+	},
+	{
 		path: "/dashboard/conversations",
 		title: "Conversas",
 		description: "Caixa de entrada do atendimento com os clientes.",

@@ -42,6 +42,14 @@ export function GeneralBlock({ seller, updateSeller, avatarHolder, updateAvatar 
 					placeholder="Preencha aqui o telefone do vendedor..."
 					handleChange={(value) => updateSeller({ telefone: formatToPhone(value) })}
 				/>
+				<CheckboxInput
+					labelTrue="RECEBE O RANKING DAS COMPETIÇÕES NO WHATSAPP"
+					labelFalse="RECEBE O RANKING DAS COMPETIÇÕES NO WHATSAPP"
+					description="Desmarque se o vendedor não quer as mensagens. Ele continua concorrendo e vê o ranking no app."
+					checked={seller.recebeRankingWhatsapp ?? true}
+					justify="justify-start"
+					handleChange={(value) => updateSeller({ recebeRankingWhatsapp: value })}
+				/>
 				<TextInput
 					label="EMAIL"
 					value={seller.email || ""}

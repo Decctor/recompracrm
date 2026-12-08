@@ -213,7 +213,7 @@ async function sendRankingMessages({ competition, period, kind, reference, rows 
 	if (!organization) return EMPTY_SUMMARY("Organização não encontrada.");
 	// A mensagem sai pelo número da plataforma, por conta dela: só para quem tem acesso.
 	if (!resolveOrganizationSubscriptionAccess(organization).active) return EMPTY_SUMMARY("Organização sem assinatura ativa.");
-	if (rows.length === 0 || rows.every((row) => row.pontuacao <= 0)) return EMPTY_SUMMARY("Ninguém pontuou no período.");
+	if (rows.every((row) => row.pontuacao <= 0)) return EMPTY_SUMMARY("Ninguém pontuou no período.");
 
 	const sender = getPlatformWhatsappSender();
 	if (!sender) return EMPTY_SUMMARY("O envio por WhatsApp da plataforma não está configurado.");
