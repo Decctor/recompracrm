@@ -500,6 +500,31 @@
 	--color-destructive-surface-foreground: var(--destructive-surface-foreground);
 	--color-success-surface: var(--success-surface);
 	--color-success-surface-foreground: var(--success-surface-foreground);
+	/* Tons por tipo de benefício de cupom (DESIGN.md §2, "Tons de benefício"). */
+	--color-benefit-frete: var(--benefit-frete);
+	--color-benefit-frete-foreground: var(--benefit-frete-foreground);
+	--color-benefit-frete-surface: var(--benefit-frete-surface);
+	--color-benefit-frete-surface-foreground: var(--benefit-frete-surface-foreground);
+	--color-benefit-percentual: var(--benefit-percentual);
+	--color-benefit-percentual-foreground: var(--benefit-percentual-foreground);
+	--color-benefit-percentual-surface: var(--benefit-percentual-surface);
+	--color-benefit-percentual-surface-foreground: var(--benefit-percentual-surface-foreground);
+	--color-benefit-desconto: var(--benefit-desconto);
+	--color-benefit-desconto-foreground: var(--benefit-desconto-foreground);
+	--color-benefit-desconto-surface: var(--benefit-desconto-surface);
+	--color-benefit-desconto-surface-foreground: var(--benefit-desconto-surface-foreground);
+	--color-benefit-preco: var(--benefit-preco);
+	--color-benefit-preco-foreground: var(--benefit-preco-foreground);
+	--color-benefit-preco-surface: var(--benefit-preco-surface);
+	--color-benefit-preco-surface-foreground: var(--benefit-preco-surface-foreground);
+	--color-benefit-quantidade: var(--benefit-quantidade);
+	--color-benefit-quantidade-foreground: var(--benefit-quantidade-foreground);
+	--color-benefit-quantidade-surface: var(--benefit-quantidade-surface);
+	--color-benefit-quantidade-surface-foreground: var(--benefit-quantidade-surface-foreground);
+	--color-benefit-brinde: var(--benefit-brinde);
+	--color-benefit-brinde-foreground: var(--benefit-brinde-foreground);
+	--color-benefit-brinde-surface: var(--benefit-brinde-surface);
+	--color-benefit-brinde-surface-foreground: var(--benefit-brinde-surface-foreground);
 	--radius-sm: calc(var(--radius) * 0.6);
 	--radius-md: calc(var(--radius) * 0.8);
 	--radius-lg: var(--radius);
@@ -561,6 +586,34 @@
 	--destructive-surface-foreground: #b42318;
 	--success-surface: #eafaf0;
 	--success-surface-foreground: #15803d;
+
+	/* Tons de benefício de cupom: um por `beneficioTipo`, com os mesmos quatro papéis dos tons
+	   semânticos. Pintam a faixa de cupons em destaque da loja digital, que precisa se distinguir
+	   por tipo e conviver com a cor primária de qualquer organização. */
+	--benefit-frete: #15803d;
+	--benefit-frete-foreground: #ffffff;
+	--benefit-frete-surface: #e3f4e8;
+	--benefit-frete-surface-foreground: #14532d;
+	--benefit-percentual: #c2410c;
+	--benefit-percentual-foreground: #ffffff;
+	--benefit-percentual-surface: #fdeadf;
+	--benefit-percentual-surface-foreground: #7c2d12;
+	--benefit-desconto: #ffb900;
+	--benefit-desconto-foreground: #171717;
+	--benefit-desconto-surface: #fff3cc;
+	--benefit-desconto-surface-foreground: #7a5117;
+	--benefit-preco: #24549c;
+	--benefit-preco-foreground: #ffffff;
+	--benefit-preco-surface: #e7eef8;
+	--benefit-preco-surface-foreground: #1a3d7a;
+	--benefit-quantidade: #6941c6;
+	--benefit-quantidade-foreground: #ffffff;
+	--benefit-quantidade-surface: #efe9fb;
+	--benefit-quantidade-surface-foreground: #42307d;
+	--benefit-brinde: #be185d;
+	--benefit-brinde-foreground: #ffffff;
+	--benefit-brinde-surface: #fce7f0;
+	--benefit-brinde-surface-foreground: #831843;
 }
 
 .dark {
@@ -610,6 +663,31 @@
 	--destructive-surface-foreground: #fca5a5;
 	--success-surface: #0d2417;
 	--success-surface-foreground: #4ade80;
+
+	--benefit-frete: #15803d;
+	--benefit-frete-foreground: #ffffff;
+	--benefit-frete-surface: #0d2417;
+	--benefit-frete-surface-foreground: #4ade80;
+	--benefit-percentual: #c2410c;
+	--benefit-percentual-foreground: #ffffff;
+	--benefit-percentual-surface: #2b1408;
+	--benefit-percentual-surface-foreground: #fdba8c;
+	--benefit-desconto: #ffb900;
+	--benefit-desconto-foreground: #171717;
+	--benefit-desconto-surface: #2a1f06;
+	--benefit-desconto-surface-foreground: #f5cf52;
+	--benefit-preco: #24549c;
+	--benefit-preco-foreground: #ffffff;
+	--benefit-preco-surface: #10203a;
+	--benefit-preco-surface-foreground: #9dbcea;
+	--benefit-quantidade: #6941c6;
+	--benefit-quantidade-foreground: #ffffff;
+	--benefit-quantidade-surface: #1d1436;
+	--benefit-quantidade-surface-foreground: #c4b5fd;
+	--benefit-brinde: #be185d;
+	--benefit-brinde-foreground: #ffffff;
+	--benefit-brinde-surface: #2d0f1c;
+	--benefit-brinde-surface-foreground: #f9a8d4;
 }
 
 /* Sonner: mantém posição estável no hover (pausa o timer, sem "subir") */

@@ -1,5 +1,6 @@
 "use client";
 
+import { getShopHighlightIssue } from "@/lib/coupons/shop-featured";
 import TextareaInput from "@/components/Inputs/TextareaInput";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { CircleAlert } from "lucide-react";
@@ -22,7 +23,11 @@ export default function StageReview() {
 	const channels = [
 		coupon.resgatePermitirViaPos ? "PDV" : null,
 		coupon.resgatePermitirViaPontoInteracao ? "Ponto de interação" : null,
-		coupon.resgatePermitirViaLojaDigital ? "Loja digital" : null,
+		coupon.resgatePermitirViaLojaDigital
+			? coupon.destaqueLojaDigital && !getShopHighlightIssue(coupon, state.couponAudiences.filter((a) => !a.deletar).length)
+				? "Loja digital (em destaque na página inicial)"
+				: "Loja digital"
+			: null,
 	].filter(Boolean);
 
 	const audience =

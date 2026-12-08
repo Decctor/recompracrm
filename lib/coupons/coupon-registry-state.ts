@@ -39,6 +39,7 @@ export function mapCouponToState(coupon: TGetCouponsOutputById): TCouponState {
 			resgatePermitirViaPos: coupon.resgatePermitirViaPos,
 			resgatePermitirViaPontoInteracao: coupon.resgatePermitirViaPontoInteracao,
 			resgatePermitirViaLojaDigital: coupon.resgatePermitirViaLojaDigital,
+			destaqueLojaDigital: coupon.destaqueLojaDigital,
 		},
 		couponTargets: coupon.alvos.map((target) => ({
 			id: target.id,
@@ -137,6 +138,7 @@ export function buildCouponSectionUpdateInput({
 					resgatePermitirViaPos: draft.resgatePermitirViaPos,
 					resgatePermitirViaPontoInteracao: draft.resgatePermitirViaPontoInteracao,
 					resgatePermitirViaLojaDigital: draft.resgatePermitirViaLojaDigital,
+					destaqueLojaDigital: draft.destaqueLojaDigital,
 				}
 			: {}),
 		// As condições de carrinho (modalidade, primeira compra, valor/quantidade mínimos) moram com

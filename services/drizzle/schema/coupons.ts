@@ -77,6 +77,10 @@ export const coupons = newTable(
 		resgatePermitirViaPontoInteracao: boolean("resgate_permitir_via_ponto_interacao").notNull().default(true),
 		// Loja digital é autoatendimento: cupons MANUAL aparecem nela apenas como aviso (resgate no balcão).
 		resgatePermitirViaLojaDigital: boolean("resgate_permitir_via_loja_digital").notNull().default(true),
+		// Divulgação na página inicial da loja digital (faixa acima do cardápio). Só aparece quando o
+		// cupom também está ao alcance do público ali: GLOBAL, sem audiência, AUTOMATICA, resgatável
+		// na loja e aplicável ao que a loja vende — ver `selectShopFeaturedCoupons`.
+		destaqueLojaDigital: boolean("destaque_loja_digital").notNull().default(false),
 
 		autorId: varchar("autor_id", { length: 255 }).references(() => users.id, { onDelete: "set null" }),
 		dataInsercao: timestamp("data_insercao").defaultNow().notNull(),

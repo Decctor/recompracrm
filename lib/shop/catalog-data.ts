@@ -1,3 +1,4 @@
+import { getShopFeaturedCoupons } from "@/lib/coupons/shop-featured-data";
 import { sortGroupsByChannelOrder, sortProductsByChannelOrder } from "@/lib/products/sales-channels";
 import { loadChannelState } from "@/lib/products/sales-channels-store";
 import { getShopAvailability } from "@/lib/shop/availability";
@@ -77,6 +78,9 @@ export async function getShopCatalogData(orgId: string) {
 		channelState?.channel.ordemGrupos ?? [],
 	);
 
+	// Depois do catálogo porque o alcance de cada cupom depende do que a loja vende.
+	const featuredCoupons = await getShopFeaturedCoupons({ orgId, configuracoes, products: catalogProducts });
+
 	const featuredProducts = orderProductsByIds(catalogProducts, configuracoes.produtos.destaqueIds);
 	const mostOrderedProducts = orderProductsByIds(catalogProducts, mostOrderedIds);
 
@@ -106,6 +110,7 @@ export async function getShopCatalogData(orgId: string) {
 		groups,
 		products: sortProductsByChannelOrder(catalogProducts, channelState?.channel.ordemProdutos ?? []),
 		blocks,
+		featuredCoupons,
 	};
 }
 export type TShopCatalogData = Awaited<ReturnType<typeof getShopCatalogData>>;

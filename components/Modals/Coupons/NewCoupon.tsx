@@ -78,7 +78,11 @@ export default function NewCoupon({ closeModal, callbacks }: NewCouponProps) {
 			{state.coupon.escopo === "GLOBAL" ? (
 				<CouponAudienceBlock couponAudiences={state.couponAudiences} addCouponAudience={addCouponAudience} removeCouponAudience={removeCouponAudience} />
 			) : null}
-			<CouponValidityAndLimitsBlock coupon={state.coupon} updateCoupon={updateCoupon} />
+			<CouponValidityAndLimitsBlock
+				coupon={state.coupon}
+				updateCoupon={updateCoupon}
+				audiencesCount={state.couponAudiences.filter((audience) => !audience.deletar).length}
+			/>
 		</ResponsiveMenu>
 	);
 }

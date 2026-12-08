@@ -174,6 +174,12 @@ export const CouponSchema = z.object({
 			invalid_type_error: "Tipo não válido para a permissão de resgate via loja digital.",
 		})
 		.default(true),
+	destaqueLojaDigital: z
+		.boolean({
+			required_error: "Destaque na loja digital não informado.",
+			invalid_type_error: "Tipo não válido para o destaque na loja digital.",
+		})
+		.default(false),
 	autorId: z
 		.string({
 			required_error: "ID do autor do cupom não informado.",
@@ -257,6 +263,7 @@ export const CAMPAIGN_INLINE_COUPON_DEFAULTS = {
 	resgatePermitirViaPos: true,
 	resgatePermitirViaPontoInteracao: true,
 	resgatePermitirViaLojaDigital: true,
+	destaqueLojaDigital: false,
 } as const satisfies Partial<TCoupon>;
 
 export const CouponTargetSchema = z

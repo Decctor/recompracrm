@@ -58,6 +58,7 @@ export function useInternalCouponState({ initialState }: TUseInternalCouponState
 				resgatePermitirViaPos: initialState?.coupon?.resgatePermitirViaPos ?? true,
 				resgatePermitirViaPontoInteracao: initialState?.coupon?.resgatePermitirViaPontoInteracao ?? true,
 				resgatePermitirViaLojaDigital: initialState?.coupon?.resgatePermitirViaLojaDigital ?? true,
+				destaqueLojaDigital: initialState?.coupon?.destaqueLojaDigital ?? false,
 			},
 			couponTargets: initialState?.couponTargets ?? [],
 			couponAudiences: initialState?.couponAudiences ?? [],

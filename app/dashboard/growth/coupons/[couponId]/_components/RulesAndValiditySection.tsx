@@ -23,7 +23,12 @@ export default function CouponRulesAndValiditySection({ coupon, callbacks }: Cou
 				<Section.Title>REGRAS, LIMITES E VIGÊNCIA</Section.Title>
 			</Section.Header>
 			<Section.Body>
-				<CouponValidityAndLimitsBlock embedded coupon={editor.state.coupon} updateCoupon={editor.updateCoupon} />
+				<CouponValidityAndLimitsBlock
+					embedded
+					coupon={editor.state.coupon}
+					updateCoupon={editor.updateCoupon}
+					audiencesCount={editor.state.couponAudiences.filter((audience) => !audience.deletar).length}
+				/>
 				<SectionApplyBar isDirty={editor.isDirty} isPending={editor.isPending} onApply={editor.apply} onDiscard={editor.discard} />
 			</Section.Body>
 		</Section.Root>
