@@ -38,16 +38,17 @@ const SAMPLE = {
 	periodLabel: "01/12 a 07/12",
 	position: "2º lugar de 6",
 	points: "184 pts",
-	highlight: "Faltam 12 pts para subir uma posição.",
+	highlight: "Faltam 28 pts para subir uma posição.",
 	linkCode: "AB12CD34",
 };
-const SAMPLE_ROWS: TStandingViewRow[] = [212, 184, 150, 97, 60, 12].map((pontuacao, index) => ({
+const SAMPLE_POINTS = [212, 184, 150, 97, 60, 12];
+const SAMPLE_ROWS: TStandingViewRow[] = SAMPLE_POINTS.map((pontuacao, index) => ({
 	vendedorId: index === 1 ? "amostra" : null,
 	nome: index === 1 ? "Maria Souza" : null,
 	avatarUrl: null,
 	posicao: index + 1,
 	pontuacao,
-	pontosParaProxima: null,
+	pontosParaProxima: index > 0 ? SAMPLE_POINTS[index - 1] - pontuacao : null,
 	metricas: null,
 	premiacaoDescricao: null,
 	premiacaoValor: null,

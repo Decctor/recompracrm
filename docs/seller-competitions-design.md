@@ -263,9 +263,16 @@ Sem cota — o CLAUDE.md proíbe limites de uso; o custo da Meta é absorvido.
   Botão URL `https://recompracrm.com.br/redirects?link={{1}}` com o código do link do vendedor.
   Registrar com `npx tsx scripts/create-seller-ranking-template.ts` (mesma WABA e token do
   template de acesso do operador) e esperar a aprovação antes de ligar a rotina.
-- Cabeçalho 1200×628 (`ranking-header.tsx`, satori): identidade da loja à esquerda, placar à
-  direita com o pódio e a linha de quem recebe destacada (`selectCompactStandingRows`). Só
-  pontos, nunca R$: a imagem é encaminhável. Enviada como **mídia (`id`)**, nunca URL pública.
+- Cabeçalho 1200×628 (`ranking-header.tsx`, satori), desenhado para o tamanho em que é visto:
+  no balão do WhatsApp a imagem tem ~300pt de largura, então 1px vira ~0,25pt e texto abaixo de
+  ~30px fica ilegível. Uma coisa só é grande — **a posição de quem recebe** ("6º", "lugar de 7",
+  os pontos e uma frase curta: "a 92,5 pts do 5º", "PREMIADO", "NA LIDERANÇA"). Ao lado, o placar
+  com no máximo quatro linhas (`selectCompactStandingRows(rows, 4)`: os quatro primeiros, ou o
+  pódio, reticências e a linha de quem recebe, que diz "Você"); nomes encurtados para primeiro e
+  último. Loja, competição e período, que o texto da mensagem já repete, ficam numa faixa
+  discreta no topo; a assinatura da RecompraCRM num canto (o rodapé do template já a traz).
+  Só pontos, nunca R$ — nem a descrição do prêmio, texto livre que pode citar valor: a imagem é
+  encaminhável. Enviada como **mídia (`id`)**, nunca URL pública.
 - **Rotina horária** (`/api/cron/seller-competitions`, minuto 7):
   1. sincroniza os períodos de cada competição publicada;
   2. **apura** o período encerrado na `hora` do dia seguinte ao último dia (folga para as
