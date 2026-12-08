@@ -2,6 +2,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
+import { withKeyedSlotChildren } from "./slot-children";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -395,6 +396,7 @@ function SidebarMenuButton({
 	size = "default",
 	tooltip,
 	className,
+	children,
 	...props
 }: React.ComponentProps<"button"> & {
 	asChild?: boolean;
@@ -412,7 +414,9 @@ function SidebarMenuButton({
 			data-active={isActive}
 			className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
 			{...props}
-		/>
+		>
+			{asChild ? withKeyedSlotChildren(children) : children}
+		</Comp>
 	);
 
 	if (!tooltip) {
@@ -529,6 +533,7 @@ function SidebarMenuSubButton({
 	size = "md",
 	isActive = false,
 	className,
+	children,
 	...props
 }: React.ComponentProps<"a"> & {
 	asChild?: boolean;
@@ -548,7 +553,9 @@ function SidebarMenuSubButton({
 				className,
 			)}
 			{...props}
-		/>
+		>
+			{asChild ? withKeyedSlotChildren(children) : children}
+		</Comp>
 	);
 }
 

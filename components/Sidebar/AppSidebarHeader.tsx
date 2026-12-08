@@ -66,7 +66,7 @@ export default function AppSidebarHeader({ sessionUserOrg, user, mode = "app" }:
 					) : sessionUserOrg ? (
 						<div className="flex w-full items-center gap-2 self-center group-data-[collapsible=icon]:justify-center">
 							<div className="relative h-8 w-8 shrink-0 self-center overflow-hidden rounded-lg">
-								<Image src={sessionUserOrg.logoUrl ?? LogoIcon} alt={sessionUserOrg.nome} fill className="object-cover" />
+								<Image src={sessionUserOrg.logoUrl ?? LogoIcon} alt={sessionUserOrg.nome} fill sizes="32px" className="object-cover" />
 							</div>
 							<div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
 								<span className="truncate font-medium">{sessionUserOrg.nome}</span>
@@ -115,6 +115,7 @@ export default function AppSidebarHeader({ sessionUserOrg, user, mode = "app" }:
 										src={isAdminMode ? LogoIcon : (currentOrg?.logoUrl ?? LogoIcon)}
 										alt={isAdminMode ? "Admin" : (currentOrg?.nome ?? "Organização")}
 										fill
+										sizes="32px"
 										className="object-cover"
 									/>
 								</div>
@@ -150,7 +151,7 @@ export default function AppSidebarHeader({ sessionUserOrg, user, mode = "app" }:
 									>
 										<div className="flex items-center gap-2 w-full">
 											<div className="relative w-6 h-6 min-w-6 min-h-6 rounded-md overflow-hidden">
-												<Image src={membership.organizacao.logoUrl ?? LogoIcon} alt={membership.organizacao.nome} fill />
+												<Image src={membership.organizacao.logoUrl ?? LogoIcon} alt={membership.organizacao.nome} fill sizes="24px" />
 											</div>
 											<span className="flex-1 truncate">{membership.organizacao.nome}</span>
 											{isActive && <Check className="size-4 text-foreground" />}
