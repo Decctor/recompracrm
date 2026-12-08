@@ -1,6 +1,6 @@
 # Competições de Vendedores — Modelo, Apuração e Ranking por WhatsApp
 
-> Status: **v1 — proposta com decisões de produto fechadas; nada implementado.**
+> Status: **v1 implementada** (ver §13 para o mapa dos arquivos e os passos de deploy).
 > Decisões: (1) entra no plano base; (2) uma competição vigente por organização;
 > (3) prêmio em dinheiro vira conta a pagar quando a organização tem ERP; (4) metas e
 > competições ficam separadas — a meta entra na competição só como métrica.
@@ -174,8 +174,10 @@ concorrentes desaparece.
 Rejeitados: normalização pelo líder ou z-score (opaco — ninguém sabe o que fazer para subir) e
 soma de posições/Borda (boa estatística, péssima motivação).
 
-**Empate:** mesma pontuação, mesma posição. Prêmio de posição empatado é decidido pelo gestor
-na apuração; o sistema não divide prêmio sozinho.
+**Empate:** mesma pontuação, mesma posição (ordem 1, 1, 3). **Cada empatado leva o prêmio da
+posição.** A regra é automática porque a apuração roda sozinha; o gestor que não pretende pagar
+um prêmio cancela a transação dele no financeiro. Sem pontos, sem prêmio. Prêmios por posição e
+por pontuação mínima se somam na mesma linha.
 
 ## 7. Catálogo de métricas v1
 
@@ -185,18 +187,20 @@ na apuração; o sistema não divide prêmio sozinho.
 
 | Métrica | Definição | Parâmetro de proteção |
 |---|---|---|
-| `VALOR_VENDIDO` | Σ `valorTotal` | `canaisIds` |
+| `VALOR_VENDIDO` | Σ `valorTotal` | — |
 | `QUANTIDADE_VENDAS` | contagem | `valorMinimoVenda` (senão uma venda vira três) |
 | `TICKET_MEDIO` | Σ valor ÷ contagem | `minimoVendas` (senão uma venda grande sozinha vence) |
 | `NOVOS_CLIENTES` | clientes cuja `primeiraCompraId` é venda do vendedor no período | `valorMinimoVenda` da primeira compra |
-| `VENDAS_IDENTIFICADAS` | vendas com `clienteId` | — |
+| `VENDAS_IDENTIFICADAS` | vendas com `clienteId` | `valorMinimoVenda` |
 | `ATINGIMENTO_META` | % de `goals_sellers.objetivoValor` rateada ao período | — |
 
 `VENDAS_IDENTIFICADAS` é a métrica estratégica: faz o balcão cadastrar o cliente, e é com cliente
-identificado que cashback, campanhas e RFM funcionam. O modelo pronto "Ranking semanal" vem com
-faturamento + novos clientes + vendas identificadas.
+identificado que cashback, campanhas e RFM funcionam.
 
-v2: produtos em foco (`sale_items`), reativações (cliente em segmento de risco que comprou),
+A venda conta para `sales.vendedorId` (quem vendeu), nunca para `operadorVendedorId` (quem
+registrou no caixa).
+
+v2: filtro por canal (`canaisIds`), produtos em foco (`sale_items`), reativações (cliente em segmento de risco que comprou),
 recompra na carteira (`client_seller_references`), tarefas da Rotina do Vendedor.
 
 ## 8. Prêmio em dinheiro e Financeiro (decisão 3)
@@ -213,8 +217,9 @@ Na apuração, para cada resultado premiado em dinheiro, na mesma transação:
 2. Contas por um novo bloco padrão `lancamentosPadrao.premiacoes`, resolvido por
    `resolveAccountingDefaultAccountIds` como os demais: débito `despesas_comerciais` (6.3),
    crédito `contas_pagar` (2.2). A organização pode trocar nas configurações contábeis.
-3. `financial_transactions` `SAIDA`, pendente, `dataPrevisao` escolhida pelo gestor na apuração
-   (padrão: 5 dias), método padrão PIX.
+3. `financial_transactions` `SAIDA`, pendente, `dataPrevisao` = apuração + 5 dias
+   (`PRIZE_PAYMENT_FORECAST_DAYS`), na conta financeira PIX padrão da organização. A apuração é
+   automática, então não há tela para escolher a data; o financeiro edita a previsão.
 4. `seller_competition_results.lancamentoContabilId` aponta para o lançamento — mesmo sentido de
    `purchases.lancamento_contabil_id`.
 
@@ -251,21 +256,36 @@ se recupera e o comprimento do nome já entrega a pessoa.
 (`resolveOrganizationSubscriptionAccess` — em teste ou pagante). Organização bloqueada não recebe.
 Sem cota — o CLAUDE.md proíbe limites de uso; o custo da Meta é absorvido.
 
-- Template novo no número da plataforma, `recompracrm_ranking_vendedor`, categoria esperada
-  MARKETING. Cabeçalho: imagem na identidade da loja (logo e cores, como o acesso de operador).
-  Corpo: nome, loja, posição, pontos e **distância para a próxima posição** ("faltam 120 pts
-  para o 2º lugar"). Precisa ser aprovado na WABA da plataforma antes do deploy.
-- Imagem enviada como **mídia (`id`)**, nunca URL pública: é dado de desempenho de uma pessoa
-  (mesmo motivo da senha).
-- **Quando:** no `diaSemana`/`hora` configurados (padrão segunda, 9h no fuso da operação), com a
-  semana fechada anterior. Em competição mais longa que a semana, a mensagem é **parcial**; o
-  resultado final só sai na apuração.
-- **Apuração:** automática 48 h depois do fim do período (integrações sincronizam com atraso).
-  Se houver prêmio, o cron prepara e o gestor confirma "apurar e divulgar"; sem prêmio, o cron
-  apura sozinho. A mensagem de resultado (`referencia = RESULTADO`) sai após a apuração.
-- **Pula** (registra `PULADA` com motivo): sem telefone discável, vendedor inativo,
-  `recebeRankingWhatsapp = false`, ou o time inteiro sem venda no período (como `shouldSkipReport`).
-- **Idempotência:** unique `(periodoId, vendedorId, referencia)`.
+- Template no número da plataforma, `recompracrm_ranking_vendedor`, categoria MARKETING,
+  parâmetros nomeados (`lib/seller-competitions/whatsapp-template.ts`). Um template para a
+  parcial e o resultado (muda `tipo_ranking`). Corpo: nome, competição, loja, período, posição,
+  pontos e **a frase de destaque** — distância para a próxima posição, liderança ou o prêmio.
+  Botão URL `https://recompracrm.com.br/redirects?link={{1}}` com o código do link do vendedor.
+  Registrar com `npx tsx scripts/create-seller-ranking-template.ts` (mesma WABA e token do
+  template de acesso do operador) e esperar a aprovação antes de ligar a rotina.
+- Cabeçalho 1200×628 (`ranking-header.tsx`, satori): identidade da loja à esquerda, placar à
+  direita com o pódio e a linha de quem recebe destacada (`selectCompactStandingRows`). Só
+  pontos, nunca R$: a imagem é encaminhável. Enviada como **mídia (`id`)**, nunca URL pública.
+- **Rotina horária** (`/api/cron/seller-competitions`, minuto 7):
+  1. sincroniza os períodos de cada competição publicada;
+  2. **apura** o período encerrado na `hora` do dia seguinte ao último dia (folga para as
+     integrações) — sozinha, sem confirmação do gestor — e manda o **resultado**
+     (`referencia = RESULTADO`). Apuração atrasada mais de 48 h ainda acontece, mas não manda
+     mensagem velha;
+  3. em períodos **maiores que uma semana** (mensal, período único longo), manda a **parcial** no
+     `diaSemana` a partir da `hora` (`referencia = PARCIAL:<dia>`), nunca no primeiro nem no
+     último dia. No semanal, o resultado já é a mensagem da semana.
+- "Apurar agora" na tela antecipa a mesma apuração para um período já encerrado e envia o
+  resultado em seguida.
+- **Pula** (registra `PULADA` com motivo): sem celular discável, `recebeRankingWhatsapp = false`.
+  Não manda nada quando ninguém pontuou.
+- **Idempotência:** a linha `(periodoId, vendedorId, referencia)` é reivindicada antes do envio
+  (nasce `FALHOU` e vira `ENVIADA` com o id da Meta), então rotina e botão cruzados não duplicam.
+
+**Página do vendedor:** o botão abre `/seller-ranking/<codigo>` pelo primitivo de links (tipo
+`RANKING_VENDEDOR`, um código por (competição, vendedor), `lib/seller-competitions/seller-link.ts`).
+O código é a credencial: diz quem está vendo, e o placar sai com o anonimato aplicado. Vendedor
+inativado ou competição cancelada fecha a página; o acesso é contado no `/redirects`.
 
 ## 11. Casos-limite
 
@@ -278,27 +298,41 @@ Sem cota — o CLAUDE.md proíbe limites de uso; o custo da Meta é absorvido.
 | Vendedor entrou no meio do período | Concorre em `TODOS_ATIVOS`; `ATINGIMENTO_META` torna isso justo. |
 | Cliente fantasma para inflar "novos" | Só conta com primeira compra confirmada (e valor mínimo opcional). |
 | Edição de regra com período aberto | Vale para o período aberto; os apurados têm a cópia em `regras`. |
-| Apuração refeita | Não existe. Erro de apuração se corrige cancelando o lançamento e ajustando o resultado à mão, com autor. |
+| Apuração refeita | Não existe. Prêmio errado se corrige cancelando a transação no financeiro. |
+| Rotina e "apurar agora" ao mesmo tempo | A apuração trava o período (`FOR UPDATE`); a segunda vê `JA_APURADO`. |
+| Edição que contradiz rodada apurada | Recusada: recorrência e início ficam travados depois da primeira apuração. |
 
 ## 12. Permissões e telas
 
 - Gerenciar competições e apurar: `resolveGoalPermissions` (mesmas permissões das metas — criar,
-  editar, excluir; apurar = editar). Vendedores vinculados a um membro
-  veem a visão do vendedor (anonimizada conforme a competição).
-- Tela em Equipe: competição vigente com ranking ao vivo, próximas agendadas, histórico de períodos
-  apurados com status de entrega dos prêmios.
-- Criação a partir de modelos ("Ranking semanal", "Campanha do mês"), editáveis.
+  editar, excluir; apurar, publicar, cancelar e entregar prêmio = editar). Pagar prêmio que está no
+  financeiro exige também `canEditFinances`.
+- Um membro vinculado a um vendedor (`usuarioVendedorId`), sem permissão de metas, vê a visão do
+  vendedor, anonimizada conforme a competição. Não há entrada na sidebar para ele (a sidebar usa a
+  capability `goals`); ele chega pela URL ou pelo link do WhatsApp.
+- Tela `/dashboard/management/competitions` (sidebar: Competições), duas abas:
+  - **Ranking:** placar do período (navegação entre rodadas), "apurar agora", editar, e as
+    rodadas apuradas com o estado da entrega de cada prêmio (marcar entregue / pagar).
+  - **Competições:** lista com publicar, cancelar e excluir rascunho.
+- Rascunho se exclui; publicada se cancela (histórico e prêmios ficam).
 
-## 13. Fases
+## 13. Implementação
 
-1. **Núcleo** — schema e invariante, catálogo de métricas testado, CRUD, ranking ao vivo,
-   apuração. `/api/sellers/stats/ranking` passa a usar o catálogo.
-2. **Envio semanal** — template, imagem personalizada, anonimato, log de envios.
-3. **Prêmios no Financeiro** — origem `PREMIACAO`, bloco padrão `premiacoes`, entrega pela
-   efetivação.
-4. **Visão do vendedor** — no app para o membro vinculado; para o vendedor que não é usuário
-   (a maioria no POI), página por link no botão da mensagem.
-5. **Métricas v2.**
+| Camada | Onde |
+|---|---|
+| Migrações | `drizzle/0180_seller_competitions_enums.sql` (enums e origem `PREMIACAO`, fora de transação) e `drizzle/0181_seller_competitions.sql` (tabelas, `btree_gist`, exclusão de vigência, `sellers.recebe_ranking_whatsapp`) |
+| Núcleo puro (testado) | `lib/seller-competitions/{calendar,periods,metrics,scoring,visibility,prize-delivery,schedule}.ts` — `npm run test:seller-competitions` |
+| Banco | `metrics-query.ts`, `standings.ts`, `period-sync.ts`, `settlement.ts`, `prize-accounting.ts`, `board.ts`, `management.ts` |
+| WhatsApp | `whatsapp-template.ts`, `ranking-header.tsx`, `notifications.ts`, `seller-link.ts`, `scripts/create-seller-ranking-template.ts` |
+| Rotas | `app/api/seller-competitions/{route,publish,cancel,settle,standings,history,prize-delivery}`, `app/api/cron/seller-competitions` |
+| Telas | `app/dashboard/management/competitions/`, `components/SellerCompetitions/`, `components/Modals/SellerCompetitions/`, `app/(external)/seller-ranking/[code]` |
+
+**Antes do deploy:** aplicar 0180 e depois 0181 (`npx tsx scripts/apply-sql-migration.ts <arquivo>`)
+e registrar o template na WABA da plataforma. Sem o template aprovado a rotina apura normalmente
+e os envios ficam registrados como `FALHOU`.
+
+Próximos passos: modelos prontos de competição na criação, `/api/sellers/stats/ranking` sobre o
+catálogo, entrada na sidebar para o vendedor vinculado, métricas v2.
 
 ## 14. Riscos a vigiar
 
