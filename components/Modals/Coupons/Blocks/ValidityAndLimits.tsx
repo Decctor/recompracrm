@@ -2,6 +2,7 @@ import CheckboxInput from "@/components/Inputs/CheckboxInput";
 import DateTimeInput from "@/components/Inputs/DateTimeInput";
 import NumberInput from "@/components/Inputs/NumberInput";
 import CouponBlockShell from "./BlockShell";
+import { getShopHighlightIssue } from "@/lib/coupons/shop-featured";
 import { formatDateForInputValue } from "@/lib/formatting";
 import type { TUseInternalCouponState } from "@/state-hooks/use-internal-coupon-state";
 import { CalendarClock } from "lucide-react";
@@ -9,9 +10,12 @@ import { CalendarClock } from "lucide-react";
 type CouponValidityAndLimitsBlockProps = {
 	coupon: TUseInternalCouponState["state"]["coupon"];
 	updateCoupon: TUseInternalCouponState["updateCoupon"];
+	/** Audiências ativas (tags/RFM): cupom com público restrito não vai para a vitrine. */
+	audiencesCount?: number;
 	embedded?: boolean;
 };
-export default function CouponValidityAndLimitsBlock({ coupon, updateCoupon, embedded }: CouponValidityAndLimitsBlockProps) {
+export default function CouponValidityAndLimitsBlock({ coupon, updateCoupon, audiencesCount = 0, embedded }: CouponValidityAndLimitsBlockProps) {
+	const shopHighlightIssue = getShopHighlightIssue(coupon, audiencesCount);
 	return (
 		<CouponBlockShell embedded={embedded} title="VIGÊNCIA, LIMITES E RESGATE" icon={<CalendarClock className="h-4 min-h-4 w-4 min-w-4" />}>
 			<div className="w-full flex items-center gap-2 flex-col lg:flex-row">
@@ -87,6 +91,25 @@ export default function CouponValidityAndLimitsBlock({ coupon, updateCoupon, emb
 				<p className="text-xs text-amber-600 text-center">
 					A loja digital é autoatendimento: cupons de validação manual aparecem nela apenas como aviso, com resgate no balcão.
 				</p>
+			) : null}
+			{coupon.resgatePermitirViaLojaDigital ? (
+				<div className="w-full flex flex-col items-center gap-1">
+					<CheckboxInput
+						checked={coupon.destaqueLojaDigital}
+						labelTrue="DESTACAR NA PÁGINA INICIAL DA LOJA DIGITAL"
+						labelFalse="DESTACAR NA PÁGINA INICIAL DA LOJA DIGITAL"
+						handleChange={(value) => updateCoupon({ destaqueLojaDigital: value })}
+						justify="justify-center"
+					/>
+					{coupon.destaqueLojaDigital && shopHighlightIssue ? (
+						<p className="text-xs text-warning-surface-foreground text-center">{shopHighlightIssue}</p>
+					) : (
+						<p className="text-xs text-muted-foreground text-center">
+							Aparece numa faixa acima do cardápio enquanto estiver vigente e valer para o que a loja vende. O cliente escolhe o cupom
+							ao fechar o pedido.
+						</p>
+					)}
+				</div>
 			) : null}
 		</CouponBlockShell>
 	);

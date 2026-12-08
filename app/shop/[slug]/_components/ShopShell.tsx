@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import CartFloatingButton from "./CartFloatingButton";
 import CartSheet from "./CartSheet";
 import CatalogModeView from "./CatalogModeView";
+import FeaturedCouponsBanner from "./FeaturedCouponsBanner";
 import MenuModeView from "./MenuModeView";
 import ShopAvailabilityNotice from "./ShopAvailabilityNotice";
 import ShopHeader from "./ShopHeader";
@@ -21,6 +22,7 @@ export default function ShopShell() {
 		<div className="min-h-screen bg-background">
 			<ShopHeader />
 			<ShopAvailabilityNotice />
+			<FeaturedCouponsBanner />
 
 			<main className="pb-24">{catalog.shopSettings.modo === "CARDAPIO" ? <MenuModeView /> : <CatalogModeView />}</main>
 

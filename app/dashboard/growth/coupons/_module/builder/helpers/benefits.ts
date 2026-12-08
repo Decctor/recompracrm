@@ -1,5 +1,5 @@
 import type { TCouponBenefitTypeEnum } from "@/schemas/enums";
-import { BadgePercent, Coins, Layers, Tag, Gift, Truck } from "lucide-react";
+import { COUPON_BENEFIT_TONES } from "@/components/Coupons/benefit-tones";
 import type { ComponentType } from "react";
 
 /**
@@ -23,7 +23,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "Uma unidade de brinde",
 		description: "O cliente escolhe um produto entre os brindes permitidos. Adicionais são cobrados à parte.",
 		example: "Ex: escolha uma bebida grátis",
-		icon: Gift,
+		icon: COUPON_BENEFIT_TONES.BRINDE.icon,
 	},
 	{
 		id: "DESCONTO_PERCENTUAL",
@@ -31,7 +31,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "Uma % de desconto",
 		description: "Tira uma porcentagem do valor. Você pode limitar o teto em reais.",
 		example: "Ex: 10% de desconto, até R$ 50",
-		icon: BadgePercent,
+		icon: COUPON_BENEFIT_TONES.DESCONTO_PERCENTUAL.icon,
 	},
 	{
 		id: "DESCONTO_FIXO",
@@ -39,7 +39,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "Um valor fixo de desconto",
 		description: "Abate um valor fixo em reais da compra.",
 		example: "Ex: R$ 25 de desconto",
-		icon: Coins,
+		icon: COUPON_BENEFIT_TONES.DESCONTO_FIXO.icon,
 	},
 	{
 		id: "FRETE_GRATIS",
@@ -47,7 +47,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "A entrega sai de graça",
 		description: "A taxa de entrega do pedido não é cobrada. Vale no PDV e na loja digital, em pedidos com entrega.",
 		example: "Ex: frete grátis em compras acima de R$ 80",
-		icon: Truck,
+		icon: COUPON_BENEFIT_TONES.FRETE_GRATIS.icon,
 	},
 	{
 		id: "PRECO_FIXO",
@@ -55,7 +55,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "Um preço promocional por unidade",
 		description: "Define um preço único por unidade dos produtos escolhidos.",
 		example: "Ex: qualquer camiseta por R$ 39,90",
-		icon: Tag,
+		icon: COUPON_BENEFIT_TONES.PRECO_FIXO.icon,
 	},
 	{
 		id: "COMPRE_X_LEVE_Y",
@@ -63,7 +63,7 @@ export const BENEFIT_CARDS: TBenefitCard[] = [
 		tagline: "Leve X e pague Y",
 		description: "O cliente leva uma quantidade e paga por outra menor.",
 		example: "Ex: leve 3, pague 2",
-		icon: Layers,
+		icon: COUPON_BENEFIT_TONES.COMPRE_X_LEVE_Y.icon,
 	},
 ];
 

@@ -263,6 +263,28 @@ para achar o que importa. O mapeamento reusa a paleta existente em vez de abrir 
 Só dois estados usam cor quente (`ABERTO` em ouro, `CANCELADO` em vermelho), o que mantém a
 proporção 1:3 de âmbar mesmo com o select colorido.
 
+### Tons de benefício (cupons)
+
+Cada `beneficioTipo` de cupom tem um ícone e um tom, com os mesmos quatro papéis dos tons
+semânticos (tokens `--color-benefit-{tom}`, `-foreground`, `-surface`, `-surface-foreground`).
+Pintam a faixa de cupons em destaque da loja digital, que precisa distinguir o tipo de relance e
+conviver com a cor primária de qualquer organização — por isso o fundo é sempre o suave, e o sólido
+fica só no quadrado do ícone. Ícones e classes moram em `components/Coupons/benefit-tones.ts`; o
+builder de cupons lê os ícones de lá.
+
+| Tipo                  | Tom          | Sólido    | Superfície / texto    | Por quê                                                     |
+| --------------------- | ------------ | --------- | --------------------- | ----------------------------------------------------------- |
+| `FRETE_GRATIS`        | `frete`      | `#15803d` | `#e3f4e8` / `#14532d` | O "grátis" do varejo online; o Sucesso Forte do sistema      |
+| `DESCONTO_PERCENTUAL` | `percentual` | `#c2410c` | `#fdeadf` / `#7c2d12` | Laranja de liquidação, sem usar o vermelho de erro          |
+| `DESCONTO_FIXO`       | `desconto`   | `#ffb900` | `#fff3cc` / `#7a5117` | Dinheiro de volta é o mesmo momento do cashback: Ouro       |
+| `PRECO_FIXO`          | `preco`      | `#24549c` | `#e7eef8` / `#1a3d7a` | Etiqueta de preço; o Azul Primário                          |
+| `COMPRE_X_LEVE_Y`     | `quantidade` | `#6941c6` | `#efe9fb` / `#42307d` | Violeta: fala de quantidade, não de preço                   |
+| `BRINDE`              | `brinde`     | `#be185d` | `#fce7f0` / `#831843` | Magenta de presente                                         |
+
+Violeta, magenta e laranja existem **só** neste papel. Fora de um benefício de cupom eles continuam
+proibidos pela regra de fechamento da paleta. A cor nunca vem sozinha: o ícone e o texto dizem o
+tipo, a cor só confirma.
+
 ### Data visualization
 
 Five warm gold steps. Distinctive — most analytics tools default to cold blue/teal/red. The gold palette extends the brand identity into charts:
@@ -279,7 +301,7 @@ Five warm gold steps. Distinctive — most analytics tools default to cold blue/
 
 **The 1:3 amber-to-blue ratio.** In any viewport, amber should appear less often than blue. Blue can carry every primary CTA, every active state. Amber is the rarer moment — cashback, the second CTA, the loyalty highlight. Roughly 1 amber for every 3 blue elements keeps the hierarchy clear.
 
-**The palette closure rule.** These eleven tokens (plus chart palette) are the complete vocabulary. Introducing a new UI color requires updating DESIGN.md. No ad-hoc `text-green-500` or `bg-purple-100`.
+**The palette closure rule.** These eleven tokens (plus chart palette and the coupon benefit tones, which only paint coupon benefits) are the complete vocabulary. Introducing a new UI color requires updating DESIGN.md. No ad-hoc `text-green-500` or `bg-purple-100`.
 
 ---
 
