@@ -10,6 +10,7 @@ const getInitialState = (): TSellerState => ({
 		telefone: "",
 		email: "",
 		avatarUrl: "",
+		recebeRankingWhatsapp: true,
 		dataInsercao: new Date(),
 	},
 	avatarHolder: {

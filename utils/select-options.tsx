@@ -81,6 +81,7 @@ import {
 	Users,
 	PackageX,
 	ListChecks,
+	Trophy,
 } from "lucide-react";
 
 export const CommunityCourseStatusOptions: {
@@ -669,6 +670,16 @@ export const AccountingEntryOriginTypeOptions: {
 		colors: {
 			text: "text-cyan-600",
 			background: "bg-cyan-200",
+		},
+	},
+	{
+		id: 9,
+		label: "PREMIAÇÃO",
+		value: "PREMIACAO",
+		icon: <Trophy className="w-4 h-4" />,
+		colors: {
+			text: "text-amber-700",
+			background: "bg-amber-200",
 		},
 	},
 ];

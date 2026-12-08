@@ -351,6 +351,12 @@ export const DEFAULT_ORGANIZATION_CONFIGURATION_DEFAULTS: TOrganizationDefaults 
 				creditoContaId: null,
 				creditoContaKey: null,
 			},
+			premiacoes: {
+				debitoContaId: null,
+				debitoContaKey: null,
+				creditoContaId: null,
+				creditoContaKey: null,
+			},
 			perdasEstoque: {
 				debitoContaId: null,
 				debitoContaKey: null,
@@ -1026,6 +1032,11 @@ export const AppRoutes = [
 		path: "/dashboard/management/goals",
 		title: "Metas",
 		description: "Painel de acompanhamento e gestão das metas de vendas.",
+	},
+	{
+		path: "/dashboard/management/competitions",
+		title: "Competições",
+		description: "Competições entre vendedores: ranking ao vivo, prêmios e envio semanal no WhatsApp.",
 	},
 	{
 		path: "/dashboard/conversations",

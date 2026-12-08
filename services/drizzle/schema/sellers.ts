@@ -15,6 +15,8 @@ export const sellers = newTable("sellers", {
 	email: text("email"),
 	avatarUrl: text("avatar_url"),
 	senhaOperador: text("senha_operador").notNull().default("0000"),
+	// Opt-out do ranking das competições no WhatsApp pessoal (docs/seller-competitions-design.md §10).
+	recebeRankingWhatsapp: boolean("recebe_ranking_whatsapp").notNull().default(true),
 	dataInsercao: timestamp("data_insercao").defaultNow().notNull(),
 });
 export const sellerRelations = relations(sellers, ({ one }) => ({

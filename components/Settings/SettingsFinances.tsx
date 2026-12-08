@@ -27,6 +27,7 @@ const ACCOUNTING_ENTRY_KIND_LABELS = {
 	compras: "Compras",
 	perdasEstoque: "Perdas de Estoque",
 	taxasCanal: "Taxas de Canal",
+	premiacoes: "Premiações de Vendedores",
 } as const;
 type TAccountOption = { id: string; value: string; label: string };
 
@@ -209,6 +210,12 @@ export default function SettingsFinances({ membership }: SettingsFinancesProps) 
 							creditoContaId: null,
 							creditoContaKey: null,
 						},
+						premiacoes: contabilidade.lancamentosPadrao.premiacoes ?? {
+							debitoContaId: null,
+							debitoContaKey: null,
+							creditoContaId: null,
+							creditoContaKey: null,
+						},
 					},
 				},
 				pagamentos: organization.configuracao.defaults.pagamentos,
@@ -246,7 +253,7 @@ export default function SettingsFinances({ membership }: SettingsFinancesProps) 
 	const canEdit = membership.permissoes.empresa.editar;
 
 	function updateAccounting(
-		tipo: "vendas" | "compras" | "perdasEstoque" | "taxasCanal",
+		tipo: "vendas" | "compras" | "perdasEstoque" | "taxasCanal" | "premiacoes",
 		partial: Partial<TOrganizationDefaults["contabilidade"]["lancamentosPadrao"]["compras"]>,
 	) {
 		setDraft((current) =>
@@ -287,7 +294,7 @@ export default function SettingsFinances({ membership }: SettingsFinancesProps) 
 		>
 			<SettingsFormSection title="LANÇAMENTOS CONTÁBEIS PADRÃO" icon={<Calculator className="h-4 w-4" />}>
 				<p className="text-muted-foreground text-xs">Contas de débito e crédito usadas na geração automática de lançamentos.</p>
-				{(["vendas", "compras", "perdasEstoque", "taxasCanal"] as const).map((tipo) => {
+				{(["vendas", "compras", "perdasEstoque", "taxasCanal", "premiacoes"] as const).map((tipo) => {
 					const entry = draft.contabilidade.lancamentosPadrao[tipo];
 					return (
 						<div key={tipo} className="border-border bg-muted/20 flex flex-col gap-3 rounded-lg border p-4">

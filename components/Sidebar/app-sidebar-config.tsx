@@ -55,6 +55,7 @@ import {
 	UtensilsCrossed,
 	Wallet,
 	Palette,
+	Trophy,
 } from "lucide-react";
 
 export type TSidebarAccessContext = {
@@ -457,6 +458,14 @@ export const AppSidebarConfig: TSidebarConfigItemWithAccess[] = [
 				title: "Metas",
 				url: appRoutes.management.goals(),
 				icon: <Goal className="size-4" />,
+				items: null,
+			},
+			{
+				id: "competitions",
+				capability: "goals",
+				title: "Competições",
+				url: appRoutes.management.competitions(),
+				icon: <Trophy className="size-4" />,
 				items: null,
 			},
 			{

@@ -64,3 +64,4 @@ export * from "./campaign-events";
 
 export * from "./payment-charges";
 export * from "./subscription-manual-payments";
+export * from "./seller-competitions";

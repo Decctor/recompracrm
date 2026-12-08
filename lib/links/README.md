@@ -39,6 +39,12 @@ funcionando depois: QR impresso, botão de mensagem do WhatsApp, link mandado po
 
 O banco não muda: `tipo` é varchar e o `destino` é jsonb validado pelo Zod.
 
+`buildUrl` recebe também o `codigo` do link. Um destino que se autoriza pelo próprio código usa
+isso: `RANKING_VENDEDOR` leva a `/seller-ranking/<codigo>`, e a página resolve o código para saber
+qual vendedor está vendo (`lib/seller-competitions/seller-link.ts`). Revogar o link fecha a página.
+O código não é a única credencial ali: a página pede a senha de operador do vendedor uma vez por
+aparelho, porque um link de WhatsApp é encaminhável.
+
 ## A rota
 
 `GET /redirects?link=<codigo>` resolve pelo primitivo e responde **302** (nunca 301: o navegador

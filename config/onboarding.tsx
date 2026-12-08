@@ -162,6 +162,7 @@ export const RecompraCRMDefaultAccountingDefaults: {
 		perdasEstoque: { debitoKey: string; creditoKey: string };
 		taxasCanal: { debitoKey: string; creditoKey: string };
 		taxasCobranca: { debitoKey: string; creditoKey: string };
+		premiacoes: { debitoKey: string; creditoKey: string };
 	};
 } = {
 	lancamentosPadrao: {
@@ -179,6 +180,8 @@ export const RecompraCRMDefaultAccountingDefaults: {
 		perdasEstoque: { debitoKey: "perdas_estoque", creditoKey: "estoques" },
 		taxasCanal: { debitoKey: "despesas_comerciais", creditoKey: "contas_receber" },
 		taxasCobranca: { debitoKey: "despesas_financeiras", creditoKey: "contas_receber" },
+		// Prêmio em dinheiro de competição de vendedores: incentivo comercial a pagar ao vendedor.
+		premiacoes: { debitoKey: "despesas_comerciais", creditoKey: "contas_pagar" },
 	},
 };
 
@@ -356,6 +359,12 @@ export function buildOrganizationAccountingDefaults(accountIdsByKey: Map<string,
 				debitoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.debitoKey,
 				creditoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.creditoKey) ?? null,
 				creditoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.taxasCobranca.creditoKey,
+			},
+			premiacoes: {
+				debitoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.premiacoes.debitoKey) ?? null,
+				debitoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.premiacoes.debitoKey,
+				creditoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.premiacoes.creditoKey) ?? null,
+				creditoContaKey: RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.premiacoes.creditoKey,
 			},
 			perdasEstoque: {
 				debitoContaId: accountIdsByKey.get(RecompraCRMDefaultAccountingDefaults.lancamentosPadrao.perdasEstoque.debitoKey) ?? null,

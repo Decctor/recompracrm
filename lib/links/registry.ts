@@ -9,6 +9,8 @@ type TBuildLinkUrlParams<TType extends TLinkTypeEnum> = {
 	destino: TLinkDestinationOf<TType>;
 	/** Origem do app que está resolvendo (a do próprio request): o destino interno fica no mesmo ambiente. */
 	origin: string;
+	/** O próprio código, para destinos cuja página se autoriza pelo link (e morre com a revogação dele). */
+	codigo?: string | null;
 };
 
 type TLinkTypeDefinition<TType extends TLinkTypeEnum> = {
@@ -28,6 +30,12 @@ export const LINK_TYPES: { [TType in TLinkTypeEnum]: TLinkTypeDefinition<TType> 
 		buildUrl: ({ organizacaoId, destino, origin }) =>
 			organizacaoId ? `${origin}/point-of-interaction/${organizacaoId}/client-profile/${destino.clienteId}?mode=mobile` : null,
 	},
+	RANKING_VENDEDOR: {
+		label: "Ranking da competição de vendedores",
+		// A página lê o link de novo pelo código: o id do vendedor nunca vai na URL, e revogar o link
+		// fecha a página.
+		buildUrl: ({ codigo, origin }) => (codigo ? `${origin}/seller-ranking/${codigo}` : null),
+	},
 	WHATSAPP_CLIENTE: {
 		label: "Conversa no WhatsApp do cliente",
 		buildUrl: ({ destino }) => {
@@ -37,10 +45,20 @@ export const LINK_TYPES: { [TType in TLinkTypeEnum]: TLinkTypeDefinition<TType> 
 	},
 };
 
-export function buildLinkTargetUrl({ organizacaoId, destino, origin }: { organizacaoId: string | null; destino: TLinkDestination; origin: string }) {
+export function buildLinkTargetUrl({
+	organizacaoId,
+	destino,
+	origin,
+	codigo,
+}: {
+	organizacaoId: string | null;
+	destino: TLinkDestination;
+	origin: string;
+	codigo?: string | null;
+}) {
 	// Correlação tipo ↔ destino que o TypeScript não acompanha através do índice: o Zod já garantiu.
 	const definition = LINK_TYPES[destino.tipo] as TLinkTypeDefinition<TLinkTypeEnum>;
-	return definition.buildUrl({ organizacaoId, destino: destino as never, origin });
+	return definition.buildUrl({ organizacaoId, destino: destino as never, origin, codigo });
 }
 
 /** URL pública de um link — a forma que sai do nosso controle (QR, WhatsApp, impressos). */

@@ -45,6 +45,7 @@ import {
 	UsersRound,
 	UtensilsCrossed,
 	Wallet,
+	Trophy,
 } from "lucide-react";
 
 // ============================================================================
@@ -81,6 +82,7 @@ export const APP_ROUTE_ICONS: Record<TAppRoutePath, LucideIcon> = {
 	"/dashboard/customers/portfolios": CalendarCheck,
 	"/dashboard/management/sellers": UserRound,
 	"/dashboard/management/goals": Goal,
+	"/dashboard/management/competitions": Trophy,
 	"/dashboard/conversations": MessagesSquare,
 	"/dashboard/conversations/board": Columns3,
 	"/dashboard/conversations/stats": BarChart3,

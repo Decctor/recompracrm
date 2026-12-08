@@ -23,6 +23,7 @@ const KIND_LABELS: Record<TAccountingEntryDefaultsKind, string> = {
 	perdasEstoque: "perdas de estoque",
 	taxasCanal: "taxas de canal",
 	taxasCobranca: "taxas de cobrança",
+	premiacoes: "premiações",
 };
 
 /**

@@ -56,3 +56,12 @@ test("URL pública: /redirects?link= na origem, sem barra duplicada", () => {
 		"https://www.recompracrm.com.br/redirects?link=ab3xk9mq2p",
 	);
 });
+
+test("RANKING_VENDEDOR abre a página do vendedor pelo próprio código", () => {
+	const destino = LinkDestinationSchema.parse({ tipo: "RANKING_VENDEDOR", competicaoId: "comp-1", vendedorId: "vend-1" });
+	assert.equal(
+		buildLinkTargetUrl({ organizacaoId: "org-1", destino, origin: "https://recompracrm.com.br", codigo: "AB12CD34" }),
+		"https://recompracrm.com.br/seller-ranking/AB12CD34",
+	);
+	assert.equal(buildLinkTargetUrl({ organizacaoId: "org-1", destino, origin: "https://recompracrm.com.br" }), null);
+});

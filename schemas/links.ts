@@ -27,7 +27,27 @@ export const ClientWhatsappLinkDestinationSchema = z.object({
 	}),
 });
 
-export const LinkDestinationSchema = z.discriminatedUnion("tipo", [ClientProfileLinkDestinationSchema, ClientWhatsappLinkDestinationSchema]);
+/** Ranking de uma competição visto por um vendedor (docs/seller-competitions-design.md §9). */
+export const SellerRankingLinkDestinationSchema = z.object({
+	tipo: z.literal("RANKING_VENDEDOR", {
+		required_error: "Tipo do destino não informado.",
+		invalid_type_error: "Tipo não válido para o tipo do destino.",
+	}),
+	competicaoId: z.string({
+		required_error: "ID da competição do link não informado.",
+		invalid_type_error: "Tipo não válido para o ID da competição do link.",
+	}),
+	vendedorId: z.string({
+		required_error: "ID do vendedor do link não informado.",
+		invalid_type_error: "Tipo não válido para o ID do vendedor do link.",
+	}),
+});
+
+export const LinkDestinationSchema = z.discriminatedUnion("tipo", [
+	ClientProfileLinkDestinationSchema,
+	ClientWhatsappLinkDestinationSchema,
+	SellerRankingLinkDestinationSchema,
+]);
 export type TLinkDestination = z.infer<typeof LinkDestinationSchema>;
 
 /** De onde o link nasceu, para auditoria. `referencias` guarda ids soltos (campanha, interação…). */
