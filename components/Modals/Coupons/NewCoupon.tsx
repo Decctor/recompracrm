@@ -81,6 +81,7 @@ export default function NewCoupon({ closeModal, callbacks }: NewCouponProps) {
 			<CouponValidityAndLimitsBlock
 				coupon={state.coupon}
 				updateCoupon={updateCoupon}
+				couponTargets={state.couponTargets}
 				audiencesCount={state.couponAudiences.filter((audience) => !audience.deletar).length}
 			/>
 		</ResponsiveMenu>

@@ -1,5 +1,6 @@
 import type { TCouponEntity, TCouponTargetEntity } from "@/services/drizzle/schema";
 import type { TCouponBenefitTypeEnum, TDeliveryModeEnum } from "@/schemas/enums";
+import { formatCouponCalendarLabel } from "./calendar";
 import { getCouponAvailabilityIssue } from "./engine";
 import { type TShopReachContext, isCouponOutOfReachInShop } from "./shop-reach";
 
@@ -35,6 +36,7 @@ export type TShopFeaturedCandidate = Pick<
 	| "validacaoModo"
 	| "vigenciaInicio"
 	| "vigenciaFim"
+	| "condicaoCalendario"
 	| "limiteResgatesTotal"
 	| "limiteResgatesPorCliente"
 	| "resgatePermitirViaPos"
@@ -116,6 +118,7 @@ export type TShopFeaturedCoupon = Pick<
 	| "id"
 	| "titulo"
 	| "descricao"
+	| "imagemCapaUrl"
 	| "beneficioTipo"
 	| "beneficioAplicacao"
 	| "beneficioValor"
@@ -126,6 +129,7 @@ export type TShopFeaturedCoupon = Pick<
 	| "condicaoQuantidadeMinimaItens"
 	| "condicaoPrimeiraCompra"
 	| "condicaoAlvosOperador"
+	| "condicaoCalendario"
 	| "limiteResgatesPorCliente"
 > & {
 	condicaoModalidadesEntrega: TDeliveryModeEnum[];
@@ -133,6 +137,65 @@ export type TShopFeaturedCoupon = Pick<
 	vigenciaFim: string | null;
 	alvos: Array<{ papel: TCouponTargetEntity["papel"]; rotulo: string }>;
 };
+
+/** O que o cadastro sabe de um alvo: o grupo, ou os nomes de produto e variante já carregados. */
+type TFeaturedPreviewTarget = {
+	papel: TCouponTargetEntity["papel"];
+	grupo?: string | null;
+	produtoNome?: string | null;
+	produtoVarianteNome?: string | null;
+	deletar?: boolean | null;
+};
+
+/** O cupom em edição: o estado do formulário deixa opcionais campos que o banco sempre tem. */
+type TFeaturedPreviewCoupon = Pick<TShopFeaturedCoupon, "titulo" | "beneficioTipo" | "beneficioAplicacao" | "condicaoPrimeiraCompra" | "condicaoAlvosOperador"> & {
+	descricao?: string | null;
+	imagemCapaUrl?: string | null;
+	beneficioValor?: number | null;
+	beneficioDescontoMaximo?: number | null;
+	beneficioCompreQuantidade?: number | null;
+	beneficioLeveQuantidade?: number | null;
+	condicaoValorMinimoVenda?: number | null;
+	condicaoQuantidadeMinimaItens?: number | null;
+	condicaoModalidadesEntrega?: TDeliveryModeEnum[] | null;
+	condicaoCalendario?: TShopFeaturedCoupon["condicaoCalendario"];
+	limiteResgatesPorCliente?: number | null;
+	vigenciaFim?: Date | null;
+};
+
+/**
+ * O cupom em edição no formato da vitrine, para a prévia do destaque no cadastro. Os rótulos dos
+ * alvos vêm dos nomes que o formulário já tem (na vitrine eles vêm do cardápio). O resultado passa
+ * pelo mesmo `describeFeaturedCoupon` da loja, então a prévia diz o que a faixa vai dizer.
+ */
+export function buildFeaturedCouponPreview({ coupon, targets }: { coupon: TFeaturedPreviewCoupon; targets: TFeaturedPreviewTarget[] }): TShopFeaturedCoupon {
+	return {
+		id: "preview",
+		titulo: coupon.titulo.trim() || "Título do cupom",
+		descricao: coupon.descricao ?? null,
+		imagemCapaUrl: coupon.imagemCapaUrl ?? null,
+		beneficioTipo: coupon.beneficioTipo,
+		beneficioAplicacao: coupon.beneficioAplicacao,
+		beneficioValor: coupon.beneficioValor ?? null,
+		beneficioDescontoMaximo: coupon.beneficioDescontoMaximo ?? null,
+		beneficioCompreQuantidade: coupon.beneficioCompreQuantidade ?? null,
+		beneficioLeveQuantidade: coupon.beneficioLeveQuantidade ?? null,
+		condicaoValorMinimoVenda: coupon.condicaoValorMinimoVenda ?? null,
+		condicaoQuantidadeMinimaItens: coupon.condicaoQuantidadeMinimaItens ?? null,
+		condicaoPrimeiraCompra: coupon.condicaoPrimeiraCompra,
+		condicaoAlvosOperador: coupon.condicaoAlvosOperador,
+		condicaoCalendario: coupon.condicaoCalendario ?? null,
+		condicaoModalidadesEntrega: coupon.condicaoModalidadesEntrega ?? [],
+		limiteResgatesPorCliente: coupon.limiteResgatesPorCliente ?? null,
+		vigenciaFim: coupon.vigenciaFim ? coupon.vigenciaFim.toISOString() : null,
+		alvos: targets.flatMap((target) => {
+			if (target.deletar) return [];
+			const productLabel = target.produtoNome ? [target.produtoNome, target.produtoVarianteNome].filter(Boolean).join(" ") : null;
+			const rotulo = target.grupo || productLabel;
+			return rotulo ? [{ papel: target.papel, rotulo }] : [];
+		}),
+	};
+}
 
 const SAO_PAULO_DAY_MONTH = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
 
@@ -251,6 +314,9 @@ export function describeFeaturedCoupon(coupon: TShopFeaturedCoupon): { resumo: s
 	const perClient = coupon.limiteResgatesPorCliente;
 	if (perClient === 1) regras.push("Uma vez por cliente");
 	else if (perClient && perClient > 1) regras.push(`Até ${perClient} vezes por cliente`);
+	// A faixa só mostra o cupom nos dias em que ele vale; a regra avisa quais são os outros.
+	const calendarLabel = formatCouponCalendarLabel(coupon.condicaoCalendario);
+	if (calendarLabel) regras.push(calendarLabel);
 	if (coupon.vigenciaFim) regras.push(`Válido até ${SAO_PAULO_DAY_MONTH.format(new Date(coupon.vigenciaFim))}`);
 
 	return { resumo, regras };

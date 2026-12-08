@@ -1,5 +1,6 @@
 "use client";
 
+import { describeCouponCalendar } from "@/lib/coupons/calendar";
 import { getShopHighlightIssue } from "@/lib/coupons/shop-featured";
 import TextareaInput from "@/components/Inputs/TextareaInput";
 import { formatDateAsLocale } from "@/lib/formatting";
@@ -14,6 +15,10 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
 			<span className="text-sm font-medium text-foreground sm:text-right">{value}</span>
 		</div>
 	);
+}
+
+function capitalize(text: string) {
+	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export default function StageReview() {
@@ -65,6 +70,7 @@ export default function StageReview() {
 				<ReviewRow label="Validação" value={coupon.validacaoModo === "AUTOMATICA" ? "Automática" : "Manual (no balcão)"} />
 				<ReviewRow label="Quem pode usar" value={audience} />
 				<ReviewRow label="Vigência" value={vigencia} />
+				<ReviewRow label="Dias de uso" value={capitalize(describeCouponCalendar(coupon.condicaoCalendario) ?? "todos os dias")} />
 				<ReviewRow
 					label="Limites"
 					value={`${coupon.limiteResgatesTotal ? `${coupon.limiteResgatesTotal} no total` : "Total ilimitado"} · ${coupon.limiteResgatesPorCliente ?? 1} por cliente`}

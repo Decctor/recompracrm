@@ -1,12 +1,14 @@
 "use client";
 
 import { COUPON_BENEFIT_TONES } from "@/components/Coupons/benefit-tones";
+import FeaturedCouponCard, { FEATURED_COUPON_COVER_ASPECT } from "@/components/Coupons/FeaturedCouponCard";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { type TShopFeaturedCoupon, describeFeaturedCoupon, formatFeaturedMoney } from "@/lib/coupons/shop-featured";
 import { buildShopCartLines } from "@/lib/shop/cart";
 import { cn } from "@/lib/utils";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
+import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
 import { useShop, useShopData } from "./ShopProvider";
 
@@ -14,6 +16,10 @@ import { useShop, useShopData } from "./ShopProvider";
  * Faixa de cupons em destaque no topo da vitrine (`coupons.destaqueLojaDigital`). Cada tipo de
  * benefício tem ícone e tom próprios (`COUPON_BENEFIT_TONES`); o fundo suave convive com a cor
  * primária de qualquer loja. Com mais de um cupom, vira carrossel com o próximo aparecendo na borda.
+ *
+ * Basta um cupom com imagem de capa para todos virarem cards 3:1 (`FeaturedCouponCard` "cover"):
+ * os que não têm capa usam o tom do benefício no mesmo tamanho, e o carrossel não muda de altura.
+ * Sem nenhuma capa, fica a faixa baixa de sempre.
  *
  * Só informa: o cupom é escolhido no fechamento do pedido, como qualquer outro.
  */
@@ -26,6 +32,16 @@ export default function FeaturedCouponsBanner() {
 
 	if (coupons.length === 0) return null;
 	const hasMany = coupons.length > 1;
+	const layout = coupons.some((coupon) => !!coupon.imagemCapaUrl) ? "cover" : "strip";
+	// A capa é 3:1: na largura toda de um computador ela ocuparia meia tela.
+	const cardWidth =
+		layout === "cover"
+			? hasMany
+				? "w-[calc(100%-2rem)] snap-start sm:w-[30rem]"
+				: "w-full sm:max-w-xl"
+			: hasMany
+				? "w-[calc(100%-2rem)] snap-start"
+				: "w-full";
 	const openCoupon = coupons.find((coupon) => coupon.id === openCouponId) ?? null;
 
 	const handleScroll = () => {
@@ -44,11 +60,12 @@ export default function FeaturedCouponsBanner() {
 				className={cn("flex gap-2 px-3 sm:px-4", hasMany && "snap-x snap-mandatory overflow-x-auto scroll-px-3 [scrollbar-width:none] sm:scroll-px-4")}
 			>
 				{coupons.map((coupon) => (
-					<FeaturedCouponStrip
+					<FeaturedCouponCard
 						key={coupon.id}
 						coupon={coupon}
-						className={hasMany ? "w-[calc(100%-2rem)] snap-start" : "w-full"}
-						onOpen={() => setOpenCouponId(coupon.id)}
+						layout={layout}
+						className={cardWidth}
+						onClick={() => setOpenCouponId(coupon.id)}
 					/>
 				))}
 			</div>
@@ -65,33 +82,6 @@ export default function FeaturedCouponsBanner() {
 				</DrawerContent>
 			</Drawer>
 		</section>
-	);
-}
-
-function FeaturedCouponStrip({ coupon, className, onOpen }: { coupon: TShopFeaturedCoupon; className?: string; onOpen: () => void }) {
-	const tone = COUPON_BENEFIT_TONES[coupon.beneficioTipo];
-	const Icon = tone.icon;
-	const { resumo } = describeFeaturedCoupon(coupon);
-
-	return (
-		<button
-			type="button"
-			onClick={onOpen}
-			className={cn(
-				"flex min-h-16 shrink-0 items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-[filter] active:brightness-95",
-				tone.surface,
-				className,
-			)}
-		>
-			<span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", tone.solid)}>
-				<Icon className="size-5" aria-hidden />
-			</span>
-			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="truncate text-[15px] font-black leading-tight">{coupon.titulo}</span>
-				<span className="line-clamp-2 text-xs font-medium leading-snug">{resumo}</span>
-			</span>
-			<ChevronRight className="size-4 shrink-0" aria-hidden />
-		</button>
 	);
 }
 
@@ -114,6 +104,11 @@ function FeaturedCouponDetails({ coupon, onClose }: { coupon: TShopFeaturedCoupo
 	return (
 		<>
 			<DrawerHeader className="gap-3 text-left">
+				{coupon.imagemCapaUrl ? (
+					<div className={cn("relative w-full overflow-hidden rounded-2xl bg-muted", FEATURED_COUPON_COVER_ASPECT)}>
+						<Image src={coupon.imagemCapaUrl} alt="" fill sizes="(min-width: 640px) 36rem, 92vw" className="object-cover" />
+					</div>
+				) : null}
 				<div className="flex items-center gap-3">
 					<span className={cn("flex size-12 shrink-0 items-center justify-center rounded-2xl", tone.solid)}>
 						<Icon className="size-6" aria-hidden />

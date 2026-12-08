@@ -1,3 +1,4 @@
+import type { TCouponCalendarRule } from "@/schemas/coupons";
 import { relations } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { campaigns } from "./campaigns";
@@ -66,6 +67,9 @@ export const coupons = newTable(
 		// Vigência
 		vigenciaInicio: timestamp("vigencia_inicio"),
 		vigenciaFim: timestamp("vigencia_fim"), // null = não expira
+		// Dias de uso dentro da vigência (seg a qua, 3ª quinta do mês...). null = todos os dias.
+		// Avaliado no dia local da operação por `lib/coupons/calendar.ts`.
+		condicaoCalendario: jsonb("condicao_calendario").$type<TCouponCalendarRule[]>(),
 
 		// Limites de uso
 		limiteResgatesTotal: integer("limite_resgates_total"), // null = ilimitado

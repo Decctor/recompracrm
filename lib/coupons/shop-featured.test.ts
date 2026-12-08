@@ -3,6 +3,7 @@ import test from "node:test";
 import {
 	type TShopFeaturedCandidate,
 	type TShopFeaturedCoupon,
+	buildFeaturedCouponPreview,
 	describeFeaturedCoupon,
 	formatFeaturedMoney,
 	getShopHighlightIssue,
@@ -20,6 +21,7 @@ const baseCandidate: TShopFeaturedCandidate = {
 	validacaoModo: "AUTOMATICA",
 	vigenciaInicio: null,
 	vigenciaFim: null,
+	condicaoCalendario: null,
 	limiteResgatesTotal: null,
 	limiteResgatesPorCliente: 1,
 	resgatePermitirViaPos: true,
@@ -74,6 +76,12 @@ test("an expired, not-yet-valid or exhausted coupon leaves the banner on its own
 	assert.deepEqual(select([{ ...baseCandidate, limiteResgatesTotal: 10 }], { totals: new Map([["frete", 9]]) }), ["frete"]);
 });
 
+test("a coupon limited to certain days leaves the banner on the other days", () => {
+	// `now` é terça-feira, 08/12, 09h em São Paulo.
+	assert.deepEqual(select([{ ...baseCandidate, condicaoCalendario: [{ tipo: "SEMANAL", diasSemana: ["SEGUNDA", "TERCA", "QUARTA"] }] }]), ["frete"]);
+	assert.deepEqual(select([{ ...baseCandidate, condicaoCalendario: [{ tipo: "SEMANAL", diasSemana: ["QUINTA"] }] }]), []);
+});
+
 test("free shipping is not advertised by a shop that doesn't deliver or charges no fee", () => {
 	assert.deepEqual(select([baseCandidate], { context: { ...reachContext, modalidadesOferecidas: ["RETIRADA"] } }), []);
 	assert.deepEqual(select([baseCandidate], { context: { ...reachContext, taxaEntregaSeEntrega: 0 } }), []);
@@ -108,6 +116,7 @@ const baseFeatured: TShopFeaturedCoupon = {
 	id: "frete",
 	titulo: "Frete grátis de Natal",
 	descricao: null,
+	imagemCapaUrl: null,
 	beneficioTipo: "FRETE_GRATIS",
 	beneficioAplicacao: "VENDA_TOTAL",
 	beneficioValor: null,
@@ -119,6 +128,7 @@ const baseFeatured: TShopFeaturedCoupon = {
 	condicaoModalidadesEntrega: [],
 	condicaoPrimeiraCompra: false,
 	condicaoAlvosOperador: "QUALQUER",
+	condicaoCalendario: null,
 	limiteResgatesPorCliente: 1,
 	vigenciaFim: "2026-12-31T23:59:00.000-03:00",
 	alvos: [],
@@ -129,6 +139,11 @@ test("free shipping reads as the offer, the minimum and every rule", () => {
 		resumo: "Entrega grátis acima de R$ 80",
 		regras: ["Só em pedidos com entrega", "Pedido a partir de R$ 80", "Uma vez por cliente", "Válido até 31/12"],
 	});
+});
+
+test("the days of use come right before the end date", () => {
+	const { regras } = describeFeaturedCoupon({ ...baseFeatured, condicaoCalendario: [{ tipo: "SEMANAL", diasSemana: ["SEGUNDA", "TERCA", "QUARTA"] }] });
+	assert.deepEqual(regras.slice(-2), ["Válido de segunda a quarta", "Válido até 31/12"]);
 });
 
 test("a capped percentage on a first purchase keeps the cap among the rules", () => {
@@ -227,4 +242,33 @@ test("money drops the cents only when they are zero", () => {
 	assert.equal(formatFeaturedMoney(80), "R$ 80");
 	assert.equal(formatFeaturedMoney(39.9), "R$ 39,90");
 	assert.equal(formatFeaturedMoney(1250), "R$ 1.250");
+});
+
+test("the form preview reads like the shop strip, with target names from the form", () => {
+	const preview = buildFeaturedCouponPreview({
+		coupon: {
+			titulo: "  ",
+			imagemCapaUrl: "https://example.com/capa.webp",
+			beneficioTipo: "PRECO_FIXO",
+			beneficioAplicacao: "ITENS_ELEGIVEIS",
+			beneficioValor: 39.9,
+			condicaoPrimeiraCompra: false,
+			condicaoAlvosOperador: "QUALQUER",
+			vigenciaFim: new Date("2026-12-24T02:59:59.000Z"),
+		},
+		targets: [
+			{ papel: "ELEGIVEL", produtoNome: "Camiseta", produtoVarianteNome: "Azul" },
+			{ papel: "ELEGIVEL", grupo: "Bonés" },
+			{ papel: "ELEGIVEL", produtoNome: "Removida", deletar: true },
+		],
+	});
+	assert.equal(preview.titulo, "Título do cupom");
+	assert.equal(preview.imagemCapaUrl, "https://example.com/capa.webp");
+	assert.deepEqual(
+		preview.alvos.map((target) => target.rotulo),
+		["Camiseta Azul", "Bonés"],
+	);
+	const { resumo, regras } = describeFeaturedCoupon(preview);
+	assert.equal(resumo, "Camiseta Azul e Bonés por R$ 39,90");
+	assert.ok(regras.includes("Válido até 23/12"));
 });

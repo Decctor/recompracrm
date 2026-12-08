@@ -35,7 +35,7 @@ function DateTimeInput({
 			) : null}
 			<Input
 				readOnly={!editable}
-				value={value}
+				value={value ?? ""}
 				onChange={(e) => {
 					handleChange(e.target.value !== "" ? e.target.value : undefined);
 				}}

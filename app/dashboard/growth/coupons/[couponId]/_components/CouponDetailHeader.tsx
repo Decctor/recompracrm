@@ -3,14 +3,33 @@
 import type { TGetCouponsOutputById } from "@/app/api/coupons/route";
 import { LoadingButton } from "@/components/loading-button";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { deleteCoupon, updateCoupon } from "@/lib/mutations/coupons";
 import { appRoutes } from "@/lib/navigation/routes";
+import { describeCouponCalendar } from "@/lib/coupons/calendar";
+import { resolveCouponStatus } from "@/lib/coupons/status";
 import { buildCouponSectionUpdateInput, mapCouponToState } from "@/lib/coupons/coupon-registry-state";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BadgeDollarSign, BadgePercent, CalendarClock, Gauge, Globe, Pause, Play, Ticket, Trash2, UserRound, Zap } from "lucide-react";
+import {
+	ArrowLeft,
+	BadgeDollarSign,
+	BadgePercent,
+	CalendarClock,
+	CalendarDays,
+	EllipsisVertical,
+	Gauge,
+	Globe,
+	Pause,
+	Play,
+	Ticket,
+	Trash2,
+	UserRound,
+	Zap,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -32,7 +51,15 @@ function formatCouponBenefit(coupon: TGetCouponsOutputById): string {
 	return "Brinde";
 }
 
-function formatCouponValidity(coupon: TGetCouponsOutputById): string {
+const STATUS_CHIP_VARIANT = {
+	success: "success",
+	warning: "warning",
+	info: "info",
+	danger: "destructive",
+	neutral: "muted",
+} as const;
+
+function formatCouponPeriod(coupon: TGetCouponsOutputById): string {
 	if (coupon.vigenciaInicio && coupon.vigenciaFim) return `${formatDateAsLocale(coupon.vigenciaInicio)} — ${formatDateAsLocale(coupon.vigenciaFim)}`;
 	if (coupon.vigenciaFim) return `Válido até ${formatDateAsLocale(coupon.vigenciaFim)}`;
 	if (coupon.vigenciaInicio) return `A partir de ${formatDateAsLocale(coupon.vigenciaInicio)}`;
@@ -64,6 +91,8 @@ export default function CouponDetailHeader({ coupon, canEdit, callbacks }: Coupo
 	const router = useRouter();
 	const queryClient = useQueryClient();
 	const { impacto } = coupon;
+	const status = resolveCouponStatus(coupon, new Date());
+	const calendarDescription = describeCouponCalendar(coupon.condicaoCalendario);
 
 	const consumoDoLimite = coupon.limiteResgatesTotal ? (impacto.resgates / coupon.limiteResgatesTotal) * 100 : null;
 	const resgatesDisponiveis = coupon.limiteResgatesTotal ? Math.max(coupon.limiteResgatesTotal - impacto.resgates, 0) : null;
@@ -110,14 +139,11 @@ export default function CouponDetailHeader({ coupon, canEdit, callbacks }: Coupo
 						<span className="rounded-lg bg-secondary px-2.5 py-1 text-[0.65rem] font-bold uppercase italic tracking-tight text-foreground/80">
 							{coupon.codigo}
 						</span>
-						<span
-							className={cn(
-								"flex h-5 items-center rounded-full px-2.5 text-xs font-semibold",
-								coupon.ativo ? "bg-green-500/15 text-green-600 dark:text-green-400" : "bg-destructive/10 text-destructive",
-							)}
-						>
-							{coupon.ativo ? "ATIVO" : "INATIVO"}
-						</span>
+						<Chip.Root variant={STATUS_CHIP_VARIANT[status.tone]} size="sm" shape="pill" title={status.hint}>
+							<Chip.Label weight="semibold" caps>
+								{status.label}
+							</Chip.Label>
+						</Chip.Root>
 					</div>
 
 					{coupon.descricao ? <p className="max-w-[62ch] text-sm text-muted-foreground">{coupon.descricao}</p> : null}
@@ -133,8 +159,14 @@ export default function CouponDetailHeader({ coupon, canEdit, callbacks }: Coupo
 						</span>
 						<span className="flex items-center gap-1.5">
 							<CalendarClock className="h-3.5 w-3.5" />
-							{formatCouponValidity(coupon)}
+							{formatCouponPeriod(coupon)}
 						</span>
+						{calendarDescription ? (
+							<span className={cn("flex items-center gap-1.5", status.key === "FORA_DO_DIA" && "text-warning-surface-foreground")}>
+								<CalendarDays className="h-3.5 w-3.5" />
+								{calendarDescription.charAt(0).toUpperCase() + calendarDescription.slice(1)}
+							</span>
+						) : null}
 						<span className="flex items-center gap-1.5">
 							<Zap className="h-3.5 w-3.5" />
 							{coupon.validacaoModo === "AUTOMATICA" ? "Validação automática" : "Validação manual"}
@@ -154,17 +186,21 @@ export default function CouponDetailHeader({ coupon, canEdit, callbacks }: Coupo
 								{coupon.ativo ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
 								{coupon.ativo ? "DESATIVAR" : "ATIVAR"}
 							</LoadingButton>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								className="flex items-center gap-1.5 text-destructive"
-								disabled={deleteIsPending}
-								onClick={() => handleDeleteCoupon({ id: coupon.id })}
-							>
-								<Trash2 className="h-3.5 w-3.5" />
-								EXCLUIR
-							</Button>
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={
+										<Button type="button" variant="ghost" size="icon-sm" aria-label="Mais ações do cupom" disabled={deleteIsPending}>
+											<EllipsisVertical />
+										</Button>
+									}
+								/>
+								<DropdownMenuContent align="start" className="w-auto">
+									<DropdownMenuItem variant="destructive" onClick={() => handleDeleteCoupon({ id: coupon.id })}>
+										<Trash2 />
+										Excluir cupom
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
 						</div>
 					) : null}
 				</div>

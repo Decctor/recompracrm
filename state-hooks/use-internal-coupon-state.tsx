@@ -52,6 +52,7 @@ export function useInternalCouponState({ initialState }: TUseInternalCouponState
 				condicaoAlvosOperador: initialState?.coupon?.condicaoAlvosOperador ?? "QUALQUER",
 				vigenciaInicio: initialState?.coupon?.vigenciaInicio ?? null,
 				vigenciaFim: initialState?.coupon?.vigenciaFim ?? null,
+				condicaoCalendario: initialState?.coupon?.condicaoCalendario ?? null,
 				limiteResgatesTotal: initialState?.coupon?.limiteResgatesTotal ?? null,
 				limiteResgatesPorCliente: initialState?.coupon?.limiteResgatesPorCliente ?? 1,
 				acumulavel: initialState?.coupon?.acumulavel ?? false,

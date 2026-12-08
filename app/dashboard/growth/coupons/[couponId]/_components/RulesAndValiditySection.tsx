@@ -27,6 +27,7 @@ export default function CouponRulesAndValiditySection({ coupon, callbacks }: Cou
 					embedded
 					coupon={editor.state.coupon}
 					updateCoupon={editor.updateCoupon}
+					couponTargets={editor.state.couponTargets}
 					audiencesCount={editor.state.couponAudiences.filter((audience) => !audience.deletar).length}
 				/>
 				<SectionApplyBar isDirty={editor.isDirty} isPending={editor.isPending} onApply={editor.apply} onDiscard={editor.discard} />

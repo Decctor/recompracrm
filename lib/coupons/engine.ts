@@ -1,5 +1,6 @@
 import type { TBenefitRedemptionSurface } from "@/schemas/enums";
 import type { TCouponGiftSelection, TCouponBenefitSnapshot } from "@/schemas/coupons";
+import { getCouponCalendarIssue } from "./calendar";
 import { calculateCouponGiftDiscount, roundCouponGiftCurrency } from "./gift-pricing";
 import { getCouponCheckoutConditionIssue, type TCouponEvaluationContext } from "./conditions";
 export type { TCouponEvaluationContext } from "./conditions";
@@ -9,7 +10,7 @@ import type { TCouponAudienceEntity, TCouponEntity, TCouponGrantEntity, TCouponT
  * Motor de elegibilidade de cupons.
  *
  * Funções puras compartilhadas por POS, ponto de interação e loja digital:
- * - getCouponAvailabilityIssue: disponibilidade (ativo, vigência, limites, superfície, atribuição)
+ * - getCouponAvailabilityIssue: disponibilidade (ativo, vigência, dias de uso, limites, superfície, atribuição)
  * - clientMatchesCouponAudience: audiência por tag/segmentação RFM
  * - evaluateCouponAgainstCart: elegibilidade estruturada + cômputo do desconto sobre um carrinho
  */
@@ -72,6 +73,7 @@ export function getCouponAvailabilityIssue({
 		| "escopo"
 		| "vigenciaInicio"
 		| "vigenciaFim"
+		| "condicaoCalendario"
 		| "limiteResgatesTotal"
 		| "limiteResgatesPorCliente"
 		| "resgatePermitirViaPos"
@@ -90,6 +92,8 @@ export function getCouponAvailabilityIssue({
 	if (surface === "LOJA_DIGITAL" && !coupon.resgatePermitirViaLojaDigital) return "Cupom não resgatável via loja digital.";
 	if (coupon.vigenciaInicio && now < coupon.vigenciaInicio) return "Cupom ainda não está vigente.";
 	if (coupon.vigenciaFim && now > coupon.vigenciaFim) return "Cupom expirado.";
+	const calendarIssue = getCouponCalendarIssue(coupon.condicaoCalendario, now);
+	if (calendarIssue) return calendarIssue;
 
 	if (coupon.escopo === "INDIVIDUAL") {
 		if (!grant) return "Cupom não atribuído ao cliente.";

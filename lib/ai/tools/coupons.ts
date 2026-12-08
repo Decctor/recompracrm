@@ -1,5 +1,6 @@
 import type { TCouponEntity } from "@/services/drizzle/schema";
 import { couponGrants, couponRedemptions, coupons } from "@/services/drizzle/schema";
+import { describeCouponCalendar, isCouponCalendarOpen } from "@/lib/coupons/calendar";
 import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
 import z from "zod";
 import { defineAgentTool } from "./define-tool";
@@ -33,11 +34,15 @@ function describeBenefit(
 }
 
 function buildConditions(
-	coupon: Pick<TCouponEntity, "condicaoValorMinimoVenda" | "condicaoQuantidadeMinimaItens" | "condicoesTexto" | "validacaoModo">,
+	coupon: Pick<TCouponEntity, "condicaoValorMinimoVenda" | "condicaoQuantidadeMinimaItens" | "condicoesTexto" | "validacaoModo" | "condicaoCalendario">,
+	now: Date,
 ) {
 	return {
 		valorMinimoVenda: coupon.condicaoValorMinimoVenda,
 		quantidadeMinimaItens: coupon.condicaoQuantidadeMinimaItens,
+		// Cupom com dias de uso continua listado fora deles: o agente diz quando o cliente pode usar.
+		diasDeUso: describeCouponCalendar(coupon.condicaoCalendario) ?? "todos os dias",
+		usavelHoje: isCouponCalendarOpen(coupon.condicaoCalendario, now),
 		// Cupons de validação MANUAL têm as regras em texto livre — o resgate é feito no balcão.
 		regrasEmTexto: coupon.condicoesTexto,
 		exigeConferenciaManual: coupon.validacaoModo === "MANUAL",
@@ -64,7 +69,8 @@ Informe "codigo" para verificar um cupom específico (ex.: o cliente pergunta "o
 ainda vale?").
 
 Nunca prometa um desconto que não apareça nesta consulta, e sempre mencione as condições
-(valor mínimo, quantidade mínima) junto do benefício.`,
+(valor mínimo, quantidade mínima, dias de uso) junto do benefício. Quando "usavelHoje" for falso,
+diga em que dias o cupom vale (campo "diasDeUso") em vez de oferecê-lo para hoje.`,
 	inputSchema: z.object({
 		visao: z.enum(["DISPONIVEIS", "RESGATES"]).optional().describe("O que consultar. Padrão: DISPONIVEIS."),
 		codigo: z.string().min(1).optional().describe("Verificar apenas o cupom com este código."),
@@ -129,7 +135,7 @@ Nunca prometa um desconto que não apareça nesta consulta, e sempre mencione as
 				descricao: coupon.descricao,
 				beneficio: describeBenefit(coupon),
 				aplicacao: coupon.beneficioAplicacao,
-				condicoes: buildConditions(coupon),
+				condicoes: buildConditions(coupon, now),
 				validoAte: coupon.vigenciaFim,
 				origem: "GLOBAL" as const,
 			})),
@@ -149,7 +155,7 @@ Nunca prometa um desconto que não apareça nesta consulta, e sempre mencione as
 					descricao: grant.cupom.descricao,
 					beneficio: describeBenefit(grant.cupom),
 					aplicacao: grant.cupom.beneficioAplicacao,
-					condicoes: buildConditions(grant.cupom),
+					condicoes: buildConditions(grant.cupom, now),
 					validoAte: grant.expiracaoData ?? grant.cupom.vigenciaFim,
 					quantidadeDisponivel: grant.quantidadeDisponivel,
 					origem: "ATRIBUIDO_AO_CLIENTE" as const,

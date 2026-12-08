@@ -1,3 +1,4 @@
+import { describeCouponCalendar, getCouponCalendarDraftIssue } from "@/lib/coupons/calendar";
 import { formatDateAsLocale, formatToMoney } from "@/lib/formatting";
 import type { TUseInternalCouponState } from "@/state-hooks/use-internal-coupon-state";
 
@@ -56,9 +57,12 @@ export function buildCouponSummary(state: TState): string {
 		}
 	}
 
-	if (coupon.vigenciaFim) parts.push(`até ${formatDateAsLocale(coupon.vigenciaFim)}`);
-
-	let sentence = `${parts.join(" ")}.`;
+	// Os dias de uso entram como aposto: "para qualquer cliente, de segunda a quarta, até 10/12/2026".
+	const calendarDescription = getCouponCalendarDraftIssue(coupon.condicaoCalendario) ? null : describeCouponCalendar(coupon.condicaoCalendario);
+	let sentence = parts.join(" ");
+	if (calendarDescription) sentence += `, ${calendarDescription}${coupon.vigenciaFim ? "," : ""}`;
+	if (coupon.vigenciaFim) sentence += ` até ${formatDateAsLocale(coupon.vigenciaFim)}`;
+	sentence += ".";
 	if (coupon.beneficioTipo === "BRINDE") sentence += " Adicionais são cobrados à parte. O brinde não conta para atingir as condições de compra.";
 	if (isFreeShipping) sentence += " A taxa de entrega não é cobrada; o cupom não é gasto quando a entrega já sairia grátis.";
 	if (coupon.validacaoModo === "MANUAL") sentence += " O operador confere as condições no balcão.";

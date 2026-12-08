@@ -62,6 +62,7 @@ export async function getShopFeaturedCoupons({
 		id: coupon.id,
 		titulo: coupon.titulo,
 		descricao: coupon.descricao,
+		imagemCapaUrl: coupon.imagemCapaUrl,
 		beneficioTipo: coupon.beneficioTipo,
 		beneficioAplicacao: coupon.beneficioAplicacao,
 		beneficioValor: coupon.beneficioValor,
@@ -73,6 +74,7 @@ export async function getShopFeaturedCoupons({
 		condicaoModalidadesEntrega: coupon.condicaoModalidadesEntrega ?? [],
 		condicaoPrimeiraCompra: coupon.condicaoPrimeiraCompra,
 		condicaoAlvosOperador: coupon.condicaoAlvosOperador,
+		condicaoCalendario: coupon.condicaoCalendario,
 		limiteResgatesPorCliente: coupon.limiteResgatesPorCliente,
 		vigenciaFim: coupon.vigenciaFim?.toISOString() ?? null,
 		// Alvo fora do cardápio não vira rótulo: o alcance já garantiu que algum alvo está nele.

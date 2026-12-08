@@ -1,3 +1,4 @@
+import { getCouponCalendarDraftIssue } from "@/lib/coupons/calendar";
 import type { TUseInternalCouponState } from "@/state-hooks/use-internal-coupon-state";
 import type { TCouponStageId } from "./stages";
 
@@ -64,6 +65,8 @@ function validateValidityStage(coupon: TCoupon): TStageValidationResult {
 	if (coupon.vigenciaInicio && coupon.vigenciaFim && coupon.vigenciaFim < coupon.vigenciaInicio) {
 		return { valid: false, reason: "A data de fim deve ser posterior à data de início." };
 	}
+	const calendarIssue = getCouponCalendarDraftIssue(coupon.condicaoCalendario);
+	if (calendarIssue) return { valid: false, reason: calendarIssue };
 	if (coupon.limiteResgatesPorCliente != null && coupon.limiteResgatesPorCliente < 1) {
 		return { valid: false, reason: "O limite por cliente deve ser pelo menos 1." };
 	}

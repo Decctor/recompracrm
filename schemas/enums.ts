@@ -674,8 +674,19 @@ export type TShopHeaderCoverTypeEnum = z.infer<typeof ShopHeaderCoverTypeEnum>;
 export const ShopCompositionBlockTypeEnum = z.enum(["GRUPOS_PRODUTOS", "EM_DESTAQUE", "MAIS_PEDIDOS"]);
 export type TShopCompositionBlockTypeEnum = z.infer<typeof ShopCompositionBlockTypeEnum>;
 
-export const ShopWeekdayEnum = z.enum(["DOMINGO", "SEGUNDA", "TERCA", "QUARTA", "QUINTA", "SEXTA", "SABADO"]);
-export type TShopWeekdayEnum = z.infer<typeof ShopWeekdayEnum>;
+/** Dia da semana como dado. A ordem segue `Date.getDay()`: o índice de cada valor é o número do dia. */
+export const WeekdayEnum = z.enum(["DOMINGO", "SEGUNDA", "TERCA", "QUARTA", "QUINTA", "SEXTA", "SABADO"]);
+export type TWeekdayEnum = z.infer<typeof WeekdayEnum>;
+
+export const ShopWeekdayEnum = WeekdayEnum;
+export type TShopWeekdayEnum = TWeekdayEnum;
+
+/**
+ * Regra de calendário de um cupom (`coupons.condicaoCalendario`): toda semana em certos dias, em
+ * certos dias do mês, ou na enésima ocorrência de um dia da semana no mês ("3ª quinta-feira").
+ */
+export const CouponCalendarRuleTypeEnum = z.enum(["SEMANAL", "MENSAL_DIA", "MENSAL_ORDINAL"]);
+export type TCouponCalendarRuleTypeEnum = z.infer<typeof CouponCalendarRuleTypeEnum>;
 
 export const SalesChannelTypeEnum = z.enum(["POS", "SHOP", "COMANDA", "IFOOD"]);
 export type TSalesChannelTypeEnum = z.infer<typeof SalesChannelTypeEnum>;

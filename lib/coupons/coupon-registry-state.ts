@@ -1,5 +1,6 @@
 import type { TGetCouponsOutputById, TUpdateCouponInput } from "@/app/api/coupons/route";
 import type { TUseInternalCouponState } from "@/state-hooks/use-internal-coupon-state";
+import { getCouponCalendarDraftIssue } from "./calendar";
 
 type TCouponState = TUseInternalCouponState["state"];
 
@@ -33,6 +34,7 @@ export function mapCouponToState(coupon: TGetCouponsOutputById): TCouponState {
 			condicaoAlvosOperador: coupon.condicaoAlvosOperador,
 			vigenciaInicio: coupon.vigenciaInicio ? new Date(coupon.vigenciaInicio) : null,
 			vigenciaFim: coupon.vigenciaFim ? new Date(coupon.vigenciaFim) : null,
+			condicaoCalendario: coupon.condicaoCalendario,
 			limiteResgatesTotal: coupon.limiteResgatesTotal,
 			limiteResgatesPorCliente: coupon.limiteResgatesPorCliente,
 			acumulavel: coupon.acumulavel,
@@ -133,12 +135,15 @@ export function buildCouponSectionUpdateInput({
 			? {
 					vigenciaInicio: draft.vigenciaInicio,
 					vigenciaFim: draft.vigenciaFim,
+					condicaoCalendario: draft.condicaoCalendario,
 					limiteResgatesTotal: draft.limiteResgatesTotal,
 					limiteResgatesPorCliente: draft.limiteResgatesPorCliente,
 					resgatePermitirViaPos: draft.resgatePermitirViaPos,
 					resgatePermitirViaPontoInteracao: draft.resgatePermitirViaPontoInteracao,
 					resgatePermitirViaLojaDigital: draft.resgatePermitirViaLojaDigital,
 					destaqueLojaDigital: draft.destaqueLojaDigital,
+					// A capa só aparece na faixa de destaque, então é editada junto da marcação.
+					imagemCapaUrl: draft.imagemCapaUrl,
 				}
 			: {}),
 		// As condições de carrinho (modalidade, primeira compra, valor/quantidade mínimos) moram com
@@ -189,6 +194,8 @@ export function validateCouponSectionState({ state, section }: { state: TCouponS
 		if (coupon.vigenciaInicio && coupon.vigenciaFim && coupon.vigenciaInicio > coupon.vigenciaFim) {
 			return "O início da vigência não pode ser posterior ao fim.";
 		}
+		const calendarIssue = getCouponCalendarDraftIssue(coupon.condicaoCalendario);
+		if (calendarIssue) return calendarIssue;
 		if (coupon.limiteResgatesTotal != null && coupon.limiteResgatesTotal < 1) return "O limite total de resgates deve ser de pelo menos 1.";
 		if (coupon.limiteResgatesPorCliente != null && coupon.limiteResgatesPorCliente < 1) return "O limite por cliente deve ser de pelo menos 1.";
 		if (!coupon.resgatePermitirViaPos && !coupon.resgatePermitirViaPontoInteracao && !coupon.resgatePermitirViaLojaDigital) {

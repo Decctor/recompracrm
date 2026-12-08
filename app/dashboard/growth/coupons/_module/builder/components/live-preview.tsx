@@ -9,9 +9,10 @@ import { useBuilderCoupon, useBuilderUi } from "./builder-provider";
  * of every choice in front of the lojista while they build, so nothing is abstract.
  */
 export default function LivePreview() {
-	const { benefitPicked } = useBuilderUi();
+	const { benefitPicked, currentStage } = useBuilderUi();
 	const { state } = useBuilderCoupon();
-	if (!benefitPicked) return null;
+	// Na revisão o resumo é o próprio conteúdo da etapa; a faixa diria a mesma frase duas vezes.
+	if (!benefitPicked || currentStage === "review") return null;
 
 	return (
 		<div className="flex w-full items-start gap-2.5 rounded-xl border border-primary/15 bg-primary/[0.04] px-3.5 py-2.5">
