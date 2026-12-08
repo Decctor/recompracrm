@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
 import { updateOrganization } from "@/lib/mutations/organizations";
-import { arePoiRulesEqual, buildPoiConfigurationPayload, type TPoiRules } from "@/lib/point-of-interaction/rules";
+import { arePoiRulesEqual, buildPoiRulesUpdate, type TPoiRules } from "@/lib/point-of-interaction/rules";
 import { useInternalPoiRulesState } from "@/state-hooks/use-internal-poi-rules-state";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -46,7 +46,7 @@ export function PoiRulesSheet({ organization, rules, hasActiveDataSource, cashba
 		mutationKey: ["update-poi-rules"],
 		mutationFn: () =>
 			updateOrganization({
-				organization: { poiConfiguracao: buildPoiConfigurationPayload({ stored: organization.poiConfiguracao, rules: state }) },
+				organization: buildPoiRulesUpdate({ stored: organization.poiConfiguracao, rules: state }),
 			}),
 		onSuccess: () => {
 			toast.success("Regras do ponto salvas.");
@@ -83,7 +83,8 @@ export function PoiRulesSheet({ organization, rules, hasActiveDataSource, cashba
 					<PoiRulesSalesBlock
 						vendas={state.vendas}
 						updateSales={stateHook.updateSales}
-						valueConfirmationRequired={organization.poiConfirmacaoValorObrigatoria}
+						valueConfirmationRequired={state.poiConfirmacaoValorObrigatoria}
+						updateValueConfirmation={stateHook.updateValueConfirmation}
 						hasActiveDataSource={hasActiveDataSource}
 						disabled={isPending}
 					/>

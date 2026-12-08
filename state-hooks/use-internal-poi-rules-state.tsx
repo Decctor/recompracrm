@@ -20,6 +20,10 @@ export function useInternalPoiRulesState({ initialState }: { initialState: TPoiR
 		setState((prev) => ({ ...prev, vendas: { ...prev.vendas, ...changes } }));
 	}, []);
 
+	const updateValueConfirmation = useCallback((poiConfirmacaoValorObrigatoria: boolean) => {
+		setState((prev) => ({ ...prev, poiConfirmacaoValorObrigatoria }));
+	}, []);
+
 	const updateIdentification = useCallback((changes: Partial<TPoiRules["identificacao"]>) => {
 		setState((prev) => ({ ...prev, identificacao: { ...prev.identificacao, ...changes } }));
 	}, []);
@@ -69,6 +73,7 @@ export function useInternalPoiRulesState({ initialState }: { initialState: TPoiR
 	return {
 		state,
 		updateSales,
+		updateValueConfirmation,
 		updateIdentification,
 		updateSurfaceFlow,
 		addRegistrationFieldToSurface,

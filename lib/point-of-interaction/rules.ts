@@ -4,8 +4,9 @@ import { POI_IDENTIFICATION_KEY_LABELS } from "@/schemas/enums";
 import type { TOrganizationPoiConfig, TPoiRegistrationSurfaceConfig, TStoredPoiRegistrationConfig } from "@/schemas/organizations";
 
 /**
- * Regras do ponto de interação como o formulário as edita: tudo o que mora em
- * `organizations.poiConfiguracao`, já com os padrões aplicados.
+ * Regras do ponto de interação como o formulário as edita: o que mora em
+ * `organizations.poiConfiguracao`, já com os padrões aplicados, mais a coluna
+ * `poiConfirmacaoValorObrigatoria`, que é regra do ponto mas nasceu fora do jsonb.
  *
  * O formulário edita um rascunho e grava de uma vez. `poiConfiguracao` é gravada como jsonb
  * inteiro (a rota não faz merge por chave), então salvar cada interruptor por conta própria — como a
@@ -16,6 +17,8 @@ export type TPoiRules = {
 	vendas: { registroAtivo: boolean; coletaVendedor: boolean };
 	identificacao: { chave: TPoiIdentificationKeyEnum };
 	cadastro: TStoredPoiRegistrationConfig;
+	/** O operador redigita o valor final e a senha para aprovar uma venda (recompensas não pedem). */
+	poiConfirmacaoValorObrigatoria: boolean;
 };
 
 export type TPoiRegistrationSurfaceKey = keyof TStoredPoiRegistrationConfig;
@@ -28,9 +31,11 @@ const DEFAULT_SURFACE_CONFIG: TPoiRegistrationSurfaceConfig = { fluxo: "RAPIDO",
  */
 export function resolvePoiRules({
 	poiConfiguracao,
+	poiConfirmacaoValorObrigatoria,
 	hasActiveDataSource,
 }: {
 	poiConfiguracao: TOrganizationPoiConfig | null | undefined;
+	poiConfirmacaoValorObrigatoria: boolean;
 	hasActiveDataSource: boolean;
 }): TPoiRules {
 	return {
@@ -43,6 +48,7 @@ export function resolvePoiRules({
 			mobile: poiConfiguracao?.cadastro?.mobile ?? DEFAULT_SURFACE_CONFIG,
 			kiosk: poiConfiguracao?.cadastro?.kiosk ?? DEFAULT_SURFACE_CONFIG,
 		},
+		poiConfirmacaoValorObrigatoria,
 	};
 }
 
@@ -65,16 +71,24 @@ export function buildPoiConfigurationPayload({
 	};
 }
 
+/** O pedaço da organização que o "salvar" do painel grava: o jsonb inteiro e a coluna da conferência. */
+export function buildPoiRulesUpdate({ stored, rules }: { stored: TOrganizationPoiConfig | null | undefined; rules: TPoiRules }) {
+	return {
+		poiConfiguracao: buildPoiConfigurationPayload({ stored, rules }),
+		poiConfirmacaoValorObrigatoria: rules.poiConfirmacaoValorObrigatoria,
+	};
+}
+
 export function arePoiRulesEqual(a: TPoiRules, b: TPoiRules) {
 	return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** A regra resumida em uma linha, para o atalho "Regras do ponto" do hub. */
-export function describePoiRules({ rules, valueConfirmationRequired }: { rules: TPoiRules; valueConfirmationRequired: boolean }) {
+export function describePoiRules({ rules }: { rules: TPoiRules }) {
 	const { chave } = rules.identificacao;
 	return [
 		rules.vendas.registroAtivo ? "Registra a venda" : "Só cashback",
-		valueConfirmationRequired ? "valor conferido com senha" : null,
+		rules.poiConfirmacaoValorObrigatoria ? "valor conferido com senha" : null,
 		rules.vendas.registroAtivo && rules.vendas.coletaVendedor ? "pede vendedor" : null,
 		`identifica por ${chave === "TELEFONE" ? "telefone" : POI_IDENTIFICATION_KEY_LABELS[chave]}`,
 	]

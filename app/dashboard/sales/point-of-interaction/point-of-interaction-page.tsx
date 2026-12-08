@@ -67,8 +67,13 @@ export default function PointOfInteractionPage({ user, organization, permissions
 	};
 	const hasActiveDataSource = organization.integracoes.some((integration) => integration.ativo && isDataSourceIntegrationSummary(integration));
 	const poiRules = useMemo(
-		() => resolvePoiRules({ poiConfiguracao: organization.poiConfiguracao, hasActiveDataSource }),
-		[organization.poiConfiguracao, hasActiveDataSource],
+		() =>
+			resolvePoiRules({
+				poiConfiguracao: organization.poiConfiguracao,
+				poiConfirmacaoValorObrigatoria: organization.poiConfirmacaoValorObrigatoria,
+				hasActiveDataSource,
+			}),
+		[organization.poiConfiguracao, organization.poiConfirmacaoValorObrigatoria, hasActiveDataSource],
 	);
 
 	// "Quem fez a venda?" só existe quando o POI registra venda.
@@ -83,7 +88,7 @@ export default function PointOfInteractionPage({ user, organization, permissions
 		if (cashbackSummary?.recompensaAvulsaPermitida) ids.push("poi-lancar-avulsa", "poi-aprovar-avulsa");
 		return ids;
 	}, [cashbackSummary]);
-	const poiRulesHint = describePoiRules({ rules: poiRules, valueConfirmationRequired: organization.poiConfirmacaoValorObrigatoria });
+	const poiRulesHint = describePoiRules({ rules: poiRules });
 
 	return (
 		<div className="flex w-full flex-col gap-3">
