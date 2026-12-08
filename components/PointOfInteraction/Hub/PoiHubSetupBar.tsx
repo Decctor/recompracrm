@@ -17,8 +17,7 @@ type TSetupShortcut = {
 	hint: string | null;
 	icon: LucideIcon;
 	tile: string;
-	href: string;
-};
+} & ({ href: string; onSelect?: never } | { href?: never; onSelect: () => void });
 
 function pluralize(count: number, singular: string, plural: string) {
 	return `${count} ${count === 1 ? singular : plural}`;
@@ -48,7 +47,9 @@ function describeCoupons(coupons: NonNullable<TPoiHubSummary["cupons"]>) {
 }
 
 function describeSellers(sellers: NonNullable<TPoiHubSummary["vendedores"]>) {
-	return sellers.inativos > 0 ? `${pluralize(sellers.ativos, "ativo", "ativos")} · ${pluralize(sellers.inativos, "inativo", "inativos")}` : pluralize(sellers.ativos, "ativo", "ativos");
+	return sellers.inativos > 0
+		? `${pluralize(sellers.ativos, "ativo", "ativos")} · ${pluralize(sellers.inativos, "inativo", "inativos")}`
+		: pluralize(sellers.ativos, "ativo", "ativos");
 }
 
 /**
@@ -60,11 +61,14 @@ export function PoiHubSetupBar({
 	summary,
 	isLoading,
 	poiRulesHint,
+	onOpenPoiRules,
 }: {
 	access: TPoiHubAccess;
 	summary: TPoiHubSummary | undefined;
 	isLoading: boolean;
 	poiRulesHint: string;
+	/** As regras do ponto abrem num painel aqui mesmo, não em outra página. */
+	onOpenPoiRules: () => void;
 }) {
 	const loadingHint = isLoading ? "Carregando..." : null;
 	const shortcuts: TSetupShortcut[] = [];
@@ -113,7 +117,7 @@ export function PoiHubSetupBar({
 			hint: poiRulesHint,
 			icon: Settings2,
 			tile: "border border-border bg-card text-foreground",
-			href: `${appRoutes.settings()}?view=integration`,
+			onSelect: onOpenPoiRules,
 		});
 	}
 	if (shortcuts.length === 0) return null;
@@ -126,12 +130,8 @@ export function PoiHubSetupBar({
 			<span className="w-24 shrink-0 text-xs font-bold tracking-tight text-muted-foreground uppercase">Configurar</span>
 			{shortcuts.map((shortcut) => {
 				const Icon = shortcut.icon;
-				return (
-					<Link
-						key={shortcut.key}
-						href={shortcut.href}
-						className="flex min-w-0 items-center gap-2.5 rounded-xl bg-muted py-1 pr-2.5 pl-1 transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-					>
+				const content = (
+					<>
 						<span className={cn("flex h-8 w-8 min-w-8 items-center justify-center rounded-[10px]", shortcut.tile)} aria-hidden="true">
 							<Icon className="h-4 w-4" />
 						</span>
@@ -140,6 +140,17 @@ export function PoiHubSetupBar({
 							{shortcut.hint ? <span className="truncate text-[0.65rem] text-muted-foreground">{shortcut.hint}</span> : null}
 						</span>
 						<ChevronRight className="h-3.5 w-3.5 min-w-3.5 text-muted-foreground" aria-hidden="true" />
+					</>
+				);
+				const className =
+					"flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl bg-muted py-1 pr-2.5 pl-1 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+				return shortcut.onSelect ? (
+					<button key={shortcut.key} type="button" aria-haspopup="dialog" onClick={shortcut.onSelect} className={className}>
+						{content}
+					</button>
+				) : (
+					<Link key={shortcut.key} href={shortcut.href} className={className}>
+						{content}
 					</Link>
 				);
 			})}

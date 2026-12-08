@@ -8,15 +8,19 @@ import { PoiHubClientLookup, type TPoiHubTransactionClient } from "@/components/
 import { PoiHubHistory } from "@/components/PointOfInteraction/Hub/PoiHubHistory";
 import { PoiHubOperators } from "@/components/PointOfInteraction/Hub/PoiHubOperators";
 import { PoiHubSetupBar } from "@/components/PointOfInteraction/Hub/PoiHubSetupBar";
+import { PoiRulesSheet } from "@/components/PointOfInteraction/Rules/PoiRulesSheet";
 import { PointOfInteractionTransactionRequestsQueue } from "@/components/PointOfInteraction/TransactionRequestsQueue";
 import { Button } from "@/components/ui/button";
 import type { TAuthUserSession } from "@/lib/authentication/types";
+import { isDataSourceIntegrationSummary } from "@/lib/integrations/use-data-source-integration-connect";
+import { appRoutes } from "@/lib/navigation/routes";
 import { resolvePoiHubAccess } from "@/lib/point-of-interaction/hub-access";
 import { resolvePoiIdentificationKey } from "@/lib/point-of-interaction/identification";
+import { describePoiRules, resolvePoiRules } from "@/lib/point-of-interaction/rules";
 import { usePoiHubSummary } from "@/lib/queries/poi-hub";
-import { POI_IDENTIFICATION_KEY_LABELS } from "@/schemas/enums";
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, UserPlus } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 type TMembership = NonNullable<TAuthUserSession["membership"]>;
@@ -51,6 +55,22 @@ export default function PointOfInteractionPage({ user, organization, permissions
 	const [newTransaction, setNewTransaction] = useState<{ client: TPoiHubTransactionClient | null } | null>(null);
 	const [signupRequest, setSignupRequest] = useState(0);
 
+	// As regras do ponto abrem num painel aqui mesmo; `?view=rules` (o link que ficou nas
+	// Configurações) já chega com ele aberto.
+	const router = useRouter();
+	const searchParams = useSearchParams();
+	const rulesRequestedByUrl = searchParams.get("view") === "rules";
+	const [rulesOpen, setRulesOpen] = useState(() => access.regrasPonto && rulesRequestedByUrl);
+	const closeRules = () => {
+		setRulesOpen(false);
+		if (rulesRequestedByUrl) router.replace(appRoutes.sales.pointOfInteraction(), { scroll: false });
+	};
+	const hasActiveDataSource = organization.integracoes.some((integration) => integration.ativo && isDataSourceIntegrationSummary(integration));
+	const poiRules = useMemo(
+		() => resolvePoiRules({ poiConfiguracao: organization.poiConfiguracao, hasActiveDataSource }),
+		[organization.poiConfiguracao, hasActiveDataSource],
+	);
+
 	// "Quem fez a venda?" só existe quando o POI registra venda.
 	const poiSalesConfig = organization.poiConfiguracao?.vendas;
 	const poiColetaVendedor = poiSalesConfig?.registroAtivo === true && poiSalesConfig.coletaVendedor === true;
@@ -63,13 +83,7 @@ export default function PointOfInteractionPage({ user, organization, permissions
 		if (cashbackSummary?.recompensaAvulsaPermitida) ids.push("poi-lancar-avulsa", "poi-aprovar-avulsa");
 		return ids;
 	}, [cashbackSummary]);
-	const poiRulesHint = [
-		organization.poiConfirmacaoValorObrigatoria ? "Valor conferido com senha" : "Aprovação sem conferência",
-		poiColetaVendedor ? "pede vendedor" : null,
-		`identifica por ${poiIdentificationKey === "TELEFONE" ? "telefone" : POI_IDENTIFICATION_KEY_LABELS[poiIdentificationKey]}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const poiRulesHint = describePoiRules({ rules: poiRules, valueConfirmationRequired: organization.poiConfirmacaoValorObrigatoria });
 
 	return (
 		<div className="flex w-full flex-col gap-3">
@@ -97,7 +111,13 @@ export default function PointOfInteractionPage({ user, organization, permissions
 			</div>
 
 			<PoiHubAccessBar orgId={organization.id} />
-			<PoiHubSetupBar access={access} summary={summary} isLoading={isLoadingSummary} poiRulesHint={poiRulesHint} />
+			<PoiHubSetupBar
+				access={access}
+				summary={summary}
+				isLoading={isLoadingSummary}
+				poiRulesHint={poiRulesHint}
+				onOpenPoiRules={() => setRulesOpen(true)}
+			/>
 
 			<PointOfInteractionTransactionRequestsQueue
 				orgId={organization.id}
@@ -120,6 +140,16 @@ export default function PointOfInteractionPage({ user, organization, permissions
 
 			{access.vendedores && summary?.vendedores ? (
 				<PoiHubOperators sellers={summary.vendedores} canEdit={access.editarVendedores} user={user} summaryQueryKey={summaryQueryKey} />
+			) : null}
+
+			{rulesOpen ? (
+				<PoiRulesSheet
+					organization={organization}
+					rules={poiRules}
+					hasActiveDataSource={hasActiveDataSource}
+					cashback={access.cashback ? (summary?.cashback ?? null) : null}
+					closeMenu={closeRules}
+				/>
 			) : null}
 
 			{newTransaction ? (
