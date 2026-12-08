@@ -44,6 +44,8 @@ async function getCashbackSummary({ organizacaoId }: { organizacaoId: string }) 
 			modalidadeDescontosPermitida: true,
 			modalidadeRecompensasPermitida: true,
 			modalidadeRecompensaAvulsaPermitida: true,
+			acumuloPermitirViaPontoIntegracao: true,
+			resgatePermitirViaPontoIntegracao: true,
 		},
 	});
 	if (!program) return null;
@@ -63,6 +65,9 @@ async function getCashbackSummary({ organizacaoId }: { organizacaoId: string }) 
 		descontosPermitidos: program.modalidadeDescontosPermitida,
 		recompensasPermitidas: program.modalidadeRecompensasPermitida,
 		recompensaAvulsaPermitida: isFreeFormRewardAllowed(program),
+		// O que o programa permite pelo ponto: as "Regras do ponto" mostram, o programa edita.
+		acumuloViaPonto: program.acumuloPermitirViaPontoIntegracao,
+		resgateViaPonto: program.resgatePermitirViaPontoIntegracao,
 	};
 }
 
@@ -72,7 +77,10 @@ async function getCouponsSummary({ organizacaoId }: { organizacaoId: string }) {
 	const [row] = await db
 		.select({
 			ativos: count(),
-			terminando: sql<number>`count(*) filter (where ${coupons.vigenciaFim} is not null and ${coupons.vigenciaFim} <= ${endingLimit.toISOString()})`.mapWith(Number),
+			terminando:
+				sql<number>`count(*) filter (where ${coupons.vigenciaFim} is not null and ${coupons.vigenciaFim} <= ${endingLimit.toISOString()})`.mapWith(
+					Number,
+				),
 		})
 		.from(coupons)
 		.where(

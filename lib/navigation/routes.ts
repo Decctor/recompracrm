@@ -19,6 +19,8 @@ export const appRoutes = {
 		cashSessions: () => "/dashboard/sales/cash-sessions",
 		serviceAccounts: () => "/dashboard/sales/service-accounts",
 		pointOfInteraction: () => "/dashboard/sales/point-of-interaction",
+		/** O hub do ponto com o painel "Regras do ponto" já aberto. */
+		pointOfInteractionRules: () => "/dashboard/sales/point-of-interaction?view=rules",
 	},
 	operations: {
 		preparation: () => "/dashboard/operations/preparation",

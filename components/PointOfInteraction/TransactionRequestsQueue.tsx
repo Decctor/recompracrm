@@ -127,7 +127,9 @@ export function PointOfInteractionTransactionRequestsQueue({
 			) : sortedRequests.length === 0 ? (
 				<p className="py-4 text-sm text-muted-foreground">Nenhuma solicitação pendente no momento.</p>
 			) : (
-				<div className="mt-4 flex flex-col gap-2">
+				// A linha se organiza pela largura da fila, não da tela: a sidebar e o hub decidem quanto
+				// sobra, e no monitor do balcão (1024–1366px) o "lg" já cabia na tela mas não no cartão.
+				<div className="@container mt-4 flex flex-col gap-2">
 					{sortedRequests.map((request) => (
 						<PoiTransactionRequestCard
 							key={request.id}
@@ -319,10 +321,14 @@ function PoiTransactionRequestCard({
 		</span>
 	);
 
-	// Uma linha por pedido no desktop, com colunas alinhadas entre os cartões: cliente, operação,
-	// valores, espera e ações. No celular, o mesmo cartão empilha.
+	// Três larguras da fila (container query, não viewport):
+	// - estreita: o cartão empilha, com espera e ações numa linha no rodapé;
+	// - média (@3xl): cliente, operação e valores numa linha; espera e ações no rodapé;
+	// - larga (@6xl): tudo numa linha, colunas alinhadas entre os cartões.
+	// Nenhuma coluna tem mínimo fixo (`minmax(0, …)`): o que não cabe trunca, e as ações nunca saem
+	// do cartão — antes, os mínimos somavam mais de 1000px e "APROVAR" sumia no monitor do balcão.
 	return (
-		<div className="bg-card border border-border grid w-full grid-cols-1 gap-3 rounded-xl px-3 py-3 shadow-2xs lg:grid-cols-[minmax(150px,1fr)_minmax(220px,1.5fr)_minmax(200px,1.1fr)_auto_auto] lg:items-center lg:gap-4 lg:pl-4">
+		<div className="bg-card border border-border grid w-full grid-cols-1 gap-3 rounded-xl px-3 py-3 shadow-2xs @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.1fr)] @3xl:items-center @3xl:gap-x-4 @3xl:pl-4 @6xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_auto_auto]">
 			<div className="flex min-w-0 flex-col gap-0.5">
 				<h2 className="truncate text-sm font-bold tracking-tight">{clientName}</h2>
 				<span className="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
@@ -345,7 +351,9 @@ function PoiTransactionRequestCard({
 							<p className="text-xs font-bold">
 								{requestCoupon.valorDesconto ? `Desconto: ${formatToMoney(requestCoupon.valorDesconto)}` : "Desconto a informar na aprovação"}
 							</p>
-							{requestCoupon.condicoesTexto ? <p className="truncate text-[0.65rem] text-muted-foreground">Condições: {requestCoupon.condicoesTexto}</p> : null}
+							{requestCoupon.condicoesTexto ? (
+								<p className="truncate text-[0.65rem] text-muted-foreground">Condições: {requestCoupon.condicoesTexto}</p>
+							) : null}
 						</div>
 					</div>
 				) : null}
@@ -424,43 +432,47 @@ function PoiTransactionRequestCard({
 									? `− ${formatToMoney(requestCoupon.valorDesconto)}`
 									: "—"
 						}
-						className={valorResgate > 0 ? kindMeta.classes.amount : requestCoupon?.valorDesconto ? "text-warning-surface-foreground" : "text-muted-foreground"}
+						className={
+							valorResgate > 0 ? kindMeta.classes.amount : requestCoupon?.valorDesconto ? "text-warning-surface-foreground" : "text-muted-foreground"
+						}
 					/>
 					<RequestValue label="Final" value={formatToMoney(valorFinal)} />
 				</div>
 			)}
 
-			{statusPill}
+			<div className="flex flex-wrap items-center justify-between gap-2 @3xl:col-span-full @6xl:contents">
+				{statusPill}
 
-			<div className="flex items-center gap-2">
-				<Button
-					variant="ghost-destructive"
-					className="flex items-center gap-1.5"
-					size="sm"
-					onClick={() => onReject({ clientDisplayName: clientName, summary: rejectionSummary })}
-				>
-					<X className="w-4 min-w-4 h-4 min-h-4" />
-					REJEITAR
-				</Button>
-				<Button
-					variant="brand"
-					className="flex items-center gap-1.5"
-					size="sm"
-					onClick={() =>
-						onApprove({
-							kind,
-							clientDisplayName: clientName,
-							valorBruto,
-							valorFinal,
-							valorResgate,
-							coupon: requestCoupon,
-							freeFormReward,
-						})
-					}
-				>
-					<CheckCheck className="w-4 min-w-4 h-4 min-h-4" />
-					APROVAR
-				</Button>
+				<div className="ml-auto flex shrink-0 items-center gap-2">
+					<Button
+						variant="ghost-destructive"
+						className="flex items-center gap-1.5"
+						size="sm"
+						onClick={() => onReject({ clientDisplayName: clientName, summary: rejectionSummary })}
+					>
+						<X className="w-4 min-w-4 h-4 min-h-4" />
+						REJEITAR
+					</Button>
+					<Button
+						variant="brand"
+						className="flex items-center gap-1.5"
+						size="sm"
+						onClick={() =>
+							onApprove({
+								kind,
+								clientDisplayName: clientName,
+								valorBruto,
+								valorFinal,
+								valorResgate,
+								coupon: requestCoupon,
+								freeFormReward,
+							})
+						}
+					>
+						<CheckCheck className="w-4 min-w-4 h-4 min-h-4" />
+						APROVAR
+					</Button>
+				</div>
 			</div>
 		</div>
 	);
