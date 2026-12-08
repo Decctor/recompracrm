@@ -392,7 +392,7 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 
 ## Seller Competitions Conventions
 
-**Location**: `lib/seller-competitions/` (calendar, periods, metrics, scoring, visibility, schedule are pure, tested by `npm run test:seller-competitions`), `app/api/seller-competitions/`, `app/api/cron/seller-competitions/`, `app/dashboard/management/competitions/`, `app/(external)/seller-ranking/[code]`. Design: `docs/seller-competitions-design.md`.
+**Location**: `lib/seller-competitions/` (calendar, periods, metrics, scoring, visibility, schedule, ranking-access are pure, tested by `npm run test:seller-competitions`), `app/api/seller-competitions/`, `app/api/cron/seller-competitions/`, `app/dashboard/management/competitions/`, `app/(external)/seller-ranking/[code]`. Design: `docs/seller-competitions-design.md`.
 
 - **Metrics are code, not tables.** `SELLER_COMPETITION_METRICS` is the catalog; a competition stores only the key, points per unit and parameters (`criterios` jsonb). A new metric is a catalog entry plus its aggregate in `metrics-query.ts`. Credit goes to `sales.vendedorId`, never `operadorVendedorId`.
 - **The live ranking is never stored.** It is recomputed from sales on every read. Only settlement freezes results (`seller_competition_results`) together with the rules that applied (`periods.regras`). Settlement is never redone; a wrong cash prize is corrected by cancelling its finance transaction.
@@ -402,7 +402,7 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - **Anonymity happens on the server.** `buildStandingsView` nulls name, avatar, id and metrics the viewer can't see; screens and the WhatsApp image draw a fixed-size placeholder. Never send hidden data to the client and blur it there. The manager (goal permissions) always sees everything.
 - **Ties share the position and each gets its prize; zero points never wins.** A cash prize becomes a payable (`PREMIACAO` entry + pending PIX transaction) only when the org has ERP; otherwise delivery is `dataEntregaPremio`. One source of "delivered" per result.
 - **Messages go through the platform number, claim-first.** `seller_competition_notifications` is unique on (period, seller, reference) and the row is inserted before sending, so the cron and "apurar agora" never double-send. The header image only shows points, never money, and is uploaded as media (`id`).
-- **The seller's page authorizes by link code** (`RANKING_VENDEDOR` in `lib/links`); one stable code per (competition, seller).
+- **The seller's page needs the link code and the operator password.** The code (`RANKING_VENDEDOR` in `lib/links`, one per competition × seller) says who; the operator password, asked once per device, proves it, so a forwarded link opens nothing. The device gets a signed httpOnly cookie per link that embeds a fingerprint of the password (changing it logs every device out). Failures are rate-limited **per link** (5/hour), not only per IP: the password has 5 digits. The link opens until 30 local days after the competition ends, derived, never stored. Page and unlock route both go through `loadSellerRankingAccessContext`.
 
 ---
 

@@ -291,8 +291,25 @@ Sem cota — o CLAUDE.md proíbe limites de uso; o custo da Meta é absorvido.
 
 **Página do vendedor:** o botão abre `/seller-ranking/<codigo>` pelo primitivo de links (tipo
 `RANKING_VENDEDOR`, um código por (competição, vendedor), `lib/seller-competitions/seller-link.ts`).
-O código é a credencial: diz quem está vendo, e o placar sai com o anonimato aplicado. Vendedor
-inativado ou competição cancelada fecha a página; o acesso é contado no `/redirects`.
+O código diz **quem** está vendo; a **senha de operador** (a mesma do caixa, 5 dígitos) prova
+que é ele — o link encaminhado sozinho não abre o placar, que mostra os valores do próprio
+vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
+(`lib/seller-competitions/ranking-access.ts`, puro e testado):
+
+- A senha é pedida uma vez por aparelho (`POST /api/seller-ranking/access`) e vira um cookie
+  httpOnly por link (`ranking_acesso_<linkId>`, path `/seller-ranking`), assinado com uma chave
+  derivada (HKDF) de `INTEGRATION_SECRETS_KEY`. A assinatura inclui uma impressão da senha, nunca
+  a senha: trocar a senha de operador desliga todos os aparelhos liberados com a antiga.
+- **Limite de tentativas por link**, não só por IP — quem tem o link encaminhado troca de IP à
+  vontade, e a senha tem 100 mil combinações: 5 erros por hora bloqueiam o link por uma hora
+  (inclusive para a senha certa); 20 erros por IP em 15 minutos bloqueiam o IP. As falhas ficam em
+  `access_events` (`RANKING_VENDEDOR_SENHA_FALHA`, com o `linkId`, nunca a senha tentada).
+- **Validade:** o link abre até 30 dias depois do fim da competição (dias locais); competição sem
+  fim não vence enquanto estiver no ar. É derivada, como a situação: editar o fim move a
+  validade, nada é gravado no link. O cookie vale até 180 dias ou até o link vencer.
+- Vendedor inativado, competição cancelada ou de volta a rascunho fecham a página antes da senha;
+  a página e a rota leem as mesmas condições (`loadSellerRankingAccessContext`). O acesso é
+  contado no `/redirects`.
 
 ## 11. Casos-limite
 

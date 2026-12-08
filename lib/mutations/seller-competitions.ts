@@ -1,3 +1,4 @@
+import type { TCreateSellerRankingAccessInput, TCreateSellerRankingAccessOutput } from "@/app/api/seller-ranking/access/route";
 import type { TCancelSellerCompetitionInput, TCancelSellerCompetitionOutput } from "@/app/api/seller-competitions/cancel/route";
 import type { TUpdatePrizeDeliveryInput, TUpdatePrizeDeliveryOutput } from "@/app/api/seller-competitions/prize-delivery/route";
 import type { TPublishSellerCompetitionInput, TPublishSellerCompetitionOutput } from "@/app/api/seller-competitions/publish/route";
@@ -43,5 +44,10 @@ export async function settleSellerCompetitionPeriod(input: TSettleSellerCompetit
 
 export async function updateSellerCompetitionPrizeDelivery(input: TUpdatePrizeDeliveryInput) {
 	const { data } = await axios.post<TUpdatePrizeDeliveryOutput>("/api/seller-competitions/prize-delivery", input);
+	return data;
+}
+
+export async function createSellerRankingAccess(input: TCreateSellerRankingAccessInput) {
+	const { data } = await axios.post<TCreateSellerRankingAccessOutput>("/api/seller-ranking/access", input);
 	return data;
 }

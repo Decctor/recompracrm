@@ -1,12 +1,15 @@
-import { CompetitionBoard, type TCompetitionBoardData } from "@/components/SellerCompetitions/CompetitionBoard";
+import type { TCompetitionBoardData } from "@/components/SellerCompetitions/CompetitionBoard";
 import { darkenUntilReadableWithWhite } from "@/lib/organizations/colors";
 import { loadCompetitionBoard } from "@/lib/seller-competitions/board";
-import { resolveSellerRankingLinkCode } from "@/lib/seller-competitions/seller-link";
-import { db } from "@/services/drizzle";
+import { sellerRankingAccessCookieName, verifySellerRankingAccessToken } from "@/lib/seller-competitions/ranking-access";
+import { getSellerRankingAccessKey } from "@/lib/seller-competitions/ranking-access-key";
+import { loadSellerRankingAccessContext } from "@/lib/seller-competitions/seller-link";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { SellerRankingPeriodNavigation } from "./period-navigation";
+import { SellerRankingUnlockForm } from "./unlock-form";
 
 // Ranking ao vivo: nada aqui pode ser servido de cache.
 export const dynamic = "force-dynamic";
@@ -60,31 +63,33 @@ function Unavailable({ message }: { message: string }) {
 }
 
 /**
- * A página do botão "Ver ranking" da mensagem do WhatsApp. O código do link é a credencial: ele
- * diz qual vendedor está vendo, e o placar sai com o anonimato da competição aplicado para ele. O
- * acesso é contado no redirecionamento (`/redirects?link=`), não aqui.
+ * A página do botão "Ver ranking" da mensagem do WhatsApp. O código do link diz qual vendedor está
+ * vendo; a senha de operador, pedida uma vez por aparelho, prova que é ele (`ranking-access.ts`).
+ * O placar sai com o anonimato da competição aplicado para ele. O acesso é contado no
+ * redirecionamento (`/redirects?link=`), não aqui.
  */
 export default async function SellerRankingPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ periodo?: string }> }) {
 	const [{ code }, { periodo }] = await Promise.all([params, searchParams]);
-	const link = await resolveSellerRankingLinkCode(code);
-	if (!link) return <Unavailable message="Este link não é válido ou não está mais disponível." />;
+	const now = new Date();
+	const context = await loadSellerRankingAccessContext({ code, now });
+	if (!context.ok) return <Unavailable message={context.message} />;
+	const { link, seller, competition, organization } = context;
 
-	const [seller, competition, organization] = await Promise.all([
-		db.query.sellers.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.id, link.vendedorId), eq(fields.organizacaoId, link.organizacaoId)),
-			columns: { id: true, ativo: true },
-		}),
-		db.query.sellerCompetitions.findFirst({
-			where: (fields, { and, eq }) => and(eq(fields.id, link.competicaoId), eq(fields.organizacaoId, link.organizacaoId)),
-		}),
-		db.query.organizations.findFirst({
-			where: (fields, { eq }) => eq(fields.id, link.organizacaoId),
-			columns: { nome: true, logoUrl: true, corPrimaria: true },
-		}),
-	]);
-	// Vendedor desligado perde a visão da equipe, mesmo com o link antigo no celular.
-	if (!seller?.ativo || !organization) return <Unavailable message="Este link não está mais disponível." />;
-	if (!competition?.dataPublicacao || competition.dataCancelamento) return <Unavailable message="Esta competição não está mais disponível." />;
+	const cookieStore = await cookies();
+	const hasAccess = verifySellerRankingAccessToken({
+		key: getSellerRankingAccessKey(),
+		token: cookieStore.get(sellerRankingAccessCookieName(link.linkId))?.value,
+		linkId: link.linkId,
+		vendedorId: seller.id,
+		senhaOperador: seller.senhaOperador,
+		now,
+	});
+	if (!hasAccess)
+		return (
+			<Shell organizationName={organization.nome} logoUrl={organization.logoUrl} primaryColor={organization.corPrimaria}>
+				<SellerRankingUnlockForm code={code} />
+			</Shell>
+		);
 
 	const viewer = { tipo: "VENDEDOR" as const, vendedorId: seller.id };
 	const board = await loadCompetitionBoard({ competition, periodId: periodo ?? null, viewer }).catch(() =>

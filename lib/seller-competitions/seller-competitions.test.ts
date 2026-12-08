@@ -16,6 +16,14 @@ import { computeScore, rankSellers, resolvePrizeAward, type TScoredSeller } from
 import { buildStandingsView, selectCompactStandingRows, type TStandingRow } from "./visibility";
 import { resolvePrizeDeliveryStatus } from "./prize-delivery";
 import { isPeriodDueForSettlement, isResultMessageTimely, resolvePartialDispatchDay } from "./schedule";
+import {
+	SELLER_RANKING_ACCESS_MAX_AGE_DAYS,
+	isOperatorPasswordMatch,
+	isSellerRankingLinkAvailable,
+	issueSellerRankingAccessToken,
+	resolveSellerRankingLinkAvailableUntil,
+	verifySellerRankingAccessToken,
+} from "./ranking-access";
 
 describe("calendar", () => {
 	it("converte o dia local de São Paulo para o instante UTC da meia-noite", () => {
@@ -328,5 +336,56 @@ describe("ranking header rows", () => {
 			selectCompactStandingRows(rows).map((r) => (r === "GAP" ? "GAP" : r.posicao)),
 			[1, 2, 3, "GAP", 8],
 		);
+	});
+});
+
+describe("seller ranking access", () => {
+	const key = Buffer.alloc(32, 7);
+	const subject = { linkId: "link-1", vendedorId: "vendedor-1", senhaOperador: "12345" };
+	const now = dayKeyToInstant("2026-12-08", 10);
+
+	it("keeps the link open until 30 local days after the end, forever without an end", () => {
+		const dataFim = dayKeyToInstant("2026-12-14");
+		assert.equal(instantToDayKey(resolveSellerRankingLinkAvailableUntil({ dataFim }) as Date), "2027-01-13");
+		const published = { dataPublicacao: now, dataCancelamento: null };
+		assert.equal(isSellerRankingLinkAvailable({ competition: { ...published, dataFim }, now: dayKeyToInstant("2027-01-12", 23) }), true);
+		assert.equal(isSellerRankingLinkAvailable({ competition: { ...published, dataFim }, now: dayKeyToInstant("2027-01-13") }), false);
+		assert.equal(isSellerRankingLinkAvailable({ competition: { ...published, dataFim: null }, now: dayKeyToInstant("2030-01-01") }), true);
+	});
+
+	it("closes the link for drafts and cancelled competitions", () => {
+		assert.equal(isSellerRankingLinkAvailable({ competition: { dataPublicacao: null, dataCancelamento: null, dataFim: null }, now }), false);
+		assert.equal(isSellerRankingLinkAvailable({ competition: { dataPublicacao: now, dataCancelamento: now, dataFim: null }, now }), false);
+	});
+
+	it("accepts its own token and nothing else", () => {
+		const { token } = issueSellerRankingAccessToken({ key, now, availableUntil: null, ...subject });
+		assert.equal(verifySellerRankingAccessToken({ key, token, now, ...subject }), true);
+		assert.equal(verifySellerRankingAccessToken({ key, token, now, ...subject, linkId: "link-2" }), false);
+		assert.equal(verifySellerRankingAccessToken({ key, token, now, ...subject, vendedorId: "vendedor-2" }), false);
+		assert.equal(verifySellerRankingAccessToken({ key: Buffer.alloc(32, 8), token, now, ...subject }), false);
+		assert.equal(verifySellerRankingAccessToken({ key, token: `${token}x`, now, ...subject }), false);
+		assert.equal(verifySellerRankingAccessToken({ key, token: null, now, ...subject }), false);
+	});
+
+	it("drops every device when the operator password changes", () => {
+		const { token } = issueSellerRankingAccessToken({ key, now, availableUntil: null, ...subject });
+		assert.equal(verifySellerRankingAccessToken({ key, token, now, ...subject, senhaOperador: "54321" }), false);
+	});
+
+	it("expires at the max age or when the link stops opening, whichever comes first", () => {
+		const unbounded = issueSellerRankingAccessToken({ key, now, availableUntil: null, ...subject });
+		assert.equal(unbounded.expiresAt.getTime() - now.getTime(), SELLER_RANKING_ACCESS_MAX_AGE_DAYS * 86_400_000);
+		const availableUntil = dayKeyToInstant("2026-12-20");
+		const bounded = issueSellerRankingAccessToken({ key, now, availableUntil, ...subject });
+		assert.equal(bounded.expiresAt.getTime(), availableUntil.getTime());
+		assert.equal(verifySellerRankingAccessToken({ key, token: bounded.token, now: dayKeyToInstant("2026-12-19"), ...subject }), true);
+		assert.equal(verifySellerRankingAccessToken({ key, token: bounded.token, now: availableUntil, ...subject }), false);
+	});
+
+	it("compares operator passwords ignoring surrounding spaces only", () => {
+		assert.equal(isOperatorPasswordMatch({ stored: "12345", presented: " 12345 " }), true);
+		assert.equal(isOperatorPasswordMatch({ stored: "12345", presented: "1234" }), false);
+		assert.equal(isOperatorPasswordMatch({ stored: "01234", presented: "1234" }), false);
 	});
 });

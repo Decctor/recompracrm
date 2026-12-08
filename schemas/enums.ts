@@ -1200,6 +1200,8 @@ export const AccessEventTypeEnum = z.enum([
 	"OAUTH_CODIGO_EMITIDO",
 	"OAUTH_TOKEN_EMITIDO",
 	"OAUTH_FALHA",
+	// Senha de operador errada na página do ranking do vendedor (limite de tentativas por link).
+	"RANKING_VENDEDOR_SENHA_FALHA",
 ]);
 export type TAccessEventTypeEnum = z.infer<typeof AccessEventTypeEnum>;
 
