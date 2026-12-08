@@ -457,22 +457,44 @@ const UpdateOrganizationConfigSchema = z
 	})
 	.optional();
 
+/**
+ * O que a própria loja pode gravar na sua organização. Lista explícita, não `omit`: uma coluna nova
+ * nasce fora daqui. Assinatura, adicionais, consultoria, integrações (tokens incluídos) e fiscal têm
+ * rota e regra próprias — a de admin, o webhook do Stripe, a de cada integração, a do fiscal — e
+ * gravá-los por aqui pularia a validação e a permissão de cada uma.
+ */
+const OrganizationStoreEditableSchema = OrganizationSchema.pick({
+	nome: true,
+	cnpj: true,
+	slug: true,
+	logoUrl: true,
+	telefone: true,
+	email: true,
+	localizacaoCep: true,
+	localizacaoEstado: true,
+	localizacaoCidade: true,
+	localizacaoBairro: true,
+	localizacaoLogradouro: true,
+	localizacaoNumero: true,
+	localizacaoComplemento: true,
+	atuacaoNicho: true,
+	atuacaoCanais: true,
+	tamanhoBaseClientes: true,
+	plataformasUtilizadas: true,
+	dadosViaPDI: true,
+	origemDadosPadrao: true,
+	corPrimaria: true,
+	corPrimariaForeground: true,
+	corSecundaria: true,
+	corSecundariaForeground: true,
+	poiConfirmacaoValorObrigatoria: true,
+	poiConfiguracao: true,
+});
+
 const UpdateOrganizationInputSchema = z.object({
 	// Opcional: uma seção de configurações que só edita `configuracao` não tem por que enviar um
 	// objeto vazio de campos raiz só para satisfazer o schema.
-	organization: OrganizationSchema.omit({
-		dataInsercao: true,
-		assinaturaPlano: true,
-		periodoTesteFim: true,
-		periodoTesteInicio: true,
-		configuracao: true,
-		autorId: true,
-		poiQrCodeKioskDataUrl: true,
-		poiQrCodeMobileDataUrl: true,
-		dataOnboardingConclusao: true,
-	})
-		.partial()
-		.optional(),
+	organization: OrganizationStoreEditableSchema.partial().optional(),
 	configuracao: UpdateOrganizationConfigSchema,
 });
 export type TUpdateOrganizationInput = z.infer<typeof UpdateOrganizationInputSchema>;
@@ -548,6 +570,9 @@ export type TUpdateOrganizationOutput = Awaited<ReturnType<typeof updateOrganiza
 async function updateOrganizationRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
+	if (!session.membership) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
+	// A tela esconde o "salvar" de quem não edita a empresa; a regra vale aqui, onde não dá para pular.
+	if (!session.membership.permissoes.empresa.editar) throw new createHttpError.Forbidden("Você não possui permissão para editar a empresa.");
 
 	const payload = await request.json();
 	const input = UpdateOrganizationInputSchema.parse(payload);
