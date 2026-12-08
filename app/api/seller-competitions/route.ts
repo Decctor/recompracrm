@@ -5,10 +5,10 @@ import { resolveGoalPermissions } from "@/lib/permissions/goals";
 import {
 	assertEditKeepsSettledPeriods,
 	assertParticipantsBelongToOrganization,
+	assertRetroactiveStartAllowed,
 	buildOverlapConflictMessage,
 	findOverlappingPublishedCompetition,
 	isOneActiveCompetitionViolation,
-	MAX_RETROACTIVE_START_DAYS,
 } from "@/lib/seller-competitions/management";
 import { reconcileCompetitionPeriods } from "@/lib/seller-competitions/period-sync";
 import { describeCompetitionBoundsAsDays, resolveCompetitionBounds, resolveCompetitionLifecycle } from "@/lib/seller-competitions/periods";
@@ -154,9 +154,7 @@ async function createSellerCompetition({ input, session }: { input: TCreateSelle
 	const organizacaoId = requireOrganizationId(session);
 	const now = new Date();
 	const bounds = resolveBoundsOrThrow(input);
-	if (bounds.dataInicio.getTime() < now.getTime() - MAX_RETROACTIVE_START_DAYS * 86_400_000) {
-		throw new createHttpError.BadRequest(`A competição pode começar no máximo ${MAX_RETROACTIVE_START_DAYS} dias atrás.`);
-	}
+	assertRetroactiveStartAllowed({ dataInicio: bounds.dataInicio, now });
 	if (bounds.dataFim && bounds.dataFim <= now && input.publish) throw new createHttpError.BadRequest("Esse período já terminou.");
 
 	try {
@@ -229,6 +227,7 @@ async function updateSellerCompetition({ input, session }: { input: TUpdateSelle
 				.for("update");
 			if (!current) throw new createHttpError.NotFound("Competição não encontrada.");
 			if (current.dataCancelamento) throw new createHttpError.BadRequest("Uma competição cancelada não pode ser editada.");
+			assertRetroactiveStartAllowed({ dataInicio: bounds.dataInicio, now, currentStart: current.dataInicio });
 
 			await assertEditKeepsSettledPeriods({
 				executor: tx,

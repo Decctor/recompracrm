@@ -13,6 +13,21 @@ export const ONE_ACTIVE_COMPETITION_CONSTRAINT = "seller_competitions_uma_vigent
 export const MAX_RETROACTIVE_START_DAYS = 31;
 
 /**
+ * Recusa um início mais antigo que `MAX_RETROACTIVE_START_DAYS`. Cada período passado de uma
+ * competição publicada é apurado pela rotina na hora seguinte, sem mensagem a ninguém — e, com ERP,
+ * vira uma conta a pagar por prêmio. Recuar o início um ano geraria ~52 rodadas e seus prêmios.
+ *
+ * Vale em toda escrita que pode levar um início antigo ao ar: criação, edição e publicação. Na
+ * edição, manter (ou adiantar) o início já gravado passa: uma competição no ar há meses continua
+ * editável; só não pode ser recuada para além do limite.
+ */
+export function assertRetroactiveStartAllowed({ dataInicio, now, currentStart = null }: { dataInicio: Date; now: Date; currentStart?: Date | null }) {
+	if (dataInicio.getTime() >= now.getTime() - MAX_RETROACTIVE_START_DAYS * 86_400_000) return;
+	if (currentStart && dataInicio.getTime() >= currentStart.getTime()) return;
+	throw new createHttpError.BadRequest(`A competição pode começar no máximo ${MAX_RETROACTIVE_START_DAYS} dias atrás.`);
+}
+
+/**
  * A competição publicada que colidiria com o intervalo. A restrição do banco é quem garante; esta
  * checagem só existe para responder com uma mensagem que diga qual competição está no caminho.
  */

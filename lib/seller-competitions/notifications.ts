@@ -204,7 +204,11 @@ async function sendToParticipant({
  */
 async function sendRankingMessages({ competition, period, kind, reference, rows }: TSendContext): Promise<TSendRankingMessagesSummary> {
 	if (!competition.envioRanking.ativo) return EMPTY_SUMMARY("Envio do ranking desligado na competição.");
-	if (!competition.dataPublicacao || competition.dataCancelamento) return EMPTY_SUMMARY("Competição não publicada ou cancelada.");
+	if (!competition.dataPublicacao) return EMPTY_SUMMARY("Competição não publicada.");
+	// Cancelada só manda o resultado de uma rodada apurada até o cancelamento (o cancelamento apura a
+	// rodada encerrada antes de cancelar); parcial ou rodada posterior, nunca.
+	const settledBeforeCancel = kind === "RESULTADO" && !!period.dataApuracao && !!competition.dataCancelamento && period.dataApuracao <= competition.dataCancelamento;
+	if (competition.dataCancelamento && !settledBeforeCancel) return EMPTY_SUMMARY("Competição cancelada.");
 
 	const organization = await db.query.organizations.findFirst({
 		where: eq(organizations.id, competition.organizacaoId),

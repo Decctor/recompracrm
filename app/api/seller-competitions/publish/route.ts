@@ -2,7 +2,12 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { resolveGoalPermissions } from "@/lib/permissions/goals";
-import { buildOverlapConflictMessage, findOverlappingPublishedCompetition, isOneActiveCompetitionViolation } from "@/lib/seller-competitions/management";
+import {
+	assertRetroactiveStartAllowed,
+	buildOverlapConflictMessage,
+	findOverlappingPublishedCompetition,
+	isOneActiveCompetitionViolation,
+} from "@/lib/seller-competitions/management";
 import { reconcileCompetitionPeriods } from "@/lib/seller-competitions/period-sync";
 import { db } from "@/services/drizzle";
 import { sellerCompetitions } from "@/services/drizzle/schema";
@@ -33,6 +38,8 @@ async function publishSellerCompetition({ input, session }: { input: TPublishSel
 			if (competition.dataCancelamento) throw new createHttpError.BadRequest("A competição foi cancelada.");
 			if (competition.dataPublicacao) return { data: { publishedId: competition.id }, message: "A competição já estava publicada." };
 			if (competition.dataFim && competition.dataFim <= now) throw new createHttpError.BadRequest("O período desta competição já terminou. Ajuste as datas antes de publicar.");
+			// Um rascunho guardado por semanas não pode entrar no ar começando além do limite.
+			assertRetroactiveStartAllowed({ dataInicio: competition.dataInicio, now });
 
 			const overlapping = await findOverlappingPublishedCompetition({ executor: tx, organizacaoId, interval: competition, excludeId: competition.id });
 			if (overlapping) throw new createHttpError.Conflict(buildOverlapConflictMessage(overlapping));

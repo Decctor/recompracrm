@@ -1,7 +1,7 @@
 import { getRequestClientInfo } from "@/lib/access/events";
 import { appApiHandler } from "@/lib/app-api";
 import { isOperatorPasswordMatch, issueSellerRankingAccessToken, sellerRankingAccessCookieName } from "@/lib/seller-competitions/ranking-access";
-import { assertSellerRankingUnlockAllowed, recordSellerRankingUnlockFailure } from "@/lib/seller-competitions/ranking-access-attempts";
+import { reserveSellerRankingUnlockAttempt } from "@/lib/seller-competitions/ranking-access-attempts";
 import { getSellerRankingAccessKey } from "@/lib/seller-competitions/ranking-access-key";
 import { loadSellerRankingAccessContext } from "@/lib/seller-competitions/seller-link";
 import createHttpError from "http-errors";
@@ -40,16 +40,18 @@ async function createSellerRankingAccess({
 	const context = await loadSellerRankingAccessContext({ code: input.code, now });
 	if (!context.ok) throw new createHttpError.NotFound(context.message);
 
-	const { remainingAttempts } = await assertSellerRankingUnlockAllowed({ linkId: context.link.linkId, enderecoIp });
+	const attempt = await reserveSellerRankingUnlockAttempt({ organizacaoId: context.link.organizacaoId, linkId: context.link.linkId, enderecoIp, userAgent });
 	if (!isOperatorPasswordMatch({ stored: context.seller.senhaOperador, presented: input.password })) {
-		await recordSellerRankingUnlockFailure({ organizacaoId: context.link.organizacaoId, linkId: context.link.linkId, enderecoIp, userAgent });
-		const left = remainingAttempts - 1;
+		// A reserva fica: ela é o registro desta falha.
+		const left = attempt.remainingAttemptsAfterFailure;
 		throw new createHttpError.Unauthorized(
 			left > 0
 				? `Senha incorreta. ${left === 1 ? "Resta 1 tentativa" : `Restam ${left} tentativas`} antes de uma pausa de uma hora.`
 				: "Senha incorreta. Por segurança, tente de novo daqui a uma hora.",
 		);
 	}
+
+	await attempt.release();
 
 	const access = issueSellerRankingAccessToken({
 		key: getSellerRankingAccessKey(),
