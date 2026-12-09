@@ -181,6 +181,39 @@ export const CampaignTagFilterConfigSchema = z.object({
 });
 export type TCampaignTagFilterConfig = z.infer<typeof CampaignTagFilterConfigSchema>;
 
+// Fatia determinística da base: cada cliente cai numa posição fixa de 0 a 99, sorteada pelo id dele
+// junto com a `semente`. Campanhas com a mesma semente e faixas que não se cruzam nunca falam com o
+// mesmo cliente (ondas, grupo de controle); outra semente embaralha de novo. Faixa [inicio, fim).
+export const CampaignAudienceSliceFilterConfigSchema = z
+	.object({
+		semente: z
+			.string({
+				required_error: "Nome da divisão não informado.",
+				invalid_type_error: "Tipo não válido para o nome da divisão.",
+			})
+			.trim()
+			.min(1, "Informe o nome da divisão.")
+			.max(60, "O nome da divisão deve ter no máximo 60 caracteres."),
+		inicio: z
+			.number({
+				required_error: "Início da fatia não informado.",
+				invalid_type_error: "Tipo não válido para o início da fatia.",
+			})
+			.int("O início da fatia deve ser um número inteiro.")
+			.min(0, "O início da fatia deve ser no mínimo 0%.")
+			.max(99, "O início da fatia deve ser no máximo 99%."),
+		fim: z
+			.number({
+				required_error: "Fim da fatia não informado.",
+				invalid_type_error: "Tipo não válido para o fim da fatia.",
+			})
+			.int("O fim da fatia deve ser um número inteiro.")
+			.min(1, "O fim da fatia deve ser no mínimo 1%.")
+			.max(100, "O fim da fatia deve ser no máximo 100%."),
+	})
+	.refine((config) => config.inicio < config.fim, { message: "O início da fatia deve ser menor que o fim.", path: ["fim"] });
+export type TCampaignAudienceSliceFilterConfig = z.infer<typeof CampaignAudienceSliceFilterConfigSchema>;
+
 export const CampaignFilterConditionSchema = z.discriminatedUnion("tipo", [
 	z.object({
 		id: z
@@ -231,6 +264,16 @@ export const CampaignFilterConditionSchema = z.discriminatedUnion("tipo", [
 			.optional(),
 		tipo: z.literal("TAG"),
 		configuracao: CampaignTagFilterConfigSchema,
+	}),
+	z.object({
+		id: z
+			.string({
+				required_error: "ID da condição do filtro não informado.",
+				invalid_type_error: "Tipo não válido para o ID da condição do filtro.",
+			})
+			.optional(),
+		tipo: z.literal("FATIA"),
+		configuracao: CampaignAudienceSliceFilterConfigSchema,
 	}),
 ]);
 export type TCampaignFilterCondition = z.infer<typeof CampaignFilterConditionSchema>;

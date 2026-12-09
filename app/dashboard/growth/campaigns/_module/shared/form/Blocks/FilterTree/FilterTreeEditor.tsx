@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { TFilterTreePath } from "@/lib/campaigns/filter-tree";
 import { cn } from "@/lib/utils";
 import type {
+	TCampaignAudienceSliceFilterConfig,
 	TCampaignClientMetricFilterConfig,
 	TCampaignCustomFieldFilterConfig,
 	TCampaignFilterCondition,
@@ -17,6 +18,7 @@ import type {
 import type { TCampaignClientMetricEnum } from "@/schemas/enums";
 import { Ban, Pencil, Plus, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { useState } from "react";
+import AudienceSliceEditor from "../FilterEditors/AudienceSliceEditor";
 import ClientMetricEditor from "../FilterEditors/ClientMetricEditor";
 import { CONDITION_TONE_CLASSES, ConditionDetails, getConditionVisual } from "../FilterEditors/ConditionDetails";
 import CustomFieldEditor from "../FilterEditors/CustomFieldEditor";
@@ -62,7 +64,8 @@ type TEditorState =
 			initialValue?: TCampaignClientMetricFilterConfig;
 			id?: string;
 	  }
-	| { kind: "tag"; path: TFilterTreePath; mode: "add" | "edit"; initialValue?: TCampaignTagFilterConfig; id?: string };
+	| { kind: "tag"; path: TFilterTreePath; mode: "add" | "edit"; initialValue?: TCampaignTagFilterConfig; id?: string }
+	| { kind: "audienceSlice"; path: TFilterTreePath; mode: "add" | "edit"; initialValue?: TCampaignAudienceSliceFilterConfig; id?: string };
 
 type FilterTreeEditorProps = TFilterTreeActions & {
 	filtros: TCampaignFiltersTree;
@@ -92,6 +95,8 @@ export default function FilterTreeEditor({ filtros, audienceNoun, ...actions }: 
 				return setEditor({ kind: "customField", path, mode: "add" });
 			case "tag":
 				return setEditor({ kind: "tag", path, mode: "add" });
+			case "audienceSlice":
+				return setEditor({ kind: "audienceSlice", path, mode: "add" });
 			case "group":
 				return actions.addFilterGroup(path, "OR");
 		}
@@ -102,6 +107,7 @@ export default function FilterTreeEditor({ filtros, audienceNoun, ...actions }: 
 		if (condicao.tipo === "LOCALIZAÇÃO") setEditor({ ...base, kind: "location", initialValue: condicao.configuracao });
 		else if (condicao.tipo === "METRICA_CLIENTE") setEditor({ ...base, kind: "clientMetric", initialValue: condicao.configuracao });
 		else if (condicao.tipo === "TAG") setEditor({ ...base, kind: "tag", initialValue: condicao.configuracao });
+		else if (condicao.tipo === "FATIA") setEditor({ ...base, kind: "audienceSlice", initialValue: condicao.configuracao });
 		else if (condicao.tipo === "CAMPO_PERSONALIZADO") setEditor({ ...base, kind: "customField", initialValue: condicao.configuracao });
 		else setEditor({ ...base, kind: "topBuyers", initialValue: condicao.configuracao });
 	}
@@ -177,6 +183,13 @@ export default function FilterTreeEditor({ filtros, audienceNoun, ...actions }: 
 			) : null}
 			{editor?.kind === "tag" ? (
 				<TagEditor initialValue={editor.initialValue} onConfirm={(configuracao) => commit({ tipo: "TAG", configuracao })} closeModal={closeEditor} />
+			) : null}
+			{editor?.kind === "audienceSlice" ? (
+				<AudienceSliceEditor
+					initialValue={editor.initialValue}
+					onConfirm={(configuracao) => commit({ tipo: "FATIA", configuracao })}
+					closeModal={closeEditor}
+				/>
 			) : null}
 		</div>
 	);

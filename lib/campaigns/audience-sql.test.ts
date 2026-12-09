@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { buildCampaignFilterCondition, collectCustomFieldIds } from "./audience-sql";
+import { buildCampaignFilterCondition, collectCustomFieldIds, normalizeAudienceSliceSeed } from "./audience-sql";
 import {
+	CampaignAudienceSliceFilterConfigSchema,
 	CampaignClientMetricFilterConfigSchema,
 	type TCampaignFilterCondition,
 	type TCampaignFiltersTree,
@@ -106,5 +108,70 @@ describe("buildCampaignFilterCondition", () => {
 		const { sql, params } = render(leaf({ tipo: "TAG", configuracao: { tagIds: ["t1", "t2"] } }));
 		assert.match(sql, /^exists \(select 1 from "ampmais_client_tag_references"/);
 		assert.deepEqual(params, ["org-1", "t1", "t2"]);
+	});
+});
+
+/** Espelho em JS do sorteio de `buildAudienceSliceSql`: 28 primeiros bits do md5 de `id:semente`, módulo 100. */
+function audienceSliceBucket(clientId: string, semente: string) {
+	const hex = createHash("md5")
+		.update(`${clientId}:${normalizeAudienceSliceSeed(semente)}`)
+		.digest("hex");
+	return Number.parseInt(hex.slice(0, 7), 16) % 100;
+}
+
+describe("FATIA", () => {
+	const slice = (inicio: number, fim: number, semente = "reinauguracao"): TCampaignFilterCondition => ({
+		tipo: "FATIA",
+		configuracao: { semente, inicio, fim },
+	});
+
+	it("valida faixa e nome da divisão", () => {
+		assert.equal(CampaignAudienceSliceFilterConfigSchema.safeParse({ semente: "x", inicio: 25, fim: 25 }).success, false);
+		assert.equal(CampaignAudienceSliceFilterConfigSchema.safeParse({ semente: "x", inicio: 0, fim: 101 }).success, false);
+		assert.equal(CampaignAudienceSliceFilterConfigSchema.safeParse({ semente: "  ", inicio: 0, fim: 25 }).success, false);
+		assert.equal(CampaignAudienceSliceFilterConfigSchema.safeParse({ semente: "x", inicio: 0, fim: 25.5 }).success, false);
+		assert.equal(CampaignAudienceSliceFilterConfigSchema.safeParse({ semente: "x", inicio: 50, fim: 100 }).success, true);
+	});
+
+	it("base inteira é o universo; faixa vazia é ninguém", () => {
+		assert.equal(render(leaf(slice(0, 100))).sql, "true");
+		assert.equal(render(leaf({ tipo: "FATIA", configuracao: { semente: "x", inicio: 30, fim: 30 } })).sql, "false");
+	});
+
+	it("sorteia pelo md5 de id e semente normalizada, com a faixa como parâmetro", () => {
+		const { sql, params } = render(leaf(slice(25, 50, "  Reinauguracao ")));
+		assert.match(sql, /md5\("ampmais_clients"\."id" \|\| ':' \|\| \$1::text\)/);
+		assert.match(sql, /::bit\(28\)::int % 100\) >= \$\d+ and/);
+		assert.deepEqual(params, ["reinauguracao", 25, "reinauguracao", 50]);
+	});
+
+	it("ondas 0–25, 25–50 e 50–100 dividem a base sem sobra e sem repetição, nas proporções pedidas", () => {
+		const ids = Array.from({ length: 20000 }, () => crypto.randomUUID());
+		const waves = [
+			[0, 25],
+			[25, 50],
+			[50, 100],
+		] as const;
+		const counts = waves.map(
+			([inicio, fim]) =>
+				ids.filter((id) => {
+					const bucket = audienceSliceBucket(id, "reinauguracao");
+					return bucket >= inicio && bucket < fim;
+				}).length,
+		);
+		assert.equal(
+			counts.reduce((sum, value) => sum + value, 0),
+			ids.length,
+		);
+		assert.ok(Math.abs(counts[0] / ids.length - 0.25) < 0.015, `onda 1: ${counts[0]}`);
+		assert.ok(Math.abs(counts[1] / ids.length - 0.25) < 0.015, `onda 2: ${counts[1]}`);
+		assert.ok(Math.abs(counts[2] / ids.length - 0.5) < 0.015, `onda 3: ${counts[2]}`);
+	});
+
+	it("outra semente embaralha de novo; a mesma semente com outra caixa não", () => {
+		const ids = Array.from({ length: 2000 }, () => crypto.randomUUID());
+		const same = ids.filter((id) => audienceSliceBucket(id, "a") === audienceSliceBucket(id, "b")).length;
+		assert.ok(same < 100, `coincidências entre sementes: ${same}`);
+		assert.ok(ids.every((id) => audienceSliceBucket(id, "Onda") === audienceSliceBucket(id, " onda ")));
 	});
 });
