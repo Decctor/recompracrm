@@ -746,3 +746,19 @@ export const sellerCompetitionParticipantScopeEnum = pgEnum("seller_competition_
 export const sellerCompetitionIdentityDisplayEnum = pgEnum("seller_competition_identity_display", ["NOMINAL", "ANONIMA"]);
 export const sellerCompetitionValueDisplayEnum = pgEnum("seller_competition_value_display", ["VALORES", "SO_PONTOS"]);
 export const sellerCompetitionNotificationStatusEnum = pgEnum("seller_competition_notification_status", ["ENVIADA", "FALHOU", "PULADA"]);
+
+// Pesquisa da empresa no onboarding (docs/onboarding/research-setup-agent.md).
+export const businessResearchStatusEnum = pgEnum("business_research_status", ["COLETANDO", "COLETADO", "ANALISANDO", "ANALISADO", "FALHOU"]);
+export const businessResearchNicheOriginEnum = pgEnum("business_research_niche_origin", ["CATEGORIA", "MODELO"]);
+/** Tipo de um dado público já tratado em `lookups` (discrimina o formato de `dados`). */
+export const lookupTypeEnum = pgEnum("lookup_type", [
+	"RECEITA_CNPJ",
+	"MAPS_LUGAR",
+	"MAPS_CARDAPIO",
+	"GOOGLE_PERGUNTAS",
+	"PAGINA_LINKS",
+	"INSTAGRAM_TRANSCRICAO",
+	"INSTAGRAM_DESTAQUE_LEITURA",
+	"MAPS_FOTOS_LEITURA",
+]);
+export const lookupStatusEnum = pgEnum("lookup_status", ["ENCONTRADO", "NAO_ENCONTRADO"]);

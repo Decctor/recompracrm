@@ -1,4 +1,5 @@
 import { getOrganizationNicheByValue } from "@/config/onboarding";
+import { isNicheInformed } from "@/lib/onboarding/organization-niche";
 import { OnboardingCampaignPresets, type TOnboardingCampaignPresetKey } from "@/config/onboarding-campaign-presets";
 import type { TOnboardingReadiness } from "@/lib/onboarding/readiness";
 import { OnboardingMainPainEnum } from "@/schemas/enums";
@@ -47,6 +48,10 @@ const OrganizationOnboardingStateSchema = z.object({
 	// Declaração de intenção (opcional) e a meta do teste que ela oferece.
 	dorPrincipal: OnboardingMainPainEnum.nullable(),
 	metaTesteAceita: z.boolean(),
+	// Pesquisa da empresa escolhida na etapa Empresa (Google Maps, Instagram, site).
+	negocioPesquisadoId: z.string().nullable(),
+	// @ do Instagram (ou site) que a pessoa informou na etapa Empresa. Opcional; só alimenta a pesquisa.
+	instagram: z.string(),
 });
 export type TOrganizationOnboardingState = z.infer<typeof OrganizationOnboardingStateSchema>;
 
@@ -103,7 +108,7 @@ type TUseOrganizationOnboardingStateProps = {
 	existingOrganization?: TExistingOrganization | null;
 	readiness?: TOnboardingReadiness | null;
 	/** Respostas já gravadas na jornada (retomada). */
-	answers?: Pick<TOnboardingAnswers, "campanhasSelecionadas" | "campanhasComEnvioHabilitado" | "fonteDadosModo" | "dorPrincipal" | "metaTesteAceita"> | null;
+	answers?: Pick<TOnboardingAnswers, "campanhasSelecionadas" | "campanhasComEnvioHabilitado" | "fonteDadosModo" | "dorPrincipal" | "metaTesteAceita" | "negocioPesquisadoId"> | null;
 };
 
 export function useOrganizationOnboardingState({ existingOrganization, readiness, answers }: TUseOrganizationOnboardingStateProps) {
@@ -116,7 +121,8 @@ export function useOrganizationOnboardingState({ existingOrganization, readiness
 				cnpj: org?.cnpj ?? "",
 				slug: org?.slug ?? "",
 				atuacaoCanais: org?.atuacaoCanais ?? "",
-				atuacaoNicho: org?.atuacaoNicho ?? "",
+				// "NÃO INFORMADO" é do banco (a organização nasce antes do segmento); no formulário, o campo está vazio.
+				atuacaoNicho: isNicheInformed(org?.atuacaoNicho) ? (org?.atuacaoNicho ?? "") : "",
 				origemLead: org?.origemLead ?? "",
 				plataformasUtilizadas: org?.plataformasUtilizadas ?? "",
 				tamanhoBaseClientes: org?.tamanhoBaseClientes ?? 0,
@@ -131,8 +137,8 @@ export function useOrganizationOnboardingState({ existingOrganization, readiness
 				telefone: org?.telefone ?? null,
 				email: org?.email ?? null,
 				localizacaoCep: null,
-				localizacaoEstado: null,
-				localizacaoCidade: null,
+				localizacaoEstado: org?.localizacaoEstado ?? null,
+				localizacaoCidade: org?.localizacaoCidade ?? null,
 				localizacaoBairro: null,
 				localizacaoLogradouro: null,
 				localizacaoNumero: null,
@@ -167,6 +173,8 @@ export function useOrganizationOnboardingState({ existingOrganization, readiness
 			dorPrincipal: answers?.dorPrincipal ?? null,
 			// Meta do teste ligada por padrão quando há resposta: aceitar é o caminho de menor esforço.
 			metaTesteAceita: answers ? answers.metaTesteAceita : true,
+			negocioPesquisadoId: answers?.negocioPesquisadoId ?? null,
+			instagram: "",
 		};
 	}, [existingOrganization, readiness, answers]);
 

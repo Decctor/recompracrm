@@ -65,3 +65,6 @@ export * from "./campaign-events";
 export * from "./payment-charges";
 export * from "./subscription-manual-payments";
 export * from "./seller-competitions";
+export * from "./researched-businesses";
+export * from "./lookups";
+export * from "./rate-limit-counters";

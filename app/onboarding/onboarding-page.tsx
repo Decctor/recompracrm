@@ -15,7 +15,9 @@ import {
 	updateOnboardingProgress,
 	upsertOnboardingCashback,
 } from "@/lib/mutations/onboarding";
+import { startBusinessResearch } from "@/lib/mutations/onboarding-research";
 import { createOrganization, updateOrganization } from "@/lib/mutations/organizations";
+import { isNicheInformed, NICHE_NOT_INFORMED } from "@/lib/onboarding/organization-niche";
 import {
 	getJourneyDefinition,
 	getStageIndex,
@@ -29,6 +31,9 @@ import type { TResolvedOnboardingIntent } from "@/lib/onboarding/intent";
 import { isValidOrganizationSlug, slugifyOrganizationName } from "@/lib/organizations/slug";
 import { PLATFORM_PARTNER_COOKIE_NAME } from "@/lib/platform-partnerships/constants";
 import { ONBOARDING_READINESS_QUERY_KEY, useOnboardingReadiness } from "@/lib/queries/onboarding";
+import { useBusinessResearchById } from "@/lib/queries/onboarding-research";
+import { buildOnboardingSetupProposal } from "@/lib/onboarding/research/setup-proposal";
+import { parseOwnLink } from "@/lib/onboarding/research/own-link";
 import { isValidCNPJ } from "@/lib/validation";
 import type { TOnboardingProductEnum } from "@/schemas/enums";
 import type { TOrganizationEntity, TOrganizationOnboardingEntity } from "@/services/drizzle/schema";
@@ -37,7 +42,7 @@ import { useOrganizationOnboardingState } from "@/state-hooks/use-organization-o
 import { sendGTMEvent } from "@next/third-parties/google";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { JourneyPicker } from "./_components/JourneyPicker";
@@ -46,6 +51,8 @@ import { useInternalOnboardingErpState } from "@/state-hooks/use-internal-onboar
 import { ImportProgress } from "./_components/shared/ImportProgress";
 import { CampaignsStage } from "./_components/crm/CampaignsStage";
 import { CashbackStage } from "./_components/crm/CashbackStage";
+import { BusinessStage } from "./_components/crm/BusinessStage";
+import { companyResearchInput } from "./_components/crm/CompanyResearch";
 import { CompanyStage } from "./_components/crm/CompanyStage";
 import { DataSourceStage } from "./_components/crm/DataSourceStage";
 import { EntryStage } from "./_components/crm/EntryStage";
@@ -64,6 +71,8 @@ type ExistingOrganization = Pick<
 	| "slug"
 	| "email"
 	| "telefone"
+	| "localizacaoCidade"
+	| "localizacaoEstado"
 	| "logoUrl"
 	| "atuacaoNicho"
 	| "atuacaoCanais"
@@ -82,6 +91,8 @@ type OnboardingPageProps = {
 	readiness: TOnboardingReadiness | null;
 	/** Etapa do fluxo antigo (cookie), para migrar uma retomada em curso. */
 	legacyStage: TCrmStageId | null;
+	/** Pesquisa da empresa configurada no servidor (`MONID_API_KEY`). */
+	researchAvailable?: boolean;
 };
 
 function resolveInitialStage({
@@ -112,6 +123,7 @@ export function OnboardingPage({
 	journey: initialJourney,
 	readiness: initialReadiness,
 	legacyStage,
+	researchAvailable = false,
 }: OnboardingPageProps) {
 	const queryClient = useQueryClient();
 	const [produto, setProduto] = useState<TOnboardingProductEnum | null>(initialJourney?.produto ?? intent?.produto ?? null);
@@ -203,6 +215,15 @@ export function OnboardingPage({
 		[hasOrganization, produto],
 	);
 
+	// Plataformas que a pesquisa da empresa viu nos links publicados (iFood, Nuvemshop…): a etapa Vendas sugere conectar.
+	const { data: researchView } = useBusinessResearchById({
+		researchId: activeProduct === "CRM" && researchAvailable ? state.negocioPesquisadoId : null,
+	});
+	const researchedPlatforms = useMemo(
+		() => buildOnboardingSetupProposal({ resultado: researchView?.resultado ?? null }).plataformas,
+		[researchView?.resultado],
+	);
+
 	const definition = getJourneyDefinition(activeProduct);
 	const currentStage = definition.etapas.find((stage) => stage.id === navigation.stage) ?? definition.etapas[0];
 	const currentIndex = getStageIndex(activeProduct, navigation.stage);
@@ -222,20 +243,52 @@ export function OnboardingPage({
 	}, [isPickingJourney, navigation.stage]);
 
 	// ------------------------------------------------------------------ handlers por etapa
+	/** Pesquisa da loja (Google Maps, Instagram, site), começada ao sair da etapa Empresa. Nunca trava o onboarding. */
+	async function startCompanyResearch() {
+		if (activeProduct !== "CRM" || !researchAvailable) return null;
+		const input = companyResearchInput(state);
+		if (!input) return null;
+		try {
+			const result = await startBusinessResearch({ research: input });
+			queryClient.setQueryData(["business-research-by-id", result.data.id], result.data);
+			updateOnboarding({ negocioPesquisadoId: result.data.id });
+			return result.data.id;
+		} catch (error) {
+			console.error("[ONBOARDING] Falha ao começar a pesquisa da empresa:", error);
+			return null;
+		}
+	}
+
 	async function handleCompanyStep() {
+		const isCrm = activeProduct === "CRM";
 		if (!hasOrganization && !state.termsAccepted) {
 			toast.error("Aceite os Termos de Uso e Política de Privacidade para continuar.");
-			return false;
-		}
-		if (!state.organization.nome.trim()) {
-			toast.error("Preencha o nome da empresa.");
 			return false;
 		}
 		if (!isValidCNPJ(state.organization.cnpj)) {
 			toast.error("Preencha um CNPJ válido.");
 			return false;
 		}
-		if (!state.organization.atuacaoNicho) {
+		if (!state.organization.nome.trim()) {
+			toast.error("Preencha o nome da empresa.");
+			return false;
+		}
+		if (isCrm) {
+			// Cidade e telefone são o que acha a loja no Google Maps sem perguntar (CRM).
+			if (!state.organization.localizacaoEstado || !state.organization.localizacaoCidade) {
+				toast.error("Escolha o estado e a cidade da loja.");
+				return false;
+			}
+			if ((state.organization.telefone ?? "").replace(/\D/g, "").length < 10) {
+				toast.error("Preencha o telefone da loja com DDD.");
+				return false;
+			}
+			// Opcional, mas um @ que não dá para ler seria ignorado em silêncio.
+			if (state.instagram.trim() && !parseOwnLink(state.instagram)) {
+				toast.error("Confira o Instagram da loja: use o @ (ex.: @sualoja) ou deixe em branco.");
+				return false;
+			}
+		} else if (!isNicheInformed(state.organization.atuacaoNicho)) {
 			toast.error("Escolha o segmento da sua empresa.");
 			return false;
 		}
@@ -253,51 +306,116 @@ export function OnboardingPage({
 					cnpj: state.organization.cnpj,
 					email: state.organization.email,
 					telefone: state.organization.telefone,
-					atuacaoNicho: state.organization.atuacaoNicho,
 					logoUrl,
+					...(isCrm
+						? { localizacaoEstado: state.organization.localizacaoEstado, localizacaoCidade: state.organization.localizacaoCidade }
+						: { atuacaoNicho: state.organization.atuacaoNicho }),
 				},
 			});
-			if (activeProduct === "CRM") await persistProgress({ respostas: intentAnswers() });
+			if (isCrm) {
+				// Nome, cidade, telefone ou CNPJ mudados pedem outra pesquisa; os mesmos devolvem a de antes (sem custo).
+				const researchId = await startCompanyResearch();
+				if (researchId) await persistProgress({ respostas: { negocioPesquisadoId: researchId } });
+			}
 			await invalidateReadiness();
 			return true;
 		}
 
 		const normalizedSlug = slugifyOrganizationName(state.organization.slug || "");
 		await createOrganization({
-			organization: { ...state.organization, slug: isValidOrganizationSlug(normalizedSlug) ? normalizedSlug : "", logoUrl },
+			organization: {
+				...state.organization,
+				// No CRM o segmento é escolhido na etapa seguinte, já com a sugestão da pesquisa.
+				atuacaoNicho: isNicheInformed(state.organization.atuacaoNicho) ? state.organization.atuacaoNicho : NICHE_NOT_INFORMED,
+				slug: isValidOrganizationSlug(normalizedSlug) ? normalizedSlug : "",
+				logoUrl,
+			},
 			subscription: activeProduct === "ERP" ? "FREE-TRIAL-ERP" : "FREE-TRIAL",
 			indicadorCodigo: state.indicadorCodigo,
 		});
 		setOrgCreatedThisSession(true);
-		captureClientEvent({ event: "onboarding_organization_created", properties: { niche: state.organization.atuacaoNicho, produto: activeProduct } });
+		captureClientEvent({
+			event: "onboarding_organization_created",
+			properties: { niche: isNicheInformed(state.organization.atuacaoNicho) ? state.organization.atuacaoNicho : null, produto: activeProduct },
+		});
 		if (!membership) {
 			sendGTMEvent({ event: "organization_created", produto: activeProduct });
 		}
 
 		const created = await createOnboardingJourney({ produto: activeProduct, origemIntencao: intent?.origem ?? "PERGUNTA" });
 		setJourney(created.data.journey);
-		if (activeProduct === "CRM" && state.dorPrincipal) {
-			// A jornada acabou de nascer: `persistProgress` ainda vê a organização antiga nesta renderização.
-			try {
-				const saved = await updateOnboardingProgress({ produto: "CRM", respostas: intentAnswers() });
-				setJourney(saved.data.journey);
-			} catch (error) {
-				console.error("[ONBOARDING] Falha ao salvar a intenção:", error);
-			}
-		}
 		if (activeProduct === "ERP") {
 			await updateOnboardingProgress({ produto: "ERP", etapaAtual: "canal" });
 			window.location.href = "/onboarding?produto=ERP";
 			return false;
 		}
-		applyCashbackPresetFromNiche();
+		// A pesquisa começa agora e roda enquanto a pessoa responde a etapa Negócio.
+		const researchId = await startCompanyResearch();
+		// A jornada acabou de nascer: `persistProgress` ainda vê a organização antiga nesta renderização.
+		try {
+			const saved = await updateOnboardingProgress({
+				produto: "CRM",
+				etapaAtual: "negocio",
+				respostas: researchId ? { negocioPesquisadoId: researchId } : undefined,
+			});
+			setJourney(saved.data.journey);
+		} catch (error) {
+			console.error("[ONBOARDING] Falha ao salvar o progresso:", error);
+		}
 		await refetchReadiness();
 		return true;
 	}
 
-	/** Intenção declarada: só a meta acompanha a resposta; sem resposta, nada a aceitar. */
+	/** Etapa Negócio (CRM): segmento, intenção e o que a pesquisa achou (logo, endereço, cores). */
+	async function handleBusinessStep() {
+		if (!isNicheInformed(state.organization.atuacaoNicho)) {
+			toast.error("Escolha o segmento da sua empresa.");
+			return false;
+		}
+		await updateOrganization({
+			organization: {
+				atuacaoNicho: state.organization.atuacaoNicho,
+				...(state.organization.logoUrl ? { logoUrl: state.organization.logoUrl } : {}),
+				...researchFilledFields(),
+			},
+		});
+		await persistProgress({ respostas: intentAnswers() });
+		captureClientEvent({ event: "onboarding_niche_chosen", properties: { niche: state.organization.atuacaoNicho, produto: activeProduct } });
+		applyCashbackPresetFromNiche();
+		await invalidateReadiness();
+		return true;
+	}
+
+	/**
+	 * Intenção declarada (só a meta acompanha a resposta; sem resposta, nada a aceitar) e a pesquisa
+	 * da empresa usada na etapa, que a etapa Vendas relê para sugerir a integração.
+	 */
 	function intentAnswers() {
-		return { dorPrincipal: state.dorPrincipal, metaTesteAceita: !!state.dorPrincipal && state.metaTesteAceita };
+		return {
+			dorPrincipal: state.dorPrincipal,
+			metaTesteAceita: !!state.dorPrincipal && state.metaTesteAceita,
+			negocioPesquisadoId: state.negocioPesquisadoId,
+		};
+	}
+
+	/**
+	 * Endereço e cores que a pesquisa preencheu. Cidade e UF são gravadas na etapa Empresa; a rua e o
+	 * resto nascem vazios mesmo numa organização existente (não são carregados aqui), então só vão
+	 * quando a pesquisa os preencheu: mandar null apagaria o que a loja já cadastrou em Configurações.
+	 */
+	function researchFilledFields() {
+		const organization = state.organization;
+		const street = {
+			localizacaoCep: organization.localizacaoCep,
+			localizacaoBairro: organization.localizacaoBairro,
+			localizacaoLogradouro: organization.localizacaoLogradouro,
+			localizacaoNumero: organization.localizacaoNumero,
+			localizacaoComplemento: organization.localizacaoComplemento,
+		};
+		return {
+			...(street.localizacaoLogradouro ? street : {}),
+			...(organization.corPrimaria ? { corPrimaria: organization.corPrimaria, corPrimariaForeground: organization.corPrimariaForeground } : {}),
+		};
 	}
 
 	async function handleDataSourceStep() {
@@ -389,6 +507,9 @@ export function OnboardingPage({
 					break;
 				case "empresa":
 					ok = await handleCompanyStep();
+					break;
+				case "negocio":
+					ok = await handleBusinessStep();
 					break;
 				case "fonte-dados":
 					ok = await handleDataSourceStep();
@@ -509,10 +630,27 @@ export function OnboardingPage({
 						updateOnboarding={updateOnboarding}
 						isEditing={hasOrganization}
 						produto={activeProduct}
+						researchAvailable={researchAvailable}
+					/>
+				);
+			case "negocio":
+				return (
+					<BusinessStage
+						state={state}
+						updateOrganization={updateOrganizationState}
+						updateOnboarding={updateOnboarding}
+						researchAvailable={researchAvailable}
 					/>
 				);
 			case "fonte-dados":
-				return <DataSourceStage mode={state.dataSourceMode} onChangeMode={setDataSourceMode} readiness={readiness ?? null} />;
+				return (
+					<DataSourceStage
+						mode={state.dataSourceMode}
+						onChangeMode={setDataSourceMode}
+						readiness={readiness ?? null}
+						researchedPlatforms={researchedPlatforms}
+					/>
+				);
 			case "cashback":
 			case "incentivo":
 				return <CashbackStage cashback={state.cashback} updateCashback={updateCashback} nicheLabel={nicheLabel} />;

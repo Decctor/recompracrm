@@ -1,5 +1,6 @@
 import type { TOnboardingProductEnum } from "@/schemas/enums";
 import type { TOrganizationOnboardingEntity } from "@/services/drizzle/schema";
+import { isNicheInformed } from "./organization-niche";
 import type { TOnboardingReadiness } from "./readiness";
 
 /**
@@ -9,7 +10,7 @@ import type { TOnboardingReadiness } from "./readiness";
  * A etapa é referência de navegação. Se ela está concluída é decidido por `isComplete`, que só
  * olha a prontidão derivada das tabelas reais, nunca o que o usuário clicou.
  */
-export const CRM_STAGE_IDS = ["empresa", "fonte-dados", "cashback", "campanhas", "whatsapp", "entrada"] as const;
+export const CRM_STAGE_IDS = ["empresa", "negocio", "fonte-dados", "cashback", "campanhas", "whatsapp", "entrada"] as const;
 export type TCrmStageId = (typeof CRM_STAGE_IDS)[number];
 
 export const ERP_STAGE_IDS = ["empresa", "canal", "produtos", "experiencia", "incentivo", "simulacao", "lancamento"] as const;
@@ -44,13 +45,24 @@ const CRM_JOURNEY: TOnboardingJourneyDefinition = {
 	etapaFinal: "entrada",
 	etapas: [
 		{
+			// Só o que identifica a loja. Ao continuar, a organização é criada (segmento "não informado")
+			// e a pesquisa começa em segundo plano; a etapa seguinte já chega com o que ela achou.
 			id: "empresa",
 			rotulo: "Empresa",
 			eyebrow: "Empresa",
 			titulo: "Sobre a empresa",
-			descricao: "Nome, CNPJ e segmento. Usamos o segmento para sugerir cashback e campanhas.",
+			descricao: "CNPJ, nome, cidade e telefone. Com eles procuramos sua loja enquanto você segue.",
 			adiarRotulo: null,
-			isComplete: (readiness) => !!readiness.organizacao.atuacaoNicho,
+			isComplete: (readiness) => !!readiness.organizacao.id,
+		},
+		{
+			id: "negocio",
+			rotulo: "Negócio",
+			eyebrow: "Negócio",
+			titulo: "Sobre o seu negócio",
+			descricao: "Confira o que encontramos e escolha o segmento. Usamos o segmento para sugerir cashback e campanhas.",
+			adiarRotulo: null,
+			isComplete: (readiness) => isNicheInformed(readiness.organizacao.atuacaoNicho),
 		},
 		{
 			id: "fonte-dados",
@@ -114,7 +126,7 @@ const ERP_JOURNEY: TOnboardingJourneyDefinition = {
 			titulo: "Sobre a empresa",
 			descricao: "Nome, CNPJ e segmento.",
 			adiarRotulo: null,
-			isComplete: (readiness) => !!readiness.organizacao.atuacaoNicho,
+			isComplete: (readiness) => isNicheInformed(readiness.organizacao.atuacaoNicho),
 		},
 		{
 			id: "canal",

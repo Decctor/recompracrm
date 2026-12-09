@@ -25,6 +25,9 @@ export const OnboardingAnswersSchema = z.object({
 	dorPrincipal: OnboardingMainPainEnum.nullable().default(null),
 	// Meta do teste aceita pela loja ("5 clientes de volta depois de uma campanha"), acompanhada no hub.
 	metaTesteAceita: z.boolean({ invalid_type_error: "Tipo não válido para a meta do teste." }).default(false),
+	// Pesquisa da empresa escolhida na etapa Empresa (`researched_businesses`): a etapa Vendas lê
+	// dela as plataformas que a loja usa. Docs: docs/onboarding/research-setup-agent.md.
+	negocioPesquisadoId: z.string({ invalid_type_error: "Tipo não válido para a pesquisa da empresa." }).nullable().default(null),
 });
 export type TOnboardingAnswers = z.infer<typeof OnboardingAnswersSchema>;
 

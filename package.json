@@ -61,6 +61,7 @@
 		"test:fiscal-errors": "node --import tsx --test lib/fiscal/errors.test.ts",
 		"test:fiscal-inbound-sync": "node --import tsx --test lib/fiscal/inbound/sync-cooldown.test.ts lib/fiscal/providers/spedy/sync-response.test.ts lib/fiscal/providers/spedy/rate-limit.test.ts",
 		"test:nuvemshop-pagination": "node --import tsx --test lib/data-connectors/nuvemshop/pagination.test.ts",
+		"test:business-research": "node --import tsx --test lib/onboarding/research/research-organization.test.ts lib/onboarding/research/research-places.test.ts lib/onboarding/research/research-media.test.ts lib/onboarding/research/research-cache.test.ts lib/onboarding/research/cnpj.test.ts lib/onboarding/research/setup-proposal.test.ts lib/onboarding/research/sources/hedge.test.ts lib/lookups/lookups.test.ts",
 		"test:help-guides": "node --import tsx --test lib/help/guides.test.ts",
 		"test:seller-competitions": "node --import tsx --test lib/seller-competitions/seller-competitions.test.ts lib/sellers/operator-access/password.test.ts",
 		"test:pos-stock": "node --import tsx --test lib/pos/stock-availability.test.ts lib/products/variant-axes.test.ts",

@@ -13,6 +13,11 @@ const stories = {
 	},
 	empresa: {
 		titulo: "Toda loja tem uma história. Vamos conhecer a sua.",
+		descricao: "Com o CNPJ e a cidade, procuramos sua loja no Google e no Instagram para você digitar menos.",
+		cena: "loja",
+	},
+	negocio: {
+		titulo: "Seu negócio, do jeito que o cliente vê.",
 		descricao: "Seu segmento ajuda a preparar uma experiência que faz sentido para o seu negócio.",
 		cena: "loja",
 	},

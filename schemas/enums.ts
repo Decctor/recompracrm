@@ -1742,3 +1742,58 @@ export const SellerCompetitionPrizeTypeEnum = z.enum(["POSICAO", "PONTUACAO_MINI
 	invalid_type_error: "Tipo não válido para o tipo da premiação.",
 });
 export type TSellerCompetitionPrizeTypeEnum = z.infer<typeof SellerCompetitionPrizeTypeEnum>;
+
+// Pesquisa da empresa no onboarding (docs/onboarding/research-setup-agent.md) ---------------------
+
+/** Aspectos que a análise da pesquisa pode extrair. */
+export const OrganizationResearchFactEnum = z.enum(
+	["SOBRE", "HORARIOS", "ENDERECO", "TELEFONE", "EMAIL", "SITE", "PAGAMENTO", "ENTREGA", "POLITICAS", "CATALOGO"],
+	{
+		required_error: "Tipo da informação não informado.",
+		invalid_type_error: "Tipo inválido para o tipo da informação.",
+	},
+);
+export type TOrganizationResearchFactEnum = z.infer<typeof OrganizationResearchFactEnum>;
+
+/** Etapas da pesquisa da empresa, na ordem em que o onboarding as mostra. */
+export const OrganizationResearchStageEnum = z.enum(["GOOGLE_MAPS", "INSTAGRAM", "SITE", "DETALHES", "ANALISE"], {
+	required_error: "Etapa da pesquisa não informada.",
+	invalid_type_error: "Tipo inválido para a etapa da pesquisa.",
+});
+export type TOrganizationResearchStageEnum = z.infer<typeof OrganizationResearchStageEnum>;
+
+/** Situação da pesquisa de uma empresa no cache. Espelha `business_research_status`. */
+export const BusinessResearchStatusEnum = z.enum(["COLETANDO", "COLETADO", "ANALISANDO", "ANALISADO", "FALHOU"], {
+	required_error: "Situação da pesquisa não informada.",
+	invalid_type_error: "Tipo inválido para a situação da pesquisa.",
+});
+export type TBusinessResearchStatusEnum = z.infer<typeof BusinessResearchStatusEnum>;
+
+/** De onde veio o nicho sugerido pela pesquisa. Espelha `business_research_niche_origin`. */
+export const BusinessResearchNicheOriginEnum = z.enum(["CATEGORIA", "MODELO"], {
+	required_error: "Origem do segmento não informada.",
+	invalid_type_error: "Tipo inválido para a origem do segmento.",
+});
+export type TBusinessResearchNicheOriginEnum = z.infer<typeof BusinessResearchNicheOriginEnum>;
+
+/** Espelha `lookup_type`: o tipo de cada dado público guardado em `lookups`. */
+export const LookupTypeEnum = z.enum(
+	[
+		"RECEITA_CNPJ",
+		"MAPS_LUGAR",
+		"MAPS_CARDAPIO",
+		"GOOGLE_PERGUNTAS",
+		"PAGINA_LINKS",
+		"INSTAGRAM_TRANSCRICAO",
+		"INSTAGRAM_DESTAQUE_LEITURA",
+		"MAPS_FOTOS_LEITURA",
+	],
+	{ required_error: "Tipo do dado não informado.", invalid_type_error: "Tipo inválido para o tipo do dado." },
+);
+export type TLookupTypeEnum = z.infer<typeof LookupTypeEnum>;
+/** Espelha `lookup_status`. */
+export const LookupStatusEnum = z.enum(["ENCONTRADO", "NAO_ENCONTRADO"], {
+	required_error: "Situação do dado não informada.",
+	invalid_type_error: "Tipo inválido para a situação do dado.",
+});
+export type TLookupStatusEnum = z.infer<typeof LookupStatusEnum>;

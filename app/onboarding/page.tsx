@@ -21,10 +21,22 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
 	const { new: newParam, produto: produtoParam, retomar, etapa } = await searchParams;
 	const intent = resolveOnboardingIntent({ produto: produtoParam });
 	const membership = authSession.membership;
+	// Busca da empresa e consulta do CNPJ na etapa Empresa (CRM): só com a Monid configurada.
+	const researchAvailable = !!process.env.MONID_API_KEY;
 
 	// Usuário existente criando uma organização ADICIONAL: fluxo do zero, a nova org vira ativa.
 	if (newParam === "true" || !membership) {
-		return <OnboardingPage user={authSession.user} intent={intent} existingOrganization={null} journey={null} readiness={null} legacyStage={null} />;
+		return (
+			<OnboardingPage
+				user={authSession.user}
+				intent={intent}
+				existingOrganization={null}
+				journey={null}
+				readiness={null}
+				legacyStage={null}
+				researchAvailable={researchAvailable}
+			/>
+		);
 	}
 
 	const organizationId = membership.organizacao.id;
@@ -49,6 +61,8 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
 			slug: true,
 			email: true,
 			telefone: true,
+			localizacaoCidade: true,
+			localizacaoEstado: true,
 			logoUrl: true,
 			atuacaoNicho: true,
 			atuacaoCanais: true,
@@ -71,6 +85,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
 			journey={journey}
 			readiness={readiness}
 			legacyStage={legacyStage}
+			researchAvailable={researchAvailable}
 		/>
 	);
 }

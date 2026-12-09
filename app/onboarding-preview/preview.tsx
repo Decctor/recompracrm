@@ -10,6 +10,7 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { useState } from "react";
 import { JourneyStory } from "../onboarding/_components/shell/JourneyStory";
 import { StageFooter } from "../onboarding/_components/shell/StageFooter";
+import { BusinessStage } from "../onboarding/_components/crm/BusinessStage";
 import { CompanyStage } from "../onboarding/_components/crm/CompanyStage";
 import { WhatsappStage } from "../onboarding/_components/crm/WhatsappStage";
 import { CashbackStage } from "../onboarding/_components/crm/CashbackStage";
@@ -122,6 +123,16 @@ export default function Preview() {
 						updateOnboarding={form.updateOnboarding}
 						isEditing
 						produto={produto}
+						researchAvailable={false}
+					/>
+				);
+			case "negocio":
+				return (
+					<BusinessStage
+						state={form.state}
+						updateOrganization={form.updateOrganization}
+						updateOnboarding={form.updateOnboarding}
+						researchAvailable={false}
 					/>
 				);
 			case "whatsapp":
