@@ -34,7 +34,7 @@ import { WHATSAPP_OAUTH_REDIRECT_COOKIE_NAME, WHATSAPP_OAUTH_STATE_COOKIE_NAME }
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 const LOG = "[WHATSAPP_CONNECT_CALLBACK]";
-const DEFAULT_RETURN = "/dashboard/settings?view=meta-oauth";
+const DEFAULT_RETURN = "/dashboard/channels/whatsapp";
 
 type TMetaPhone = { nome: string; whatsappBusinessAccountId: string; whatsappTelefoneId: string; numero: string };
 

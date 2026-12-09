@@ -57,6 +57,7 @@ import {
 	Palette,
 	Trophy,
 } from "lucide-react";
+import { WhatsappIcon } from "@/components/icons";
 
 export type TSidebarAccessContext = {
 	organization: NonNullable<TAuthUserSession["membership"]>["organizacao"];
@@ -525,6 +526,16 @@ export const AppSidebarConfig: TSidebarConfigItemWithAccess[] = [
 						items: null,
 					},
 				],
+			},
+			{
+				// O número em si: conectar pela Meta, perfil, qualidade, sincronização. Toda loja tem,
+				// com ou sem o Hub de atendimentos.
+				id: "whatsapp-channel",
+				capability: "whatsappChannel",
+				title: "WhatsApp",
+				url: appRoutes.channels.whatsapp(),
+				icon: <WhatsappIcon className="size-4" />,
+				items: null,
 			},
 			{
 				// Depois de Conversas: o agente trabalha dentro delas.

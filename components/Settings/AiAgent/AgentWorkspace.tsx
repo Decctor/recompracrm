@@ -53,7 +53,7 @@ type TAgentState = TUseInternalAiAgentState["state"];
 type TAgentData = NonNullable<ReturnType<typeof useOrganizationAiAgent>["data"]>;
 type TEditorKey = "personalidade" | "conhecimento" | "capacidades" | "respostas" | "escopo" | "transferencias" | "retomadas" | "avancado";
 
-const WHATSAPP_SETTINGS_HREF = `${appRoutes.settings()}?view=meta-oauth`;
+const WHATSAPP_SETTINGS_HREF = appRoutes.channels.whatsapp();
 
 function toEditableState(data: TAgentData): TAgentState {
 	return {

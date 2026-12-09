@@ -74,3 +74,14 @@ test("shows the AI agent only with the plan resource and company view access", (
 	assert.equal(canAccessDashboardCapability("aiAgent", context(false, true)), false);
 	assert.equal(canAccessDashboardCapability("aiAgent", context(true, false)), false);
 });
+
+test("shows the WhatsApp channel to anyone who sees the company, with or without the Hub", () => {
+	function context(hub: boolean, canViewCompany: boolean) {
+		return {
+			organization: { configuracao: { recursos: { erp: { acesso: false }, hubAtendimentos: { acesso: hub } }, preferencias: {} } },
+			permissions: { empresa: { visualizar: canViewCompany }, atendimentos: { visualizar: false } },
+		} as TCapabilityContext;
+	}
+	assert.equal(canAccessDashboardCapability("whatsappChannel", context(false, true)), true);
+	assert.equal(canAccessDashboardCapability("whatsappChannel", context(true, false)), false);
+});

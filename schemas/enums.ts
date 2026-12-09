@@ -1742,3 +1742,33 @@ export const SellerCompetitionPrizeTypeEnum = z.enum(["POSICAO", "PONTUACAO_MINI
 	invalid_type_error: "Tipo não válido para o tipo da premiação.",
 });
 export type TSellerCompetitionPrizeTypeEnum = z.infer<typeof SellerCompetitionPrizeTypeEnum>;
+
+/**
+ * Categoria do perfil comercial do WhatsApp (`vertical` na Graph API). Os valores são os da Meta,
+ * não traduzidos: viajam como estão até `whatsapp_business_profile`. O rótulo em português fica em
+ * `lib/whatsapp/business-profile.ts`.
+ */
+export const WhatsappBusinessVerticalEnum = z.enum(
+	[
+		"UNDEFINED",
+		"OTHER",
+		"AUTO",
+		"BEAUTY",
+		"APPAREL",
+		"EDU",
+		"ENTERTAIN",
+		"EVENT_PLAN",
+		"FINANCE",
+		"GROCERY",
+		"GOVT",
+		"HOTEL",
+		"HEALTH",
+		"NONPROFIT",
+		"PROF_SERVICES",
+		"RETAIL",
+		"TRAVEL",
+		"RESTAURANT",
+	],
+	{ required_error: "Categoria não informada.", invalid_type_error: "Tipo inválido para categoria." },
+);
+export type TWhatsappBusinessVerticalEnum = z.infer<typeof WhatsappBusinessVerticalEnum>;

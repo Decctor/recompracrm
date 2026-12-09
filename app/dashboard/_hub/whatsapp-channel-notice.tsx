@@ -32,7 +32,7 @@ export function WhatsappChannelNotice({ enabled }: { enabled: boolean }) {
 			</Callout.Description>
 			<Callout.Actions>
 				<Button asChild size="sm" variant="outline">
-					<Link href={`${appRoutes.settings()}?view=meta-oauth`}>Continuar configuração</Link>
+					<Link href={appRoutes.channels.whatsapp()}>Continuar configuração</Link>
 				</Button>
 			</Callout.Actions>
 		</Callout.Root>

@@ -1,4 +1,5 @@
 import type { TConnectionTest, TWhatsappPhoneMetaState } from "@/lib/whatsapp/channel-activation";
+import type { TWhatsappDisplayNameRequest } from "@/lib/whatsapp/display-name";
 import type { TCampaignDispatchInterruptionReasonEnum } from "@/schemas/enums";
 import { relations } from "drizzle-orm";
 import { boolean, jsonb, text, timestamp, varchar } from "drizzle-orm/pg-core";
@@ -75,6 +76,10 @@ export type TWhatsappConnectionPhoneMetadados = {
 	// Mensagem de teste para o WhatsApp de quem conectou: verifica o pagamento na Meta antes da
 	// primeira campanha (lib/whatsapp/connection-test.ts).
 	testeConexao?: TConnectionTest;
+	// Último pedido de troca do nome de exibição (lib/whatsapp/display-name.ts). A Meta não dá
+	// protocolo: o estado vivo vem dela; aqui fica quem pediu, quando, o motivo da recusa (webhook
+	// phone_number_name_update) e quando o registro refeito concluiu a troca.
+	pedidoNome?: TWhatsappDisplayNameRequest;
 	// Estado de pagamento da conta Cloud API (ver WhatsappPaymentStatusEnum em schemas/enums.ts).
 	// A Meta não expõe isso de forma confiável: o usuário confirma no onboarding, a primeira
 	// entrega verifica, e o erro 131042 em webhooks de status rebaixa para PENDENTE.

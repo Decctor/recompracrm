@@ -1009,6 +1009,11 @@ export const AppRoutes = [
 		description: "Painel de acompanhamento e gestão de públicos.",
 	},
 	{
+		path: "/dashboard/channels/whatsapp",
+		title: "WhatsApp",
+		description: "Os números da loja na API oficial da Meta. Campanhas, automações e atendimento saem por eles.",
+	},
+	{
 		path: "/dashboard/channels/paid-media",
 		title: "Marketing",
 		description: "Painel de acompanhamento e gestão de marketing.",

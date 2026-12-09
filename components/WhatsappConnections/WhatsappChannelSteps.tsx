@@ -32,6 +32,8 @@ type WhatsappChannelStepsProps = {
 	/** "Já cadastrei" no passo de pagamento, onde a tela oferece a confirmação manual (onboarding). */
 	onConfirmPayment?: (telefoneId: string) => void;
 	isConfirmingPayment?: boolean;
+	/** Dentro de uma tela que já mostra o número e a qualidade/limite (Canais → WhatsApp): sem repetir. */
+	embedded?: boolean;
 	className?: string;
 };
 
@@ -69,6 +71,7 @@ export function WhatsappChannelSteps({
 	connectHref,
 	onConfirmPayment,
 	isConfirmingPayment,
+	embedded = false,
 	className,
 }: WhatsappChannelStepsProps) {
 	const queryClient = useQueryClient();
@@ -130,9 +133,13 @@ export function WhatsappChannelSteps({
 		<div className={cn("flex flex-col gap-4", className)}>
 			<div className="flex flex-col gap-2">
 				<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-					<p className="text-sm font-bold">
-						{phone.nome} <span className="font-semibold text-muted-foreground">· {phone.numero}</span>
-					</p>
+					{embedded ? (
+						<p className="text-label text-muted-foreground">Ativação do canal</p>
+					) : (
+						<p className="text-sm font-bold">
+							{phone.nome} <span className="font-semibold text-muted-foreground">· {phone.numero}</span>
+						</p>
+					)}
 					<p className={cn("text-xs font-bold", canal.pronto ? "text-success" : "text-muted-foreground")}>
 						{canal.pronto ? "Pronto para campanhas" : `${canal.concluidos} de ${canal.total} passos`}
 					</p>
@@ -195,7 +202,7 @@ export function WhatsappChannelSteps({
 				})}
 			</ol>
 
-			{quality || limit ? (
+			{!embedded && (quality || limit) ? (
 				<p className="text-xs text-muted-foreground">
 					{quality ? (
 						<>

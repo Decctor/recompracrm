@@ -163,7 +163,7 @@ async function notifyWhatsappConnectionHealthFailure({ organizationId, phones }:
 			return false;
 		}
 
-		const connectionUrl = `${getAppBaseUrl()}${appRoutes.settings()}?view=meta-oauth`;
+		const connectionUrl = `${getAppBaseUrl()}${appRoutes.channels.whatsapp()}`;
 		const lines = [
 			phones.length === 1
 				? "O RecompraCRM perdeu o acesso a um número de WhatsApp da sua empresa na Meta."

@@ -1,5 +1,6 @@
 import { TGetWhatsappConnectionsOutput } from "@/app/api/whatsapp-connections/route";
 import { formatToPhone } from "@/lib/formatting";
+import { appRoutes } from "@/lib/navigation/routes";
 import { useWhatsappConnections } from "@/lib/queries/whatsapp-connections";
 import { PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
@@ -47,7 +48,7 @@ export default function WhatsappConnectionsPills() {
 						<ConnectionPill key={connection.phoneId} connection={connection} />
 					))}
 					<Button variant={connectionPhones.length > 0 ? "secondary" : "default"} size="sm" className="shrink-0 gap-1.5 px-2.5 sm:px-3" asChild>
-						<Link href="/api/integrations/whatsapp/auth" prefetch={false} aria-label="Adicionar número">
+						<Link href={appRoutes.channels.whatsapp()} aria-label="Adicionar número">
 							<PlusIcon className="h-4 w-4 shrink-0" />
 							<span className="hidden text-xs font-bold sm:inline">ADICIONAR NÚMERO</span>
 						</Link>
@@ -68,7 +69,11 @@ function ConnectionPill({ connection }: ConnectionPillProps) {
 		<Tooltip>
 			<TooltipTrigger
 				render={
-					<div className="flex max-w-full shrink-0 cursor-default items-center gap-1.5 rounded-lg bg-secondary px-2 py-1.5 sm:max-w-none">
+					<Link
+						href={`${appRoutes.channels.whatsapp()}?numero=${connection.phoneId}`}
+						aria-label={`${connection.phoneName} · ${formattedPhone}`}
+						className="flex max-w-full shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2 py-1.5 transition-colors hover:bg-secondary/80 sm:max-w-none"
+					>
 						<div className="flex shrink-0 items-center -space-x-3 overflow-visible">
 							{connection.connectionType === "META_CLOUD_API" ? (
 								<div className="ring-background flex h-6 min-h-6 w-6 min-w-6 items-center justify-center rounded-full bg-[#0869E1] text-white ring-2">
@@ -85,7 +90,7 @@ function ConnectionPill({ connection }: ConnectionPillProps) {
 						</div>
 
 						<span className="hidden min-w-0 max-w-32 truncate text-xs font-medium sm:inline">{connection.phoneName}</span>
-					</div>
+					</Link>
 				}
 			/>
 			<TooltipContent side="bottom" className="flex flex-col gap-0.5 px-3 py-2">

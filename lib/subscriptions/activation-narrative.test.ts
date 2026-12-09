@@ -8,7 +8,7 @@ const connect = {
 	chave: "conectar-whatsapp",
 	rotulo: "Conectar o WhatsApp oficial",
 	descricao: "1.284 clientes já estão na sua base.",
-	href: "/dashboard/settings?view=meta-oauth",
+	href: "/dashboard/channels/whatsapp",
 };
 
 const input = (overrides: Partial<TTrialNarrativeInput> = {}): TTrialNarrativeInput => ({

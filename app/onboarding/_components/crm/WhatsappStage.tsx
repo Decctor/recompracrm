@@ -15,8 +15,8 @@ import { ReadinessPill } from "../shared/ReadinessPill";
 /*
  * Etapa WhatsApp do onboarding. Antes de conectar: o que ter em mãos e quais telas da Meta vêm
  * (WhatsappConnectPreparation). Depois: os cinco passos do canal, com o teste de envio que
- * verifica o pagamento na Meta (WhatsappChannelSteps). A conexão por QR Code não é oferecida
- * aqui: a jornada leva ao WhatsApp oficial; o QR continua em Configurações.
+ * verifica o pagamento na Meta (WhatsappChannelSteps). A conexão por QR Code foi descontinuada:
+ * só a API oficial da Meta conecta números novos.
  * Desenho: docs/onboarding/whatsapp-connection-activation.md.
  */
 
@@ -134,8 +134,8 @@ export function WhatsappStage({ whatsapp, onConnectionChanged, onConfirmPayment,
 						{gatewayConnected ? (
 							<Callout.Root tone="info">
 								<Callout.Description>
-									Sua empresa já envia por QR Code ({whatsapp.telefones.map((phone) => phone.numero).join(", ")}). Pode seguir assim; conectar o WhatsApp
-									oficial libera modelos aprovados e envios em volume.
+									Sua empresa ainda envia por QR Code ({whatsapp.telefones.map((phone) => phone.numero).join(", ")}), uma conexão descontinuada. Conecte o
+									mesmo número pela Meta para manter os envios, com modelos aprovados e sem risco de bloqueio.
 								</Callout.Description>
 							</Callout.Root>
 						) : null}

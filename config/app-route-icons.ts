@@ -1,4 +1,5 @@
 import type { TAppRoutePath } from "@/config";
+import { WhatsappIcon } from "@/components/icons";
 import {
 	ArrowRightLeft,
 	BadgePercent,
@@ -77,6 +78,7 @@ export const APP_ROUTE_ICONS: Record<TAppRoutePath, LucideIcon> = {
 	"/dashboard/growth/coupons": Ticket,
 	"/dashboard/catalog/store": Store,
 	"/dashboard/growth/audiences": UsersRound,
+	"/dashboard/channels/whatsapp": WhatsappIcon as unknown as LucideIcon,
 	"/dashboard/channels/paid-media": Target,
 	"/dashboard/integrations": Plug,
 	"/dashboard/customers/portfolios": CalendarCheck,

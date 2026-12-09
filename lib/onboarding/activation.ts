@@ -177,7 +177,7 @@ const accountStep = () => done("conta", "Conta criada");
 const withMark = (step: TStep, marca: TActivationMark): TStep => ({ ...step, marca });
 
 function whatsappSettingsHref() {
-	return `${appRoutes.settings()}?view=meta-oauth`;
+	return appRoutes.channels.whatsapp();
 }
 
 function channelStep(facts: TActivationFacts): TStep {

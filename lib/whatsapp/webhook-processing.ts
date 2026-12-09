@@ -26,6 +26,8 @@ import {
 } from "@/lib/message-templates";
 import { handleWhatsappAccountHealthEvents, resolveOrganizationIdByWhatsappBusinessAccountId } from "@/lib/whatsapp/connection-health";
 import { parseWhatsappAccountHealthWebhook, WHATSAPP_ACCOUNT_HEALTH_WEBHOOK_FIELDS } from "@/lib/whatsapp/connection-health-policy";
+import { parseWhatsappDisplayNameWebhook } from "@/lib/whatsapp/display-name";
+import { handleWhatsappDisplayNameEvents } from "@/lib/whatsapp/phone-profile-meta";
 import { resolveWhatsappClient } from "@/lib/whatsapp/contact-identity";
 import {
 	isMessageEchoEvent,
@@ -98,6 +100,7 @@ export function classifyMetaWebhookBody(body: TMetaWebhookBody): string {
 	for (const campo of new Set(parseWhatsappAccountHealthWebhook(body).map((event) => event.campo))) {
 		kinds.push(WHATSAPP_ACCOUNT_HEALTH_WEBHOOK_FIELDS[campo]);
 	}
+	if (parseWhatsappDisplayNameWebhook(body).length > 0) kinds.push("PHONE-NAME");
 	if (parseSmbAppStateSyncWebhook(body).length > 0) kinds.push("SMB-APP-STATE");
 	if (parseWhatsappMessageHistoryWebhook(body).length > 0) kinds.push("HISTORY");
 	if (isTemplateEvent(body)) kinds.push("TEMPLATE");
@@ -121,9 +124,12 @@ export async function resolveMetaWebhookOrganizationId(body: TMetaWebhookBody): 
 	}
 	if (phoneNumberIds.size === 1) return resolveOrganizationIdByWhatsappPhoneNumberId([...phoneNumberIds][0]);
 	if (phoneNumberIds.size > 1) return null;
-	// Eventos de conta/número (account_update, phone_number_quality_update) não trazem
+	// Eventos de conta/número (account_update, phone_number_quality_update, phone_number_name_update) não trazem
 	// phone_number_id: o dono sai do WABA (entry.id).
-	const accountIds = new Set(parseWhatsappAccountHealthWebhook(body).map((event) => event.whatsappBusinessAccountId));
+	const accountIds = new Set([
+		...parseWhatsappAccountHealthWebhook(body).map((event) => event.whatsappBusinessAccountId),
+		...parseWhatsappDisplayNameWebhook(body).map((event) => event.whatsappBusinessAccountId),
+	]);
 	if (accountIds.size !== 1) return null;
 	return resolveOrganizationIdByWhatsappBusinessAccountId([...accountIds][0]);
 }
@@ -132,6 +138,10 @@ export async function processMetaWebhookBody(body: TMetaWebhookBody): Promise<vo
 	const accountHealthEvents = parseWhatsappAccountHealthWebhook(body);
 	if (accountHealthEvents.length > 0) {
 		await handleWhatsappAccountHealthEvents(accountHealthEvents);
+	}
+	const displayNameEvents = parseWhatsappDisplayNameWebhook(body);
+	if (displayNameEvents.length > 0) {
+		await handleWhatsappDisplayNameEvents(displayNameEvents);
 	}
 	const contactsSyncEvents = parseSmbAppStateSyncWebhook(body);
 	if (contactsSyncEvents.length > 0) {

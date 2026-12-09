@@ -20,8 +20,8 @@ test("cancelar na Meta é 'cancelado', não uma falha nossa", () => {
 
 test("a volta preserva a query da tela e troca o resultado anterior", () => {
 	assert.equal(
-		buildWhatsappConnectReturnPath("/dashboard/settings?view=meta-oauth", { sucesso: "conectado", numeros: 2 }),
-		"/dashboard/settings?view=meta-oauth&whatsapp=conectado&whatsappNumeros=2",
+		buildWhatsappConnectReturnPath("/dashboard/channels/whatsapp?numero=abc", { sucesso: "conectado", numeros: 2 }),
+		"/dashboard/channels/whatsapp?numero=abc&whatsapp=conectado&whatsappNumeros=2",
 	);
 	assert.equal(buildWhatsappConnectReturnPath("/onboarding?whatsappErro=meta", { erro: "cancelado" }), "/onboarding?whatsappErro=cancelado");
 });
@@ -34,7 +34,7 @@ test("leitura da volta: código desconhecido vira a mensagem genérica", () => {
 	const unknown = readWhatsappConnectReturn(params("whatsappErro=xyz"));
 	assert.equal(unknown.codigoErro, "1");
 	assert.match(unknown.erro ?? "", /Não foi possível conectar/);
-	assert.equal(stripWhatsappConnectParams("view=meta-oauth&whatsapp=conectado&whatsappNumeros=1"), "?view=meta-oauth");
+	assert.equal(stripWhatsappConnectParams("numero=abc&whatsapp=conectado&whatsappNumeros=1"), "?numero=abc");
 	assert.equal(stripWhatsappConnectParams("whatsappErro=cancelado"), "");
 });
 
