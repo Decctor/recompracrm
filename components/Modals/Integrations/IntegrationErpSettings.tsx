@@ -63,7 +63,7 @@ const DEFAULT_POLICY: TIntegrationErpPolicy = { fulfillment: false, estoque: fal
 
 /**
  * Configuração da política de canal de ERP para integrações (efeitos das vendas de canais
- * gerenciados como o iFood). Espelha o padrão visual do ViewConnectionPhone.
+ * gerenciados como o iFood). Espelha o padrão visual dos detalhes de integração.
  *
  * Cashback não aparece aqui: é governado pela configuração do programa de cashback
  * (acúmulo via integração), que já é o padrão vigente.

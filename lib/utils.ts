@@ -1,6 +1,19 @@
 import axios from "axios";
 import { toast } from "sonner";
-export { cn } from "cn";
+import { createCn } from "cn/config";
+
+// Os utilitários de tipografia de styles/globals.css (`text-label`, `text-micro`, `text-numeric`)
+// são desconhecidos do motor de merge, que lê todo `text-*` desconhecido como cor: em
+// `cn("text-micro", "text-muted-foreground")` a cor "vencia" e o tamanho sumia. Declarados aqui,
+// `text-label`/`text-micro` disputam com `text-sm`/`text-xs` (tamanho) e `text-numeric` com nada.
+export const cn = createCn({
+	extend: {
+		classGroups: {
+			"font-size": [{ text: ["label", "micro"] }],
+			"text-numeric": ["text-numeric"],
+		},
+	},
+});
 
 export function absoluteUrl(path: string) {
 	return new URL(path, process.env.NEXT_PUBLIC_APP_URL).href;

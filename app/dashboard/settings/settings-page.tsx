@@ -59,7 +59,7 @@ export default function SettingsPage({ user, membership }: SettingsPageProps) {
 						{view === "sales-channels" ? <SettingsSalesChannels membership={membership} /> : null}
 						{view === "users" ? <SettingsUsers user={user} membership={membership} /> : null}
 						{view === "devices" ? <SettingsDevices user={user} membership={membership} /> : null}
-						{view === "meta-oauth" ? <SettingsWhatsAppConnection user={user} /> : null}
+						{view === "meta-oauth" ? <SettingsWhatsAppConnection /> : null}
 						{view === "message-templates" ? (
 							<CommunicationTemplatesPage
 								organizationName={membership.organizacao.nome}

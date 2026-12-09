@@ -13,6 +13,10 @@ import type {
 	TUpdateConnectionPhoneAiServiceInput,
 	TUpdateConnectionPhoneAiServiceOutput,
 } from "@/app/api/whatsapp-connections/route";
+import type {
+	TUpdateWhatsappBusinessProfileInput,
+	TUpdateWhatsappBusinessProfileOutput,
+} from "@/app/api/whatsapp-connections/business-profile/route";
 import axios from "axios";
 
 export async function syncWhatsappContacts(phoneId: string) {
@@ -51,5 +55,10 @@ export async function reactivateWhatsappPhone(input: TReactivateWhatsappPhoneInp
 
 export async function sendWhatsappConnectionTest(input: TSendWhatsappConnectionTestInput) {
 	const { data } = await axios.post<TSendWhatsappConnectionTestOutput>("/api/whatsapp-connections/connection-test", input);
+	return data;
+}
+
+export async function updateWhatsappBusinessProfile(input: TUpdateWhatsappBusinessProfileInput) {
+	const { data } = await axios.put<TUpdateWhatsappBusinessProfileOutput>("/api/whatsapp-connections/business-profile", input);
 	return data;
 }

@@ -7,8 +7,12 @@ do not rebill. Both facts shape the screens: we prepare people before they leave
 happened when they return, and verify the payment before the first campaign runs into it.
 
 Decisions (2026-11): the store pays Meta and we never rebill. Most stores already run the number in the
-WhatsApp Business app, so coexistence onboarding is the main path. QR (internal gateway) is no longer
-offered in onboarding but stays in Settings, because paying organizations use it.
+WhatsApp Business app, so coexistence onboarding is the main path.
+
+Decision (2026-12): the QR connection (internal gateway, unofficial API) is discontinued. No screen
+creates one anymore (`POST /api/whatsapp-connections/internal-gateway` is gone); an organization that
+still has one sees a notice on Canais → WhatsApp with a button that disconnects it (`DELETE` remains).
+The channel left Settings for its own page, `/dashboard/channels/whatsapp`.
 
 ## 1. Before the jump: `WhatsappConnectPreparation`
 
@@ -22,7 +26,7 @@ offered in onboarding but stays in Settings, because paying organizations use it
 ## 2. The callback never shows JSON
 
 `app/api/integrations/whatsapp/auth/callback/route.ts` always ends in a redirect to the screen the
-user started from (`redirectTo` cookie, default Settings). The result travels as query parameters
+user started from (`redirectTo` cookie, default `/dashboard/channels/whatsapp`). The result travels as query parameters
 (`lib/whatsapp/meta-connect.ts`). `WhatsappConnectResultNotice` reads them once, removes them from the
 URL and shows:
 
@@ -92,8 +96,18 @@ lines or OBO, and `health_status` does not list payment errors. The real signal 
 
 - **Onboarding** (`WhatsappStage`): before connecting, the preparation step. After connecting, the
   five steps per number, the campaign templates and "Conectar outro número". There is no QR option.
-- **Settings → WhatsApp**: the result notice and the Meta card, which opens the preparation step and
-  then the five steps. The QR gateway card is unchanged.
+- **Canais → WhatsApp** (`app/dashboard/channels/whatsapp/`, capability `whatsappChannel` =
+  `empresa.visualizar`): one page, no tabs. With no number, an empty state that walks through where the
+  number is, what to have ready and the Meta window screen by screen (`MetaSignupWalkthrough`, replicas
+  of Embedded Signup with the store's name). With numbers, a table when there is more than one
+  (`?numero=` picks the one below), then the selected number: identity and status, the five steps
+  until ready, quality / limit / payment / 30-day sends, the business profile, templates, contact and
+  history sync (inside Meta's 24h window, Hub only) and access (Meta account, AI agent, deactivate,
+  disconnect). Settings → WhatsApp only redirects here.
+- **Business profile** (`lib/whatsapp/business-profile.ts`, `/api/whatsapp-connections/business-profile`):
+  recado, descrição, categoria, endereço, e-mail and up to two sites are read from and written to Meta
+  (`/{phone-id}/whatsapp_business_profile`) with no local copy. The display name goes through Meta's
+  review and the photo through the app or WhatsApp Manager; the page links there.
 - **Dashboard hub** (`_hub/whatsapp-channel-notice.tsx`): a single notice when the next step is the
   store's to take (pending or failed), never while Meta is reviewing. It is shown to members with
   `empresa.editar`, the same audience as the health email.

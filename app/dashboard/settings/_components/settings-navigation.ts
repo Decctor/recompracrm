@@ -145,7 +145,7 @@ export const SETTINGS_GROUPS: TSettingsGroup[] = [
 			{
 				view: "meta-oauth",
 				label: "Conexão com WhatsApp",
-				description: "Os números que disparam suas campanhas e atendem seus clientes, pela API oficial ou por QR Code.",
+				description: "Agora em Canais → WhatsApp: os números que disparam suas campanhas e atendem seus clientes, pela API oficial da Meta.",
 				icon: Key,
 			},
 			{

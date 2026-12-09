@@ -158,7 +158,7 @@ function resolveNextAction(readiness: Omit<TOnboardingReadiness, "proximaAcao">)
 			chave: "pagamento-whatsapp",
 			rotulo: "Resolver pagamento na Meta",
 			descricao: "A Meta recusou um envio por falta de forma de pagamento. Os envios ficam pausados até resolver.",
-			href: "/dashboard/settings?view=meta-oauth",
+			href: "/dashboard/channels/whatsapp",
 		};
 	}
 	const rejected = readiness.whatsapp.templates.find((template) => template.status === "REJEITADO");

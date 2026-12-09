@@ -36,6 +36,7 @@ export const dashboardCapabilities = {
 	sellers: "sellers",
 	partners: "partners",
 	whatsapp: "whatsapp",
+	whatsappChannel: "whatsappChannel",
 	aiAgent: "aiAgent",
 	pointOfInteraction: "pointOfInteraction",
 	store: "store",
@@ -120,6 +121,11 @@ export function canAccessDashboardCapability(capability: TDashboardCapability, c
 			return permissions.empresa.visualizar;
 		case "whatsapp":
 			return organization.configuracao.recursos.hubAtendimentos.acesso && permissions.atendimentos.visualizar;
+		// O canal (conectar e cuidar dos números) é da empresa, não do Hub: toda loja conecta o WhatsApp
+		// para campanhas, com ou sem atendimento. Mudar exige empresa.editar / integracoes.gerenciar,
+		// checados nas rotas.
+		case "whatsappChannel":
+			return permissions.empresa.visualizar;
 		// Agente de IA: recurso do plano (o mesmo que os webhooks checam antes de executar) e ver a
 		// empresa, como o GET do agente. Editar exige empresa.editar, checado na página e no PUT.
 		case "aiAgent":

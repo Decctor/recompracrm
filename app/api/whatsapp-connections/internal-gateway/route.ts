@@ -2,97 +2,15 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { removeMessageTemplatePhoneMetadata } from "@/lib/db-utils";
-import { DEFAULT_GATEWAY_ENABLED_EVENTS, deleteSession, generateSessionId, initSession } from "@/lib/whatsapp/internal-gateway";
+import { deleteSession } from "@/lib/whatsapp/internal-gateway";
 import { db } from "@/services/drizzle";
 import { whatsappConnectionPhones, whatsappConnections } from "@/services/drizzle/schema/whatsapp-connections";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 
-// ============= POST - Initialize Internal Gateway Connection =============
-
-const initializeConnectionSchema = z.object({
-	phoneName: z.string().min(1, "Nome do telefone é obrigatório"),
-	phoneNumber: z.string().min(10, "Número de telefone inválido"),
-});
-
-export type TInitializeInternalGatewayInput = z.infer<typeof initializeConnectionSchema>;
-
-async function initializeInternalGatewayConnection({ session, input }: { session: TAuthUserSession; input: TInitializeInternalGatewayInput }) {
-	const organizacaoId = session.membership?.organizacao.id;
-	const userId = session.user?.id;
-
-	if (!organizacaoId) {
-		throw new createHttpError.BadRequest("Você precisa estar vinculado a uma organização para conectar o WhatsApp.");
-	}
-
-	if (!userId) {
-		throw new createHttpError.Unauthorized("Usuário não autenticado.");
-	}
-
-	// Use a transaction to prevent race conditions
-	return await db.transaction(async (tx) => {
-		// Generate session ID
-		const sessionId = generateSessionId(organizacaoId);
-
-		// Initialize session with gateway
-		const gatewayResponse = await initSession(sessionId, {
-			enabledEvents: DEFAULT_GATEWAY_ENABLED_EVENTS,
-		});
-
-		// Create whatsappConnections record
-		const [newConnection] = await tx
-			.insert(whatsappConnections)
-			.values({
-				organizacaoId,
-				tipoConexao: "INTERNAL_GATEWAY",
-				gatewaySessaoId: sessionId,
-				gatewayStatus: gatewayResponse.status,
-				autorId: userId,
-			})
-			.returning({ id: whatsappConnections.id });
-
-		// Create whatsappConnectionPhones record
-		const [newPhone] = await tx
-			.insert(whatsappConnectionPhones)
-			.values({
-				conexaoId: newConnection.id,
-				nome: input.phoneName,
-				numero: input.phoneNumber,
-				// Meta fields left null for Internal Gateway
-				whatsappBusinessAccountId: null,
-				whatsappTelefoneId: null,
-			})
-			.returning({ id: whatsappConnectionPhones.id });
-
-		return {
-			data: {
-				connectionId: newConnection.id,
-				phoneId: newPhone.id,
-				sessionId,
-				qrCode: gatewayResponse.qrCode,
-				status: gatewayResponse.status,
-			},
-			message: "Conexão iniciada. Escaneie o QR code com seu WhatsApp.",
-		};
-	});
-}
-
-export type TInitializeInternalGatewayOutput = Awaited<ReturnType<typeof initializeInternalGatewayConnection>>;
-
-async function postHandler(req: NextRequest) {
-	const session = await getCurrentSessionUncached();
-	if (!session) {
-		throw new createHttpError.Unauthorized("Você precisa estar autenticado para acessar esse recurso.");
-	}
-
-	const body = await req.json();
-	const input = initializeConnectionSchema.parse(body);
-
-	const result = await initializeInternalGatewayConnection({ session, input });
-	return NextResponse.json(result, { status: 201 });
-}
+// A conexão por QR (gateway interno, API não oficial) foi descontinuada: não se cria mais nenhuma.
+// Fica só o DELETE, para as lojas que ainda têm uma sessão antiga desligarem pela página do WhatsApp.
 
 // ============= DELETE - Remove Internal Gateway Connection =============
 
@@ -169,10 +87,6 @@ async function deleteHandler(req: NextRequest) {
 }
 
 // ============= Export handlers =============
-
-export const POST = appApiHandler({
-	POST: postHandler,
-});
 
 export const DELETE = appApiHandler({
 	DELETE: deleteHandler,

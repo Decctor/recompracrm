@@ -53,6 +53,8 @@ export async function getWhatsappChannelStatus({ organizationId }: { organizatio
 				numero: phone.numero,
 				meta: input.meta,
 				teste: input.teste,
+				pagamento: input.pagamento,
+				modelos: input.modelos,
 				canal: resolveWhatsappChannelSteps(input),
 			};
 		}),

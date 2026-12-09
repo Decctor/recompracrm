@@ -50,7 +50,7 @@ export type TCampaignDependencyContext = {
 	envioHabilitadoPeloUsuario: boolean;
 };
 
-const WHATSAPP_SETTINGS_HREF = "/dashboard/settings?view=meta-oauth";
+const WHATSAPP_SETTINGS_HREF = "/dashboard/channels/whatsapp";
 const TEMPLATES_SETTINGS_HREF = "/dashboard/settings?view=message-templates";
 const CASHBACK_HREF = "/dashboard/growth/cashback";
 const CUSTOMERS_HREF = "/dashboard/customers";

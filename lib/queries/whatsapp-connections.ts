@@ -1,6 +1,8 @@
 import type { TGetWhatsappConnectionTestOutput } from "@/app/api/whatsapp-connections/connection-test/route";
 import type { TGetWhatsappChannelStatusOutput } from "@/app/api/whatsapp-connections/channel-status/route";
 import type { TGetWhatsappConnectionsOutput } from "@/app/api/whatsapp-connections/route";
+import type { TGetWhatsappBusinessProfileOutput } from "@/app/api/whatsapp-connections/business-profile/route";
+import type { TGetWhatsappChannelOverviewOutput } from "@/app/api/whatsapp-connections/overview/route";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 
@@ -60,6 +62,41 @@ export function useWhatsappChannelStatus({ enabled = true }: { enabled?: boolean
 	const queryKey = ["whatsapp-channel-status"];
 	return {
 		...useQuery({ queryKey, queryFn: fetchWhatsappChannelStatus, enabled }),
+		queryKey,
+	};
+}
+
+async function fetchWhatsappChannelOverview() {
+	const { data } = await axios.get<TGetWhatsappChannelOverviewOutput>("/api/whatsapp-connections/overview");
+	return data.data;
+}
+
+/** Uso de cada número (envios de 30 dias, conversas, janela de sincronização) para a página do canal. */
+export function useWhatsappChannelOverview({ enabled = true }: { enabled?: boolean } = {}) {
+	const queryKey = ["whatsapp-channel-overview"];
+	return {
+		...useQuery({ queryKey, queryFn: fetchWhatsappChannelOverview, enabled }),
+		queryKey,
+	};
+}
+
+async function fetchWhatsappBusinessProfile(phoneId: string) {
+	const params = new URLSearchParams({ phoneId });
+	const { data } = await axios.get<TGetWhatsappBusinessProfileOutput>(`/api/whatsapp-connections/business-profile?${params.toString()}`);
+	return data.data.perfil;
+}
+
+/** Perfil comercial do número, lido na Meta a cada consulta (não há cópia local). */
+export function useWhatsappBusinessProfile({ phoneId, enabled = true }: { phoneId: string | null; enabled?: boolean }) {
+	const queryKey = ["whatsapp-business-profile", phoneId];
+	return {
+		...useQuery({
+			queryKey,
+			queryFn: () => fetchWhatsappBusinessProfile(phoneId as string),
+			enabled: enabled && !!phoneId,
+			staleTime: 60_000,
+			retry: 1,
+		}),
 		queryKey,
 	};
 }

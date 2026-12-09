@@ -42,7 +42,7 @@ export function classifyMetaCallbackError(params: { get(name: string): string | 
 	return "meta";
 }
 
-/** Monta a URL de volta preservando o que já havia nela (ex.: `?view=meta-oauth`). */
+/** Monta a URL de volta preservando o que já havia nela (ex.: `?numero=` da página do WhatsApp). */
 export function buildWhatsappConnectReturnPath(
 	path: string,
 	outcome: { erro: TWhatsappConnectErrorCode } | { sucesso: TWhatsappConnectSuccess; numeros: number },
