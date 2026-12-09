@@ -83,10 +83,13 @@ export function useWhatsappChannelOverview({ enabled = true }: { enabled?: boole
 async function fetchWhatsappBusinessProfile(phoneId: string) {
 	const params = new URLSearchParams({ phoneId });
 	const { data } = await axios.get<TGetWhatsappBusinessProfileOutput>(`/api/whatsapp-connections/business-profile?${params.toString()}`);
-	return data.data.perfil;
+	return data.data;
 }
 
-/** Perfil comercial do número, lido na Meta a cada consulta (não há cópia local). */
+/**
+ * Perfil comercial do número, coexistência e estado do nome de exibição, lidos na Meta a cada
+ * consulta (não há cópia local do perfil).
+ */
 export function useWhatsappBusinessProfile({ phoneId, enabled = true }: { phoneId: string | null; enabled?: boolean }) {
 	const queryKey = ["whatsapp-business-profile", phoneId];
 	return {

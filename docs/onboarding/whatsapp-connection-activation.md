@@ -106,8 +106,19 @@ lines or OBO, and `health_status` does not list payment errors. The real signal 
   disconnect). Settings → WhatsApp only redirects here.
 - **Business profile** (`lib/whatsapp/business-profile.ts`, `/api/whatsapp-connections/business-profile`):
   recado, descrição, categoria, endereço, e-mail and up to two sites are read from and written to Meta
-  (`/{phone-id}/whatsapp_business_profile`) with no local copy. The display name goes through Meta's
-  review and the photo through the app or WhatsApp Manager; the page links there.
+  (`/{phone-id}/whatsapp_business_profile`) with no local copy. The photo is cropped to 640×640 JPEG in
+  the browser and goes through Meta's resumable upload (`…/business-profile/photo`).
+- **Coexistence decides what can change here.** Meta does not accept profile, photo or display-name
+  changes through the API for numbers that are also in the WhatsApp Business app (the main path). The
+  page detects it (`is_on_biz_app`), shows the profile read-only and points to the app (Configurações →
+  Ferramentas comerciais → Perfil comercial); the write routes refuse with 409.
+- **Display name, for API-only numbers** (`lib/whatsapp/display-name.ts`): Meta returns no protocol, so the
+  request is tracked by state. `POST /api/whatsapp-connections/display-name` sends `new_display_name`;
+  Meta's `new_name_status` says where it is, and the `phone_number_name_update` webhook brings the
+  decision and the rejection reason into `metadados.pedidoNome`. Approved is not done: the number must be
+  re-registered with its two-step PIN within 14 days (`…/display-name/registration`), or the request
+  goes back to review. Meta allows 10 changes per 30 days. The webhook field has to be subscribed in the
+  Meta app dashboard; without it, the page still reads the state from Meta, only the rejection reason is lost.
 - **Dashboard hub** (`_hub/whatsapp-channel-notice.tsx`): a single notice when the next step is the
   store's to take (pending or failed), never while Meta is reviewing. It is shown to members with
   `empresa.editar`, the same audience as the health email.

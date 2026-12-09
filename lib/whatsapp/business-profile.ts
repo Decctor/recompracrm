@@ -6,8 +6,9 @@ import { z } from "zod";
  * Vive na Meta (`/{phone-id}/whatsapp_business_profile`), não no nosso banco: lemos e gravamos lá,
  * sem cópia local que possa divergir do que o aparelho mostra.
  *
- * Fica de fora o que a API não deixa mudar daqui: o nome de exibição passa por revisão da Meta
- * (WhatsApp Manager), o número não muda, e a foto exige o upload resumível da Meta.
+ * O nome de exibição tem fluxo próprio (revisão da Meta, `display-name.ts`) e a foto sobe pelo
+ * upload resumível (`/api/whatsapp-connections/business-profile/photo`). Em números em coexistência
+ * (também no app WhatsApp Business) a Meta não aceita nada disso pela API: muda pelo app.
  */
 
 export const WHATSAPP_BUSINESS_PROFILE_LIMITS = {
@@ -17,6 +18,17 @@ export const WHATSAPP_BUSINESS_PROFILE_LIMITS = {
 	email: 128,
 	site: 256,
 	sites: 2,
+} as const;
+
+/**
+ * Foto do perfil: JPG ou PNG até 5 MB. A Meta recorta em círculo e mostra em 640×640, então a tela
+ * manda a imagem já quadrada nesse tamanho, em JPEG (fundo transparente vira preto no WhatsApp).
+ */
+export const WHATSAPP_PROFILE_PHOTO_LIMITS = {
+	tipos: ["image/jpeg", "image/png"],
+	tamanhoMaximo: 5 * 1024 * 1024,
+	lado: 640,
+	ladoMinimo: 192,
 } as const;
 
 export const WHATSAPP_BUSINESS_VERTICAL_LABELS: Record<TWhatsappBusinessVerticalEnum, string> = {

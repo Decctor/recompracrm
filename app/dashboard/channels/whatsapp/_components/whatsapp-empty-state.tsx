@@ -97,8 +97,8 @@ const BENEFITS: TListItem[] = [
 	{
 		icon: <Building2 className="size-4" />,
 		tone: "bg-info-surface text-info-surface-foreground",
-		title: "Perfil da empresa editável",
-		sub: "Recado, descrição, categoria, endereço e sites mudam daqui",
+		title: "Perfil da empresa à vista",
+		sub: "Nome, recado e sites aqui; quem usa o app segue editando por lá",
 	},
 ];
 

@@ -2,6 +2,7 @@
 
 import { MetaIcon, WhatsappIcon } from "@/components/icons";
 import { ControlWhatsappBusinessProfile } from "@/components/Modals/WhatsappConnections/ControlWhatsappBusinessProfile";
+import { ControlWhatsappDisplayName } from "@/components/Modals/WhatsappConnections/ControlWhatsappDisplayName";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Section } from "@/components/ui/section";
@@ -20,6 +21,7 @@ import { useWhatsappBusinessProfile } from "@/lib/queries/whatsapp-connections";
 import { appRoutes } from "@/lib/navigation/routes";
 import { cn } from "@/lib/utils";
 import { WHATSAPP_BUSINESS_VERTICAL_LABELS } from "@/lib/whatsapp/business-profile";
+import { WHATSAPP_DISPLAY_NAME_STAGE_LABELS } from "@/lib/whatsapp/display-name";
 import { META_WHATSAPP_MANAGER_URL } from "@/lib/whatsapp/channel-activation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
@@ -57,9 +59,17 @@ function Empty({ children }: { children: ReactNode }) {
 
 export function WhatsappProfileSection({ number, canEdit }: { number: TWhatsappNumberView; canEdit: boolean }) {
 	const [editing, setEditing] = useState(false);
+	const [editingName, setEditingName] = useState(false);
 	const { phone, status } = number;
-	const { data: profile, isLoading, error } = useWhatsappBusinessProfile({ phoneId: phone.id });
-	const nameStatus = describeNameStatus(status?.meta?.nomeStatus);
+	const { data, isLoading, error, queryKey } = useWhatsappBusinessProfile({ phoneId: phone.id });
+	const profile = data?.perfil ?? null;
+	const coexistence = data?.coexistencia === true;
+	const nameView = data?.nomeExibicao ?? null;
+	const nameStatus = describeNameStatus(nameView?.statusAtual ?? status?.meta?.nomeStatus);
+	// Em coexistência a Meta não aceita perfil, foto nem nome pela API: tudo muda pelo app.
+	const editable = canEdit && !!data && !coexistence;
+	const request = nameView?.pedido ?? null;
+	const requestStage = request ? WHATSAPP_DISPLAY_NAME_STAGE_LABELS[request.etapa] : null;
 
 	return (
 		<Section.Root>
@@ -69,33 +79,57 @@ export function WhatsappProfileSection({ number, canEdit }: { number: TWhatsappN
 				</Section.Icon>
 				<Section.Title className="text-muted-foreground">Perfil da empresa</Section.Title>
 				<span className="hidden text-xs text-muted-foreground sm:inline">o que o cliente vê ao tocar no nome</span>
-				{canEdit ? (
+				{editable ? (
 					<Section.Actions>
-						<Button variant="outline" size="sm" onClick={() => setEditing(true)} disabled={!!error}>
+						<Button variant="outline" size="sm" onClick={() => setEditing(true)} disabled={!profile}>
 							Editar perfil
 						</Button>
 					</Section.Actions>
 				) : null}
 			</Section.Header>
+			{coexistence ? (
+				<Callout.Root tone="info">
+					<Callout.Title>
+						<WhatsappIcon className="size-3.5" />
+						Perfil, foto e nome mudam no app
+					</Callout.Title>
+					<Callout.Description>
+						Este número também está no app WhatsApp Business, e a Meta só aceita essas mudanças por lá: no app, Configurações → Ferramentas comerciais →
+						Perfil comercial. O que você mudar aparece aqui em alguns minutos.
+					</Callout.Description>
+				</Callout.Root>
+			) : null}
 			<Section.Bleed>
 				<Row label="Nome de exibição">
-					<span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-						<b>{phone.nome}</b>
-						{nameStatus ? (
-							<span className={cn("inline-flex h-5 items-center rounded-full px-2 text-micro font-bold", TONE_PILL[nameStatus.tone])}>
-								{nameStatus.label}
+					<span className="flex flex-col gap-1.5">
+						<span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+							<b>{nameView?.atual ?? phone.nome}</b>
+							{nameStatus ? (
+								<span className={cn("inline-flex h-5 items-center rounded-full px-2 text-micro font-bold", TONE_PILL[nameStatus.tone])}>
+									{nameStatus.label}
+								</span>
+							) : null}
+							{editable && nameView ? (
+								<button
+									type="button"
+									onClick={() => setEditingName(true)}
+									className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+								>
+									{request?.etapa === "APROVADO" ? "Concluir troca" : request?.etapa === "EM_ANALISE" ? "Acompanhar pedido" : "Pedir outro nome"}
+								</button>
+							) : null}
+						</span>
+						{request && requestStage ? (
+							<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-micro font-normal text-muted-foreground">
+								<span className={cn("inline-flex h-[18px] items-center rounded-full px-1.5 font-bold", TONE_PILL[requestStage.tone])}>
+									{requestStage.label}
+								</span>
+								<span>
+									Pedido: <b className="font-semibold text-foreground">{request.nome}</b>
+									{request.solicitadoEm ? ` · ${formatShortDate(request.solicitadoEm)}` : ""}
+									{request.prazoRegistro ? ` · concluir até ${formatShortDate(request.prazoRegistro)}` : ""}
+								</span>
 							</span>
-						) : null}
-						{canEdit ? (
-							<a
-								href={META_WHATSAPP_MANAGER_URL}
-								target="_blank"
-								rel="noreferrer"
-								className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-							>
-								Pedir outro nome
-								<ExternalLink className="size-3" />
-							</a>
 						) : null}
 					</span>
 				</Row>
@@ -104,12 +138,6 @@ export function WhatsappProfileSection({ number, canEdit }: { number: TWhatsappN
 						{[0, 1, 2].map((index) => (
 							<span key={index} className="h-4 w-2/3 animate-pulse rounded bg-muted" />
 						))}
-					</div>
-				) : error ? (
-					<div className="border-t border-border p-3">
-						<Callout.Root tone="warning">
-							<Callout.Description>Não deu para ler o perfil na Meta agora: {getErrorMessage(error)}</Callout.Description>
-						</Callout.Root>
 					</div>
 				) : profile ? (
 					<>
@@ -134,16 +162,24 @@ export function WhatsappProfileSection({ number, canEdit }: { number: TWhatsappN
 							)}
 						</Row>
 					</>
+				) : error || data?.perfilErro ? (
+					<div className="border-t border-border p-3">
+						<Callout.Root tone="warning">
+							<Callout.Description>Não deu para ler o perfil na Meta agora: {error ? getErrorMessage(error) : data?.perfilErro}</Callout.Description>
+						</Callout.Root>
+					</div>
 				) : null}
 			</Section.Bleed>
 			{editing ? (
 				<ControlWhatsappBusinessProfile
 					phoneId={phone.id}
-					displayName={phone.nome}
+					displayName={nameView?.atual ?? phone.nome}
 					phoneNumber={phone.numero}
-					nameStatus={nameStatus ? { label: nameStatus.label, className: TONE_PILL[nameStatus.tone] } : null}
 					closeModal={() => setEditing(false)}
 				/>
+			) : null}
+			{editingName && nameView ? (
+				<ControlWhatsappDisplayName phoneId={phone.id} nome={nameView} queryKey={queryKey} closeModal={() => setEditingName(false)} />
 			) : null}
 		</Section.Root>
 	);

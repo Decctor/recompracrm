@@ -28,13 +28,14 @@ const STATUS_DOT: Record<TTone, string> = {
 
 /** Foto do perfil comercial quando a Meta tem uma; iniciais do nome enquanto carrega ou sem foto. */
 export function NumberAvatar({ phoneId, name, statusTone, size = "md" }: { phoneId: string; name: string; statusTone?: TTone; size?: "md" | "lg" }) {
-	const { data: profile } = useWhatsappBusinessProfile({ phoneId });
+	const { data } = useWhatsappBusinessProfile({ phoneId });
+	const photoUrl = data?.perfil?.fotoUrl ?? null;
 	const initials = (formatNameAsInitials(name.trim()) || "W").toUpperCase();
 	return (
 		<span className="relative shrink-0">
-			{profile?.fotoUrl ? (
+			{photoUrl ? (
 				<img
-					src={profile.fotoUrl}
+					src={photoUrl}
 					alt=""
 					className={cn("rounded-[10px] object-cover", size === "lg" ? "size-14 rounded-xl" : "size-9")}
 					referrerPolicy="no-referrer"

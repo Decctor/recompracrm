@@ -6,54 +6,28 @@ import {
 	mapMetaBusinessProfile,
 	META_BUSINESS_PROFILE_FIELDS,
 	type TMetaBusinessProfile,
+	type TWhatsappBusinessProfileView,
 	WhatsappBusinessProfileSchema,
 } from "@/lib/whatsapp/business-profile";
-import { db } from "@/services/drizzle";
-import { whatsappConnectionPhones, whatsappConnections } from "@/services/drizzle/schema/whatsapp-connections";
-import { and, eq } from "drizzle-orm";
+import { resolveWhatsappDisplayNameView } from "@/lib/whatsapp/display-name";
+import {
+	assertWhatsappPhoneEditableFromApi,
+	describeMetaGraphError,
+	fetchWhatsappPhoneProfileState,
+	getOrganizationMetaPhone,
+	metaHttpError,
+	type TMetaGraphError,
+	WHATSAPP_GRAPH_API_BASE_URL,
+} from "@/lib/whatsapp/phone-profile-meta";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 /**
  * Perfil comercial de um número oficial, lido e gravado direto na Meta. Não guardamos cópia: o
- * que a tela mostra é o que o cliente vê no WhatsApp.
+ * que a tela mostra é o que o cliente vê no WhatsApp. Números em coexistência (também no app
+ * WhatsApp Business) mudam perfil, foto e nome pelo app: a leitura diz isso e a escrita recusa.
  */
-
-const GRAPH_API_BASE_URL = "https://graph.facebook.com/v23.0";
-
-type TMetaGraphError = { error?: { message?: string; error_user_msg?: string; code?: number } };
-
-async function getOrganizationMetaPhoneCredentials({ phoneId, organizationId }: { phoneId: string; organizationId: string }) {
-	const [phone] = await db
-		.select({
-			id: whatsappConnectionPhones.id,
-			whatsappTelefoneId: whatsappConnectionPhones.whatsappTelefoneId,
-			tipoConexao: whatsappConnections.tipoConexao,
-			token: whatsappConnections.token,
-		})
-		.from(whatsappConnectionPhones)
-		.innerJoin(whatsappConnections, eq(whatsappConnections.id, whatsappConnectionPhones.conexaoId))
-		.where(and(eq(whatsappConnectionPhones.id, phoneId), eq(whatsappConnections.organizacaoId, organizationId)))
-		.limit(1);
-	if (!phone) throw new createHttpError.NotFound("Telefone não encontrado nesta organização.");
-	if (phone.tipoConexao !== "META_CLOUD_API") {
-		throw new createHttpError.BadRequest("O perfil comercial só existe em números conectados pela Meta.");
-	}
-	if (!phone.whatsappTelefoneId || !phone.token) {
-		throw new createHttpError.BadRequest("Este número está sem as credenciais da Meta. Reconecte-o para editar o perfil.");
-	}
-	return { whatsappTelefoneId: phone.whatsappTelefoneId, token: phone.token };
-}
-
-/** 502 com a mensagem visível: o que a Meta recusou é útil para a loja corrigir o campo. */
-function metaError(message: string) {
-	return createHttpError(502, message, { expose: true });
-}
-
-function describeMetaError(body: TMetaGraphError, fallback: string) {
-	return body.error?.error_user_msg || body.error?.message || fallback;
-}
 
 // ============================================================================
 // GET
@@ -64,26 +38,48 @@ const GetWhatsappBusinessProfileInputSchema = z.object({
 });
 export type TGetWhatsappBusinessProfileInput = z.infer<typeof GetWhatsappBusinessProfileInputSchema>;
 
+async function fetchMetaBusinessProfile({ whatsappTelefoneId, token }: { whatsappTelefoneId: string; token: string }) {
+	try {
+		const response = await fetch(
+			`${WHATSAPP_GRAPH_API_BASE_URL}/${whatsappTelefoneId}/whatsapp_business_profile?fields=${META_BUSINESS_PROFILE_FIELDS}`,
+			{
+				headers: { Authorization: `Bearer ${token}` },
+				signal: AbortSignal.timeout(15_000),
+				cache: "no-store",
+			},
+		);
+		const body = (await response.json().catch(() => ({}))) as { data?: TMetaBusinessProfile[] } & TMetaGraphError;
+		if (!response.ok || body.error) {
+			return { perfil: null, erro: describeMetaGraphError(body, "A Meta não respondeu com o perfil deste número. Tente de novo em instantes.") };
+		}
+		return { perfil: mapMetaBusinessProfile(body.data?.[0]), erro: null };
+	} catch {
+		return { perfil: null, erro: "A Meta não respondeu a tempo. Tente de novo em instantes." };
+	}
+}
+
 async function getWhatsappBusinessProfile({ input, session }: { input: TGetWhatsappBusinessProfileInput; session: TAuthUserSession }) {
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 
-	const credentials = await getOrganizationMetaPhoneCredentials({ phoneId: input.phoneId, organizationId });
-	const response = await fetch(
-		`${GRAPH_API_BASE_URL}/${credentials.whatsappTelefoneId}/whatsapp_business_profile?fields=${META_BUSINESS_PROFILE_FIELDS}`,
-		{
-			headers: { Authorization: `Bearer ${credentials.token}` },
-			signal: AbortSignal.timeout(15_000),
-			cache: "no-store",
-		},
-	);
-	const body = (await response.json().catch(() => ({}))) as { data?: TMetaBusinessProfile[] } & TMetaGraphError;
-	if (!response.ok || body.error) {
-		throw metaError(describeMetaError(body, "A Meta não respondeu com o perfil deste número. Tente de novo em instantes."));
-	}
+	const phone = await getOrganizationMetaPhone({ phoneId: input.phoneId, organizationId });
+	const [state, profile] = await Promise.all([fetchWhatsappPhoneProfileState(phone), fetchMetaBusinessProfile(phone)]);
 
+	const perfil: TWhatsappBusinessProfileView | null = profile.perfil;
 	return {
-		data: { perfil: mapMetaBusinessProfile(body.data?.[0]) },
+		data: {
+			perfil,
+			// Em coexistência a Meta pode não servir o perfil pela API: não é erro, é onde ele mora.
+			perfilErro: state.coexistencia === true ? null : profile.erro,
+			/** true: o número também está no app WhatsApp Business; perfil, foto e nome mudam por lá. */
+			coexistencia: state.coexistencia,
+			nomeExibicao: resolveWhatsappDisplayNameView({
+				fallbackName: phone.nome,
+				meta: state.nome,
+				pedido: phone.metadados?.pedidoNome,
+				now: new Date(),
+			}),
+		},
 		message: "Perfil comercial encontrado com sucesso.",
 	};
 }
@@ -115,16 +111,18 @@ async function updateWhatsappBusinessProfile({ input, session }: { input: TUpdat
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 
-	const credentials = await getOrganizationMetaPhoneCredentials({ phoneId: input.phoneId, organizationId });
-	const response = await fetch(`${GRAPH_API_BASE_URL}/${credentials.whatsappTelefoneId}/whatsapp_business_profile`, {
+	const phone = await getOrganizationMetaPhone({ phoneId: input.phoneId, organizationId });
+	await assertWhatsappPhoneEditableFromApi(phone);
+
+	const response = await fetch(`${WHATSAPP_GRAPH_API_BASE_URL}/${phone.whatsappTelefoneId}/whatsapp_business_profile`, {
 		method: "POST",
-		headers: { Authorization: `Bearer ${credentials.token}`, "Content-Type": "application/json" },
+		headers: { Authorization: `Bearer ${phone.token}`, "Content-Type": "application/json" },
 		body: JSON.stringify(buildMetaBusinessProfilePayload(input.profile)),
 		signal: AbortSignal.timeout(15_000),
 	});
 	const body = (await response.json().catch(() => ({}))) as { success?: boolean } & TMetaGraphError;
 	if (!response.ok || body.error || body.success === false) {
-		throw metaError(describeMetaError(body, "A Meta recusou a atualização do perfil. Tente de novo em instantes."));
+		throw metaHttpError(describeMetaGraphError(body, "A Meta recusou a atualização do perfil. Tente de novo em instantes."));
 	}
 
 	return {
