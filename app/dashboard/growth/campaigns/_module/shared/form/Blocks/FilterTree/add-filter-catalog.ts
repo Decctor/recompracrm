@@ -1,5 +1,5 @@
 import type { TCampaignClientMetricEnum } from "@/schemas/enums";
-import { Building2, Crown, FolderPlus, ListChecks, type LucideIcon, MapPin, MapPinned, Tag } from "lucide-react";
+import { Building2, Crown, FolderPlus, ListChecks, type LucideIcon, MapPin, MapPinned, Shuffle, Tag } from "lucide-react";
 import { CLIENT_METRIC_LABELS, PURCHASE_METRICS } from "../FilterEditors/client-metric-labels";
 import type { TConditionTone } from "../FilterEditors/ConditionDetails";
 
@@ -9,6 +9,7 @@ export type TAddFilterAction =
 	| { kind: "topBuyers" }
 	| { kind: "customField" }
 	| { kind: "tag" }
+	| { kind: "audienceSlice" }
 	| { kind: "group" };
 
 type TAddFilterOption = { key: string; label: string; description: string; icon: LucideIcon; tone: TConditionTone; action: TAddFilterAction };
@@ -101,7 +102,7 @@ export const ADD_FILTER_CATEGORIES: TAddFilterCategory[] = [
 	},
 	{
 		key: "estrutura",
-		label: "COMBINAR",
+		label: "COMBINAR E DIVIDIR",
 		options: [
 			{
 				key: "group",
@@ -110,6 +111,14 @@ export const ADD_FILTER_CATEGORIES: TAddFilterCategory[] = [
 				icon: FolderPlus,
 				tone: "neutro",
 				action: { kind: "group" },
+			},
+			{
+				key: "audience-slice",
+				label: "Fatia da base",
+				description: "Divida a base em ondas sem repetir cliente",
+				icon: Shuffle,
+				tone: "neutro",
+				action: { kind: "audienceSlice" },
 			},
 		],
 	},

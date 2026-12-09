@@ -4,7 +4,8 @@ import { useClientTags } from "@/lib/queries/clients";
 import { useCustomFieldById } from "@/lib/queries/custom-fields";
 import { useProductById } from "@/lib/queries/products";
 import type { TCampaignFilterCondition } from "@/schemas/campaigns";
-import { Building2, Crown, ListChecks, type LucideIcon, MapPin, MapPinned, Tag } from "lucide-react";
+import { Building2, Crown, ListChecks, type LucideIcon, MapPin, MapPinned, Shuffle, Tag } from "lucide-react";
+import { describeAudienceSlice } from "./AudienceSliceEditor";
 import { CLIENT_METRIC_LABELS, describeClientMetricFilter } from "./client-metric-labels";
 import { CUSTOM_FIELD_FILTER_OPERATOR_LABELS } from "./CustomFieldEditor";
 
@@ -38,6 +39,8 @@ export function getConditionVisual(condicao: TCampaignFilterCondition): TConditi
 			return { icon: ListChecks, title: "CAMPO PERSONALIZADO", tone: "neutro" };
 		case "TAG":
 			return { icon: Tag, title: "TAG", tone: "neutro" };
+		case "FATIA":
+			return { icon: Shuffle, title: "FATIA DA BASE", tone: "neutro" };
 		case "METRICA_CLIENTE": {
 			const labels = CLIENT_METRIC_LABELS[condicao.configuracao.metrica];
 			return { icon: labels.icon, title: labels.label, tone: condicao.configuracao.metrica === "SALDO_CASHBACK" ? "clube" : "compra" };
@@ -52,6 +55,8 @@ export function ConditionDetails({ condicao }: { condicao: TCampaignFilterCondit
 			return <span>Clientes com {describeClientMetricFilter(condicao.configuracao)}</span>;
 		case "TAG":
 			return <TagDetails condicao={condicao} />;
+		case "FATIA":
+			return <span>Clientes de {describeAudienceSlice(condicao.configuracao)}</span>;
 		case "LOCALIZAÇÃO":
 			return <LocationDetails condicao={condicao} />;
 		case "CAMPO_PERSONALIZADO":

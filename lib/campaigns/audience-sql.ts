@@ -1,5 +1,6 @@
 import { cashbackProgramBalances, clientCustomFieldValues, clients, clientTagReferences, productClientReferences } from "@/services/drizzle/schema";
 import type {
+	TCampaignAudienceSliceFilterConfig,
 	TCampaignClientMetricFilterConfig,
 	TCampaignFilterCondition,
 	TCampaignFilterTreeNode,
@@ -96,6 +97,8 @@ function buildConditionSql(condition: TCampaignFilterCondition, context: TCampai
 			return buildCustomFieldSql(condition.configuracao, context);
 		case "METRICA_CLIENTE":
 			return buildClientMetricSql(condition.configuracao, context);
+		case "FATIA":
+			return buildAudienceSliceSql(condition.configuracao);
 		case "TAG": {
 			const tagIds = condition.configuracao.tagIds.filter(Boolean);
 			if (tagIds.length === 0) return FALSE;
@@ -106,6 +109,31 @@ function buildConditionSql(condition: TCampaignFilterCondition, context: TCampai
 			)})`;
 		}
 	}
+}
+
+/**
+ * Nome da divisão como entra no sorteio: sem espaços nas pontas e sem diferença de caixa, para que
+ * "Reinauguração" e "reinauguração " digitados em campanhas diferentes caiam na mesma divisão.
+ */
+export function normalizeAudienceSliceSeed(semente: string) {
+	return semente.trim().toLowerCase();
+}
+
+/**
+ * Posição do cliente na divisão, de 0 a 99: os 28 primeiros bits do md5 de `id:semente`, módulo 100.
+ * md5 e não `hashtext`, que o Postgres não promete manter entre versões — uma atualização no meio
+ * das ondas reembaralharia a base. Depende só do id, então não muda com compra, cadastro ou
+ * segmento: a mesma pessoa fica na mesma onda de quarta a sexta, e faixas que não se cruzam nunca
+ * dividem cliente. Espelho em JS: `audienceSliceBucket` (audience-sql.test.ts).
+ */
+export function buildAudienceSliceSql(configuracao: TCampaignAudienceSliceFilterConfig): SQL {
+	const inicio = Math.max(0, Math.min(100, Math.floor(configuracao.inicio)));
+	const fim = Math.max(0, Math.min(100, Math.floor(configuracao.fim)));
+	if (fim <= inicio) return FALSE;
+	if (inicio === 0 && fim === 100) return TRUE;
+	const seed = normalizeAudienceSliceSeed(configuracao.semente);
+	const bucket = sql`(('x' || substr(md5(${clients.id} || ':' || ${seed}::text), 1, 7))::bit(28)::int % 100)`;
+	return sql`(${bucket} >= ${inicio} and ${bucket} < ${fim})`;
 }
 
 /**
