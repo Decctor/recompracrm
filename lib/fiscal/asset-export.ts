@@ -6,6 +6,7 @@ import { db } from "@/services/drizzle";
 import { fiscalOutboundDocuments } from "@/services/drizzle/schema";
 import { and, count, desc, inArray } from "drizzle-orm";
 import { FISCAL_DOCUMENT_STATUSES_WITH_ASSETS, type TFiscalDocumentsFilters } from "./document-filters";
+import { extractTaxTotalsFromPayload, parseFiscalDocumentProviderPayload } from "./document-details-view";
 import { buildFiscalDocumentsConditions, fiscalDocumentReferenceDate } from "./document-list-conditions";
 import { buildFiscalAssetFileName, fetchAndStoreFiscalDocumentAsset } from "./documents";
 import { loadFiscalOrganization } from "./settings";
@@ -127,6 +128,8 @@ export async function listFiscalDocumentAssetsForExport({
 			chaveAcesso: document.chaveAcesso,
 			statusInterno: document.statusInterno,
 			dataEmissao: document.dataEmissao,
+			// O relatório do ZIP é o que o contador confere contra o livro: sem valor, ele não fecha.
+			valorNota: extractTaxTotalsFromPayload(parseFiscalDocumentProviderPayload(document.provedorPayload))?.vNF ?? null,
 			caminhoNoZip: buildZipPath(document, asset),
 			url,
 			motivo: url ? null : (failureByDocumentId.get(document.id) ?? "Não foi possível assinar o arquivo no armazenamento."),

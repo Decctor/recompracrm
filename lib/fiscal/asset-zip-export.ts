@@ -50,9 +50,14 @@ function escapeCsvCell(value: string) {
 	return /[";\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+/** Vírgula decimal e sem milhar: o Excel em português lê como número e soma a coluna. Sem valor, vazio. */
+function formatCsvDecimal(value: number | null) {
+	return value === null ? "" : value.toFixed(2).replace(".", ",");
+}
+
 /** CSV com `;` e BOM: abre direto no Excel em português, com acentos. */
 function buildReportCsv(lines: TReportLine[]) {
-	const header = ["TIPO", "SÉRIE", "NÚMERO", "CHAVE DE ACESSO", "STATUS", "DATA DE EMISSÃO", "ARQUIVO NO ZIP", "SITUAÇÃO"];
+	const header = ["TIPO", "SÉRIE", "NÚMERO", "CHAVE DE ACESSO", "STATUS", "DATA DE EMISSÃO", "VALOR DA NOTA", "ARQUIVO NO ZIP", "SITUAÇÃO"];
 	const rows = lines.map(({ entry, situacao }) => [
 		FISCAL_DOCUMENT_TYPE_LABELS[entry.tipo] ?? entry.tipo,
 		entry.serie ?? "",
@@ -60,6 +65,7 @@ function buildReportCsv(lines: TReportLine[]) {
 		entry.chaveAcesso ?? "",
 		FISCAL_LIFECYCLE_STATUS_LABELS[entry.statusInterno] ?? entry.statusInterno,
 		entry.dataEmissao ? (formatDateAsLocale(entry.dataEmissao, true) ?? "") : "",
+		formatCsvDecimal(entry.valorNota),
 		situacao === "INCLUÍDO" ? entry.caminhoNoZip : "",
 		situacao,
 	]);
