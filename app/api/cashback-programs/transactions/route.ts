@@ -1,5 +1,6 @@
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
+import { readRedemptionReversal } from "@/lib/cashback/reverse-redemption";
 import { canViewCashback } from "@/lib/permissions/cashback";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createSimplifiedSearchCondition } from "@/lib/search";
@@ -64,6 +65,8 @@ type TTransaction = {
 	resgateRecompensa: { id: string; titulo: string; imagemCapaUrl: string | null } | null;
 	// Recompensa avulsa (ponto de interação): sem item de catálogo, só a descrição do operador.
 	resgateRecompensaDescricao: string | null;
+	/** Estorno manual de um resgate sem venda; `null` nos demais (inclusive no resgate que voltou com a venda cancelada). */
+	estorno: ReturnType<typeof readRedemptionReversal>;
 	cliente: { id: string; nome: string };
 	venda: {
 		id: string;
@@ -154,6 +157,7 @@ async function getCashbackProgramTransactions({ input, session }: { input: TGetC
 			operadorVendedor: transaction.operadorVendedor,
 			resgateRecompensa: transaction.resgateRecompensa,
 			resgateRecompensaDescricao: transaction.resgateRecompensaDescricao,
+			estorno: transaction.tipo === "RESGATE" ? readRedemptionReversal(transaction.metadados) : null,
 			cliente: transaction.cliente,
 			venda: transaction.venda
 				? {

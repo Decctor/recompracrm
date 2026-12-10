@@ -1,5 +1,11 @@
 "use client";
-import { CashbackTransaction, ProgramCashbackTransactionRow } from "@/components/CashbackPrograms/CashbackTransactionCard";
+import {
+	CashbackTransaction,
+	ProgramCashbackTransactionRow,
+	type TCashbackTransactionCardData,
+} from "@/components/CashbackPrograms/CashbackTransactionCard";
+import { ReverseCashbackRedemptionDialog } from "@/components/Modals/CashbackPrograms/ReverseCashbackRedemptionDialog";
+import { Button } from "@/components/ui/button";
 import { InteractiveFilter, type InteractiveFilterOption } from "@/components/ui/interactive-filter";
 import { formatInteractiveDateRangeSummary, formatInteractiveOptionSummary } from "@/components/ui/interactive-filter-formatting";
 import { Input } from "@/components/ui/input";
@@ -8,8 +14,10 @@ import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import type { TCashbackProgramTerminologyEnum } from "@/schemas/enums";
 import { useCashbackProgramTransactions } from "@/lib/queries/cashback-programs";
 import { useSellers } from "@/lib/queries/sellers";
-import { Calendar, History, ListFilter, Search, TrendingDown, TrendingUp, UserRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Calendar, History, ListFilter, Search, TrendingDown, TrendingUp, Undo2, UserRound } from "lucide-react";
 import dayjs from "dayjs";
+import { useState } from "react";
 import type { TGetCashbackProgramTransactionsInput } from "@/app/api/cashback-programs/transactions/route";
 
 type TTransactionFilterType = TGetCashbackProgramTransactionsInput["types"][number];
@@ -20,7 +28,23 @@ const transactionTypeOptions: InteractiveFilterOption<TTransactionFilterType>[] 
 	{ id: "EXPIRAÇÃO", value: "EXPIRAÇÃO", label: "EXPIRAÇÃO", startContent: <History className="h-4 w-4 text-red-600" /> },
 ];
 
-export default function CashbackTransactionsView({ terminology }: { terminology: TCashbackProgramTerminologyEnum }) {
+/**
+ * Só o resgate sem venda (resgate rápido, recompensa avulsa) se estorna daqui. O que tem venda volta
+ * com o cancelamento dela, que desfaz o resto da venda junto.
+ */
+function isReversibleRedemption(transaction: TCashbackTransactionCardData) {
+	return transaction.tipo === "RESGATE" && transaction.status === "ATIVO" && !transaction.venda;
+}
+
+type CashbackTransactionsViewProps = {
+	terminology: TCashbackProgramTerminologyEnum;
+	/** cashback.configurar: estornar devolve saldo, então é de quem administra o programa. */
+	canConfigure: boolean;
+};
+
+export default function CashbackTransactionsView({ terminology, canConfigure }: CashbackTransactionsViewProps) {
+	const queryClient = useQueryClient();
+	const [reversalTarget, setReversalTarget] = useState<TCashbackTransactionCardData | null>(null);
 	const { data: sellersData } = useSellers({
 		initialFilters: {
 			page: 1,
@@ -149,10 +173,39 @@ export default function CashbackTransactionsView({ terminology }: { terminology:
 					{transactions.length === 0 ? (
 						<div className="text-sm text-muted-foreground text-center py-8">Nenhuma transação encontrada</div>
 					) : (
-						transactions.map((transaction) => <ProgramCashbackTransactionRow key={transaction.id} transaction={transaction} terminology={terminology} />)
+						transactions.map((transaction) => (
+							<ProgramCashbackTransactionRow
+								key={transaction.id}
+								transaction={transaction}
+								terminology={terminology}
+								actions={
+									canConfigure && isReversibleRedemption(transaction) ? (
+										<Button size="sm" variant="outline" className="w-full" onClick={() => setReversalTarget(transaction)}>
+											<Undo2 />
+											ESTORNAR RESGATE
+										</Button>
+									) : null
+								}
+							/>
+						))
 					)}
 				</CashbackTransaction.List>
 			)}
+
+			{reversalTarget ? (
+				<ReverseCashbackRedemptionDialog
+					transaction={reversalTarget}
+					terminology={terminology}
+					closeModal={() => setReversalTarget(null)}
+					callbacks={{
+						// Saldo, extrato do cliente e estatísticas mudam junto com a lista.
+						onSettled: () =>
+							queryClient.invalidateQueries({
+								predicate: (query) => typeof query.queryKey[0] === "string" && query.queryKey[0].startsWith("cashback-"),
+							}),
+					}}
+				/>
+			) : null}
 		</div>
 	);
 }

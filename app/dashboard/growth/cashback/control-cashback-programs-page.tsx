@@ -85,7 +85,7 @@ export default function CashbackProgramsPage({ userOrg, cashbackProgram: initial
 					<CashbackProgramsStatsView cashbackProgram={cashbackProgram} />
 				</TabsContent>
 				<TabsContent value="transactions" className="flex flex-col gap-3">
-					<CashbackTransactionsView terminology={cashbackProgram.terminologia} />
+					<CashbackTransactionsView terminology={cashbackProgram.terminologia} canConfigure={canConfigure} />
 				</TabsContent>
 				<TabsContent value="balances" className="flex flex-col gap-3">
 					<CashbackBalancesView terminology={cashbackProgram.terminologia} />

@@ -116,6 +116,8 @@ async function getPoiHubHistory({ input, organizacaoId }: { input: TGetPoiHubHis
 				isNull(cashbackProgramTransactions.vendaId),
 				isNull(cashbackProgramTransactions.resgateRecompensaId),
 				isNotNull(cashbackProgramTransactions.resgateRecompensaDescricao),
+				// Estornada no programa: some como a venda cancelada some do histórico.
+				ne(cashbackProgramTransactions.status, "EXPIRADO"),
 				gte(cashbackProgramTransactions.dataInsercao, periodAfter),
 				lte(cashbackProgramTransactions.dataInsercao, periodBefore),
 			),
@@ -134,7 +136,11 @@ async function getPoiHubHistory({ input, organizacaoId }: { input: TGetPoiHubHis
 				eq(poiTransactionRequests.status, "REJEITADO"),
 				or(
 					and(gte(poiTransactionRequests.dataRejeicao, periodAfter), lte(poiTransactionRequests.dataRejeicao, periodBefore)),
-					and(isNull(poiTransactionRequests.dataRejeicao), gte(poiTransactionRequests.dataInsercao, periodAfter), lte(poiTransactionRequests.dataInsercao, periodBefore)),
+					and(
+						isNull(poiTransactionRequests.dataRejeicao),
+						gte(poiTransactionRequests.dataInsercao, periodAfter),
+						lte(poiTransactionRequests.dataInsercao, periodBefore),
+					),
 				),
 			),
 			columns: { id: true, dataInsercao: true, dataRejeicao: true, resumoSolicitacao: true },
@@ -162,7 +168,9 @@ async function getPoiHubHistory({ input, organizacaoId }: { input: TGetPoiHubHis
 		data: transaction.dataInsercao,
 		cliente: person(transaction.cliente),
 		operador: person(transaction.operadorVendedor),
-		recompensa: transaction.resgateRecompensa ? { titulo: transaction.resgateRecompensa.titulo, quantidade: readPrizeQuantity(transaction.metadados) } : null,
+		recompensa: transaction.resgateRecompensa
+			? { titulo: transaction.resgateRecompensa.titulo, quantidade: readPrizeQuantity(transaction.metadados) }
+			: null,
 		recompensaAvulsaDescricao: transaction.resgateRecompensaDescricao,
 	});
 
@@ -208,8 +216,7 @@ async function getPoiHubHistoryRoute(request: NextRequest) {
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
 	if (!session.membership) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização.");
 	const access = resolvePoiHubAccess({ organization: session.membership.organizacao, permissions: session.membership.permissoes });
-	if (!access.historico)
-		throw new createHttpError.Forbidden("Você não possui permissão para visualizar o histórico do ponto de interação.");
+	if (!access.historico) throw new createHttpError.Forbidden("Você não possui permissão para visualizar o histórico do ponto de interação.");
 
 	const searchParams = request.nextUrl.searchParams;
 	const input = GetPoiHubHistoryInputSchema.parse({

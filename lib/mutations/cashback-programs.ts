@@ -8,6 +8,10 @@ import type {
 	TCreateCashbackProgramRedemptionInput,
 	TCreateCashbackProgramRedemptionOutput,
 } from "@/app/api/cashback-programs/transactions/redemption/route";
+import type {
+	TCreateCashbackRedemptionReversalInput,
+	TCreateCashbackRedemptionReversalOutput,
+} from "@/app/api/cashback-programs/transactions/redemption/reversal/route";
 import axios from "axios";
 import type {
 	TCreateCashbackProgramPrizeInput,
@@ -35,6 +39,11 @@ export async function updateCashbackProgram(input: TUpdateCashbackProgramInput) 
 
 export async function createCashbackProgramRedemption(input: TCreateCashbackProgramRedemptionInput) {
 	const { data } = await axios.post<TCreateCashbackProgramRedemptionOutput>("/api/cashback-programs/transactions/redemption", input);
+	return data;
+}
+
+export async function createCashbackRedemptionReversal(input: TCreateCashbackRedemptionReversalInput) {
+	const { data } = await axios.post<TCreateCashbackRedemptionReversalOutput>("/api/cashback-programs/transactions/redemption/reversal", input);
 	return data;
 }
 

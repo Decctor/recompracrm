@@ -128,6 +128,8 @@ async function getSellersSummary({ organizacaoId, todayAfter, todayBefore }: { o
 					eq(cashbackProgramTransactions.tipo, "RESGATE"),
 					isNull(cashbackProgramTransactions.vendaId),
 					isNotNull(cashbackProgramTransactions.resgateRecompensaDescricao),
+					// Estornada no programa: some como a venda cancelada some do histórico.
+					ne(cashbackProgramTransactions.status, "EXPIRADO"),
 					isNotNull(cashbackProgramTransactions.operadorVendedorId),
 					gte(cashbackProgramTransactions.dataInsercao, todayAfter),
 					lte(cashbackProgramTransactions.dataInsercao, todayBefore),

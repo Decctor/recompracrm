@@ -42,6 +42,14 @@ export type TCashbackTransactionCardData = {
 	resgateRecompensa?: { id: string; titulo: string; imagemCapaUrl: string | null } | null;
 	/** Recompensa avulsa: sem item de catálogo, a descrição é o que identifica o prêmio. */
 	resgateRecompensaDescricao?: string | null;
+	/** Estorno manual de um resgate sem venda (quem, quando, por quê). */
+	estorno?: {
+		justificativa: string | null;
+		autorNome: string | null;
+		data: string;
+		valorDevolvido: number | null;
+		valorNaoDevolvido: number | null;
+	} | null;
 	venda?: {
 		id: string;
 		valorTotal: number;
@@ -55,9 +63,10 @@ type TTone = "positive" | "redeem" | "loss" | "neutral";
 
 /**
  * Ciclo de vida de um acúmulo. `expires` é o estado normal; `expired` e `consumed` são finais e
- * mudam a leitura do valor (ele não está mais no saldo).
+ * mudam a leitura do valor (ele não está mais no saldo). Um resgate só tem um estado final:
+ * `reversed`, quando foi estornado (à mão ou com a venda cancelada) e não saiu mais do saldo.
  */
-type TLifecycle = "none" | "expires" | "expired" | "consumed";
+type TLifecycle = "none" | "expires" | "expired" | "consumed" | "reversed";
 
 const TONE_BY_TYPE: Record<TCashbackTransactionCardData["tipo"], TTone> = {
 	ACÚMULO: "positive",
@@ -99,7 +108,7 @@ const TONE_ICON: Record<TTone, React.ElementType> = {
 type TPresentation = {
 	tone: TTone;
 	lifecycle: TLifecycle;
-	/** Um acúmulo que já saiu do saldo (expirou ou foi todo usado). */
+	/** Um acúmulo que já saiu do saldo (expirou ou foi todo usado) ou um resgate estornado. */
 	isSettled: boolean;
 	sign: "+" | "−";
 	amount: string;
@@ -111,19 +120,21 @@ type TPresentation = {
 function resolvePresentation(transaction: TCashbackTransactionCardData, terminology: TCashbackProgramTerminologyEnum): TPresentation {
 	const expiracaoData = transaction.expiracaoData ? new Date(transaction.expiracaoData) : null;
 	const lifecycle: TLifecycle =
-		transaction.tipo !== "ACÚMULO"
-			? "none"
-			: transaction.status === "EXPIRADO"
-				? "expired"
-				: transaction.status === "CONSUMIDO"
-					? "consumed"
-					: expiracaoData
-						? "expires"
-						: "none";
+		transaction.tipo === "RESGATE" && transaction.status === "EXPIRADO"
+			? "reversed"
+			: transaction.tipo !== "ACÚMULO"
+				? "none"
+				: transaction.status === "EXPIRADO"
+					? "expired"
+					: transaction.status === "CONSUMIDO"
+						? "consumed"
+						: expiracaoData
+							? "expires"
+							: "none";
 	return {
 		tone: TONE_BY_TYPE[transaction.tipo],
 		lifecycle,
-		isSettled: lifecycle === "expired" || lifecycle === "consumed",
+		isSettled: lifecycle === "expired" || lifecycle === "consumed" || lifecycle === "reversed",
 		sign: transaction.valor < 0 ? "−" : "+",
 		amount: formatCashbackValue(Math.abs(transaction.valor), terminology),
 		typeLabel: TYPE_LABEL[transaction.tipo],
@@ -316,6 +327,7 @@ function Status({ format = "date", className }: { format?: "date" | "datetime"; 
 	if (lifecycle === "none") return null;
 	const base = "shrink-0 text-[11px] font-medium leading-tight tabular-nums";
 	if (lifecycle === "consumed") return <span className={cn(base, "text-muted-foreground", className)}>Utilizado</span>;
+	if (lifecycle === "reversed") return <span className={cn(base, "text-muted-foreground", className)}>Estornado</span>;
 	if (!expiracaoData) return null;
 	const date = formatDateAsLocale(expiracaoData, format === "datetime");
 	if (lifecycle === "expired") return <span className={cn(base, "text-destructive", className)}>Expirou {date}</span>;
@@ -372,9 +384,13 @@ function DetailsRow({ label, children }: { label: string; children: ReactNode })
 	);
 }
 
-/** Conteúdo do detalhe: cabeçalho da transação, os campos existentes e o atalho para a venda. */
-function DetailsSheet() {
-	const { transaction, presentation } = useCashbackTransaction();
+/**
+ * Conteúdo do detalhe: cabeçalho da transação, os campos existentes, o atalho para a venda e as
+ * ações que a tela passar (ex.: estornar). A ação só pede; o diálogo vive na tela, fora do
+ * hover card, que fecha assim que o ponteiro sai dele.
+ */
+function DetailsSheet({ actions }: { actions?: ReactNode }) {
+	const { transaction, terminology, presentation } = useCashbackTransaction();
 	return (
 		<div className="flex w-full flex-col gap-3">
 			<div className="flex items-center gap-3">
@@ -388,7 +404,20 @@ function DetailsSheet() {
 			<div className="flex w-full flex-col gap-1.5 border-t pt-3">
 				{transaction.cliente ? <DetailsRow label="Cliente">{transaction.cliente.nome}</DetailsRow> : null}
 				{transaction.operadorVendedor ? <DetailsRow label="Operador">{transaction.operadorVendedor.nome}</DetailsRow> : null}
-				{presentation.lifecycle !== "none" ? (
+				{presentation.lifecycle === "reversed" ? (
+					<>
+						<DetailsRow label="Situação">Estornado</DetailsRow>
+						{transaction.estorno ? (
+							<>
+								<DetailsRow label="Estornado em">{formatDateAsLocale(new Date(transaction.estorno.data), true)}</DetailsRow>
+								{transaction.estorno.autorNome ? <DetailsRow label="Estornado por">{transaction.estorno.autorNome}</DetailsRow> : null}
+								{transaction.estorno.valorNaoDevolvido ? (
+									<DetailsRow label="Não devolvido">{formatCashbackValue(transaction.estorno.valorNaoDevolvido, terminology)}</DetailsRow>
+								) : null}
+							</>
+						) : null}
+					</>
+				) : presentation.lifecycle !== "none" ? (
 					<DetailsRow label={presentation.lifecycle === "expired" ? "Expirou em" : presentation.lifecycle === "consumed" ? "Situação" : "Expira em"}>
 						{presentation.lifecycle === "consumed"
 							? "Utilizado em resgates"
@@ -410,6 +439,12 @@ function DetailsSheet() {
 					</>
 				) : null}
 			</div>
+			{transaction.estorno?.justificativa ? (
+				<p className="rounded-md bg-muted/60 px-2.5 py-2 text-xs text-muted-foreground">
+					<span className="font-medium text-foreground">Motivo do estorno: </span>
+					{transaction.estorno.justificativa}
+				</p>
+			) : null}
 			{transaction.venda ? (
 				<Button size="sm" variant="ghost" className="w-full" asChild>
 					<Link href={appRoutes.sales.details(transaction.venda.id)}>
@@ -418,6 +453,7 @@ function DetailsSheet() {
 					</Link>
 				</Button>
 			) : null}
+			{actions}
 		</div>
 	);
 }
@@ -426,11 +462,11 @@ function DetailsSheet() {
  * Envolve a linha com o detalhe: hover card em ponteiro fino, popover por toque no mobile (hover
  * não existe lá, e o detalhe era inalcançável). A linha filha vira o gatilho.
  */
-function Details({ children }: { children: ReactElement }) {
+function Details({ children, actions }: { children: ReactElement; actions?: ReactNode }) {
 	return (
 		<InteractiveContext value>
 			<HoverOrPopover trigger={children} nativeButton={false} align="start" className="w-80 max-w-[calc(100vw-2rem)] p-4" hoverOpenDelay={250}>
-				<DetailsSheet />
+				<DetailsSheet actions={actions} />
 			</HoverOrPopover>
 		</InteractiveContext>
 	);
@@ -464,6 +500,8 @@ export const CashbackTransaction = {
 type VariantProps = {
 	transaction: TCashbackTransactionCardData;
 	terminology: TCashbackProgramTerminologyEnum;
+	/** Ações no fim do detalhe (ex.: estornar um resgate). */
+	actions?: ReactNode;
 };
 
 /**
@@ -502,10 +540,10 @@ export function ClientCashbackTransactionRow({ transaction, terminology }: Varia
  * Lista de transações do programa: quem, por quem, quando. O prêmio resgatado aparece no ícone;
  * a situação fica sob o valor, como no bloco do cliente, para as duas telas lerem igual.
  */
-export function ProgramCashbackTransactionRow({ transaction, terminology }: VariantProps) {
+export function ProgramCashbackTransactionRow({ transaction, terminology, actions }: VariantProps) {
 	return (
 		<CashbackTransaction.Provider transaction={transaction} terminology={terminology}>
-			<CashbackTransaction.Details>
+			<CashbackTransaction.Details actions={actions}>
 				<CashbackTransaction.Row className="py-3">
 					<CashbackTransaction.Icon size="md" />
 					<CashbackTransaction.Body>
