@@ -10,7 +10,8 @@ import { getErrorMessage } from "@/lib/errors";
 import { useChatsStatsAgents, useChatsStatsOverview, useChatsStatsTimeseries, type TChatsStatsPeriod } from "@/lib/queries/chats-stats";
 import dayjs from "dayjs";
 import { Calendar, ChevronDown, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { parseAsIsoDateTime, parseAsString, useQueryStates } from "nuqs";
+import { useMemo } from "react";
 import { ChatsAgentRankingBlock } from "./Blocks/ChatsAgentRankingBlock";
 import { ChatsAutomationBlock } from "./Blocks/ChatsAutomationBlock";
 import { ChatsBacklogBlock } from "./Blocks/ChatsBacklogBlock";
@@ -25,12 +26,33 @@ type ChatsStatsSectionProps = {
 	canManageAttendances: boolean;
 };
 
+const chatsStatsParsers = {
+	startDate: parseAsIsoDateTime,
+	endDate: parseAsIsoDateTime,
+	/** Id do telefone da conexão, a mesma chave da página do canal. */
+	numero: parseAsString,
+};
+
+/**
+ * Período e número vivem na URL: o recorte vai num link e sobrevive ao recarregar. Sem período na
+ * URL, o padrão (mês até hoje) é resolvido na leitura, para acompanhar uma tela que ficou aberta.
+ */
 export default function ChatsStatsSection({ whatsappConnections, canManageAttendances }: ChatsStatsSectionProps) {
-	const [period, setPeriod] = useState(() => ({
-		startDate: dayjs().startOf("month").toDate(),
-		endDate: dayjs().endOf("day").toDate(),
-	}));
-	const [phoneId, setPhoneId] = useState<string | null>(null);
+	const [urlState, setUrlState] = useQueryStates(chatsStatsParsers, { history: "replace" });
+	const dayKey = dayjs().format("YYYY-MM-DD");
+	const period = useMemo(
+		() =>
+			urlState.startDate && urlState.endDate
+				? { startDate: urlState.startDate, endDate: urlState.endDate }
+				: { startDate: dayjs(dayKey).startOf("month").toDate(), endDate: dayjs(dayKey).endOf("day").toDate() },
+		[urlState.startDate, urlState.endDate, dayKey],
+	);
+	const phoneId = urlState.numero;
+	const setPhoneId = (numero: string | null) => void setUrlState({ numero });
+	// O calendário devolve a meia-noite dos extremos e as rotas usam o fim como chega: sem fechar o
+	// dia, o último dia escolhido ficava de fora, e um dia só virava um intervalo vazio.
+	const setPeriod = (next: { startDate: Date; endDate: Date }) =>
+		void setUrlState({ startDate: dayjs(next.startDate).startOf("day").toDate(), endDate: dayjs(next.endDate).endOf("day").toDate() });
 
 	const phones = useMemo(
 		() =>
