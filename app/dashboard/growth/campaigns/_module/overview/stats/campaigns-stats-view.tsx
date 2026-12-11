@@ -22,20 +22,20 @@ import {
 	formatCampaignStatsPeriodRange,
 	matchCampaignStatsPeriodPreset,
 	resolveCampaignStatsComparisonPeriod,
-	type TStatsPeriod,
 } from "@/lib/campaigns/stats-period";
 import { formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
+import { useStatsPeriodUrlState } from "@/lib/hooks/use-stats-period-url-state";
 import { useCampaignStatsOverall, useConversionQuality } from "@/lib/queries/campaigns";
 import { cn } from "@/lib/utils";
 import { BadgeDollarSign, Grid3x3, MessageCircle, MousePointerClick, Sparkles } from "lucide-react";
-import { useState } from "react";
 
 function percentage(part: number, total: number) {
 	return total > 0 ? (part / total) * 100 : 0;
 }
 
+/** O período vive na URL (`?startDate=&endDate=`): o recorte vai num link e sobrevive ao recarregar. */
 export function CampaignsStatsView() {
-	const [period, setPeriod] = useState<TStatsPeriod>(() => CAMPAIGN_STATS_PERIOD_PRESETS[0].getValue(new Date()));
+	const { period, setPeriod } = useStatsPeriodUrlState();
 	const comparingPeriod = resolveCampaignStatsComparisonPeriod(period);
 	const activePreset = matchCampaignStatsPeriodPreset(period);
 

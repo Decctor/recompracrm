@@ -107,7 +107,7 @@
 		"test:onboarding": "node --import tsx --test lib/onboarding/activation.test.ts lib/onboarding/data-source-mode.test.ts lib/onboarding/activation-segments.test.ts lib/onboarding/hub-hints.test.ts lib/subscriptions/activation-narrative.test.ts lib/onboarding/impact.test.ts lib/onboarding/main-pain.test.ts",
 		"test:message-templates": "node --import tsx --test lib/message-templates/metadata.test.ts lib/message-templates/channels/whatsapp/meta-status.test.ts",
 		"test:campaign-audience": "node --import tsx --test lib/campaigns/audience-sql.test.ts lib/campaigns/filter-tree.test.ts",
-		"test:campaign-dispatch": "node --import tsx --test lib/campaigns/dispatch/schedule.test.ts lib/campaigns/stats-period.test.ts lib/campaigns/dispatch/interruption-policy.test.ts lib/campaigns/dispatch/send-batch.test.ts lib/http/rate-limit.test.ts",
+		"test:campaign-dispatch": "node --import tsx --test lib/campaigns/dispatch/schedule.test.ts lib/campaigns/stats-period.test.ts lib/campaigns/stats-period-url-state.test.ts lib/campaigns/dispatch/interruption-policy.test.ts lib/campaigns/dispatch/send-batch.test.ts lib/http/rate-limit.test.ts",
 		"test:geo": "node --import tsx --test lib/geo/brazilian-locations.test.ts lib/geo/address-parsing.test.ts lib/geo/viacep.test.ts",
 		"test:sales-channels": "node --import tsx --test lib/products/sales-channels.test.ts",
 		"test:tab-ordering": "node --import tsx --test lib/products/resolve-catalog-order-item.test.ts lib/products/add-on-rules.test.ts lib/products/add-on-pricing.test.ts",

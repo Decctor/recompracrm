@@ -25,13 +25,8 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/ui/section";
-import {
-	CAMPAIGN_STATS_PERIOD_PRESETS,
-	formatCampaignStatsPeriodLabel,
-	formatCampaignStatsPeriodRange,
-	resolveCampaignStatsComparisonPeriod,
-	type TStatsPeriod,
-} from "@/lib/campaigns/stats-period";
+import { formatCampaignStatsPeriodLabel, formatCampaignStatsPeriodRange, resolveCampaignStatsComparisonPeriod } from "@/lib/campaigns/stats-period";
+import { useStatsPeriodUrlState } from "@/lib/hooks/use-stats-period-url-state";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { retryCampaignInteraction } from "@/lib/mutations/campaigns";
@@ -77,8 +72,9 @@ function percentage(part: number, total: number) {
 	return total > 0 ? (part / total) * 100 : 0;
 }
 
+/** O período vive na URL (`?startDate=&endDate=`): o recorte vai num link e sobrevive ao recarregar. */
 export default function CampaignStatsView({ campaignId }: CampaignStatsViewProps) {
-	const [period, setPeriod] = useState<TStatsPeriod>(() => CAMPAIGN_STATS_PERIOD_PRESETS[0].getValue(new Date()));
+	const { period, setPeriod } = useStatsPeriodUrlState();
 	const comparingPeriod = resolveCampaignStatsComparisonPeriod(period);
 
 	const { data: performance } = useCampaignStats({ campaignId, ...period });
