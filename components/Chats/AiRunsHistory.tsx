@@ -34,7 +34,7 @@ export function AiRunsHistory({ chatId }: { chatId: string }) {
 	const [page, setPage] = useState(1);
 	const [open, setOpen] = useState(false);
 	const [openRunId, setOpenRunId] = useState<string | null>(null);
-	const { data } = useAiAgentRuns({ filters: { page, gatilho: null, status: null, chatId }, staleTime: 30_000 });
+	const { data } = useAiAgentRuns({ filters: { page, trigger: null, status: null, chatId }, staleTime: 30_000 });
 
 	if (!data || data.pagination.total === 0) return null;
 	const ultima = data.runs[0];

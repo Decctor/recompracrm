@@ -8,10 +8,10 @@ import { getErrorMessage } from "@/lib/errors";
 import { formatDecimalPlaces } from "@/lib/formatting";
 import { type TChatsStatsPeriod, useChatsStatsOverview } from "@/lib/queries/chats-stats";
 import { appRoutes } from "@/lib/navigation/routes";
-import dayjs from "dayjs";
 import { Calendar } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMonthToDateUrlState } from "@/lib/hooks/use-month-to-date-url-state";
+import { useMemo } from "react";
 import { AgentIconTile, type TAgentTone } from "./design/agent-ui";
 import { ChatSmileIcon, CheckCircleIcon, PersonRouteIcon, RetryIcon, type TAgentIcon } from "./design/icons";
 
@@ -30,7 +30,8 @@ type TResultTile = {
  * os de lá. Gasto, tokens e quantidade de consultas ficam fora de propósito: são da plataforma.
  */
 export default function AgentResultsBlock() {
-	const [period, setPeriod] = useState(() => ({ startDate: dayjs().startOf("month").toDate(), endDate: dayjs().endOf("day").toDate() }));
+	// Na URL, com as mesmas chaves de Conversas › Estatísticas: o recorte vai num link.
+	const { period, setPeriod } = useMonthToDateUrlState();
 	const statsPeriod: TChatsStatsPeriod = useMemo(() => ({ startDate: period.startDate, endDate: period.endDate }), [period]);
 	const { data: overview, isPending, isError, error } = useChatsStatsOverview({ period: statsPeriod });
 
@@ -91,8 +92,7 @@ export default function AgentResultsBlock() {
 						<InteractiveFilter.DateRangeContent
 							value={{ from: period.startDate, to: period.endDate }}
 							onChange={(range) => {
-								if (range.from && range.to) setPeriod({ startDate: range.from, endDate: dayjs(range.to).endOf("day").toDate() });
-								else if (range.from) setPeriod({ startDate: range.from, endDate: dayjs(range.from).endOf("day").toDate() });
+								if (range.from) setPeriod({ startDate: range.from, endDate: range.to ?? range.from });
 							}}
 						/>
 					</InteractiveFilter.Content>

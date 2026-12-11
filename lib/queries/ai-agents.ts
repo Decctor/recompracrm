@@ -90,7 +90,7 @@ export function useAiAgentModels({ enabled = true }: { enabled?: boolean } = {})
 
 export type TAiAgentRunsFilters = {
 	page: number;
-	gatilho: TAiAgentRunTriggerEnum | null;
+	trigger: TAiAgentRunTriggerEnum | null;
 	status: TAiAgentRunStatusEnum | null;
 	/** Histórico por atendimento: só as runs deste chat. */
 	chatId?: string | null;
@@ -99,7 +99,7 @@ export type TAiAgentRunsFilters = {
 async function fetchAiAgentRuns(filters: TAiAgentRunsFilters) {
 	const searchParams = new URLSearchParams();
 	searchParams.set("page", String(filters.page));
-	if (filters.gatilho) searchParams.set("gatilho", filters.gatilho);
+	if (filters.trigger) searchParams.set("trigger", filters.trigger);
 	if (filters.status) searchParams.set("status", filters.status);
 	if (filters.chatId) searchParams.set("chatId", filters.chatId);
 
@@ -112,7 +112,7 @@ async function fetchAiAgentRuns(filters: TAiAgentRunsFilters) {
 export const AI_AGENT_RUNS_QUERY_KEY_ROOT = "ai-agent-runs";
 
 export function getAiAgentRunsQueryKey(filters: TAiAgentRunsFilters) {
-	return [AI_AGENT_RUNS_QUERY_KEY_ROOT, filters.page, filters.gatilho, filters.status, filters.chatId ?? null] as const;
+	return [AI_AGENT_RUNS_QUERY_KEY_ROOT, filters.page, filters.trigger, filters.status, filters.chatId ?? null] as const;
 }
 
 export function useAiAgentRuns({ filters, enabled = true, staleTime }: { filters: TAiAgentRunsFilters; enabled?: boolean; staleTime?: number }) {

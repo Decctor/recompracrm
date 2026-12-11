@@ -22,7 +22,7 @@ const GetAiAgentRunsInputSchema = z.object({
 		.optional()
 		.nullable()
 		.transform((v) => (v ? Number(v) : 1)),
-	gatilho: z
+	trigger: z
 		.string({ invalid_type_error: "Tipo inválido para o gatilho." })
 		.optional()
 		.nullable()
@@ -92,7 +92,7 @@ async function getAiAgentRuns({
 
 	const conditions = [eq(aiAgentRuns.organizacaoId, organizacaoId)];
 	if (input.chatId) conditions.push(eq(aiAgentRuns.chatId, input.chatId));
-	if (input.gatilho) conditions.push(eq(aiAgentRuns.gatilho, input.gatilho));
+	if (input.trigger) conditions.push(eq(aiAgentRuns.gatilho, input.trigger));
 	if (input.status) conditions.push(eq(aiAgentRuns.status, input.status));
 	const where = and(...conditions);
 
@@ -150,7 +150,7 @@ async function getAiAgentRunsRoute(request: NextRequest) {
 	const input = GetAiAgentRunsInputSchema.parse({
 		id: searchParams.get("id"),
 		page: searchParams.get("page"),
-		gatilho: searchParams.get("gatilho"),
+		trigger: searchParams.get("trigger"),
 		status: searchParams.get("status"),
 		chatId: searchParams.get("chatId"),
 	});

@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { formatUsd } from "@/lib/ai/providers/pricing";
-import { type TAiAgentRunsFilters, useAiAgentRuns, useAiAgentSpend } from "@/lib/queries/ai-agents";
+import { useAiAgentRuns, useAiAgentSpend } from "@/lib/queries/ai-agents";
 import { cn } from "@/lib/utils";
-import type { TAiAgentRunStatusEnum, TAiAgentRunTriggerEnum } from "@/schemas/enums";
+import { AiAgentRunStatusEnum, AiAgentRunTriggerEnum, type TAiAgentRunStatusEnum, type TAiAgentRunTriggerEnum } from "@/schemas/enums";
+import { parseAsInteger, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { AI_RUN_TRIGGER_LABELS } from "@/components/Chats/ai-run-meta";
@@ -28,13 +29,20 @@ const STATUS_FILTERS: Array<{ value: TAiAgentRunStatusEnum | null; label: string
 	{ value: "CANCELADO", label: "CANCELADAS" },
 ];
 
+const agentRunsParsers = {
+	page: parseAsInteger.withDefault(1),
+	trigger: parseAsStringLiteral(AiAgentRunTriggerEnum.options),
+	status: parseAsStringLiteral(AiAgentRunStatusEnum.options),
+};
+
 type AgentRunsListProps = {
 	/** Gasto do mês: só o admin da plataforma. A loja nunca vê quanto o agente custa. */
 	showSpend?: boolean;
 };
 
 export default function AgentRunsList({ showSpend = false }: AgentRunsListProps) {
-	const [filters, setFilters] = useState<TAiAgentRunsFilters>({ page: 1, gatilho: null, status: null });
+	// Filtros na URL, com as chaves do input da rota: a lista filtrada vai num link e sobrevive ao recarregar.
+	const [filters, setFilters] = useQueryStates(agentRunsParsers, { history: "replace" });
 	const [openRunId, setOpenRunId] = useState<string | null>(null);
 	const { data, isLoading, isError, error } = useAiAgentRuns({ filters });
 	const { data: spend } = useAiAgentSpend({ enabled: showSpend });
@@ -47,8 +55,8 @@ export default function AgentRunsList({ showSpend = false }: AgentRunsListProps)
 					<Button
 						key={filter.label}
 						size="sm"
-						variant={filters.gatilho === filter.value ? "secondary" : "ghost"}
-						onClick={() => setFilters((prev) => ({ ...prev, gatilho: filter.value, page: 1 }))}
+						variant={filters.trigger === filter.value ? "secondary" : "ghost"}
+						onClick={() => void setFilters({ trigger: filter.value, page: 1 })}
 					>
 						{filter.label}
 					</Button>
@@ -60,7 +68,7 @@ export default function AgentRunsList({ showSpend = false }: AgentRunsListProps)
 						key={filter.label}
 						size="sm"
 						variant={filters.status === filter.value ? "secondary" : "ghost"}
-						onClick={() => setFilters((prev) => ({ ...prev, status: filter.value, page: 1 }))}
+						onClick={() => void setFilters({ status: filter.value, page: 1 })}
 					>
 						{filter.label}
 					</Button>
@@ -125,7 +133,7 @@ export default function AgentRunsList({ showSpend = false }: AgentRunsListProps)
 						size="icon-sm"
 						variant="ghost"
 						disabled={filters.page <= 1}
-						onClick={() => setFilters((prev) => ({ ...prev, page: prev.page - 1 }))}
+						onClick={() => void setFilters({ page: filters.page - 1 })}
 						aria-label="Página anterior"
 					>
 						<ChevronLeft className="h-4 w-4" />
@@ -137,7 +145,7 @@ export default function AgentRunsList({ showSpend = false }: AgentRunsListProps)
 						size="icon-sm"
 						variant="ghost"
 						disabled={filters.page >= data.pagination.totalPages}
-						onClick={() => setFilters((prev) => ({ ...prev, page: prev.page + 1 }))}
+						onClick={() => void setFilters({ page: filters.page + 1 })}
 						aria-label="Próxima página"
 					>
 						<ChevronRight className="h-4 w-4" />
