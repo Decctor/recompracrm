@@ -205,24 +205,21 @@ async function fetchClientStatsById(input: TGetClientStatsInput) {
 
 type UseClientStatsByIdParams = {
 	clientId: string;
-	initialFilters: Partial<Omit<TGetClientStatsInput, "clientId">>;
+	/** Sem datas = todo o histórico do cliente. */
+	params: { periodAfter: Date | null; periodBefore: Date | null };
 };
-export function useClientStatsById({ clientId, initialFilters }: UseClientStatsByIdParams) {
-	const [filters, setFilters] = useState<Omit<TGetClientStatsInput, "clientId">>({
-		periodAfter: initialFilters?.periodAfter || null,
-		periodBefore: initialFilters?.periodBefore || null,
-	});
-	function updateFilters(newFilters: Partial<Omit<TGetClientStatsInput, "clientId">>) {
-		setFilters((prevFilters) => ({ ...prevFilters, ...newFilters }));
-	}
+export function useClientStatsById({ clientId, params }: UseClientStatsByIdParams) {
+	const input: TGetClientStatsInput = {
+		clientId,
+		periodAfter: params.periodAfter?.toISOString() ?? null,
+		periodBefore: params.periodBefore?.toISOString() ?? null,
+	};
 	return {
 		...useQuery({
-			queryKey: ["client-stats-by-id", clientId, filters],
-			queryFn: () => fetchClientStatsById({ clientId, ...filters }),
+			queryKey: ["client-stats-by-id", clientId, input],
+			queryFn: () => fetchClientStatsById(input),
 		}),
-		queryKey: ["client-stats-by-id", clientId, filters],
-		filters,
-		updateFilters,
+		queryKey: ["client-stats-by-id", clientId, input],
 	};
 }
 

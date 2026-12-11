@@ -1,7 +1,6 @@
 "use client";
 
-import { toFullDayRange } from "@/lib/period-presets";
-import type { TGetClientStatsInput, TGetClientStatsOutput } from "@/app/api/clients/stats/by-client/route";
+import type { TGetClientStatsOutput } from "@/app/api/clients/stats/by-client/route";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
@@ -12,13 +11,13 @@ import { formatInteractiveDateRangeSummary } from "@/components/ui/interactive-f
 import { Section } from "@/components/ui/section";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
+import type { TClearableMonthPeriod } from "@/lib/period-url-state";
 import { BadgeDollarSign, Calendar, CirclePlus, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { BsCart, BsTicketPerforated } from "react-icons/bs";
 
 type TClientStats = TGetClientStatsOutput["data"];
 type TGroupedResults = TClientStats["resultadosAgrupados"];
-type TStatsFilters = Omit<TGetClientStatsInput, "clientId">;
 
 const MONTH_MAP: Record<number, string> = {
 	1: "Janeiro",
@@ -51,8 +50,10 @@ type TSortMode = "value" | "quantity";
 
 type ClientStatsTabProps = {
 	stats: TClientStats | undefined;
-	filters: TStatsFilters;
-	updateFilters: (filters: Partial<TStatsFilters>) => void;
+	/** Sem datas = todo o histórico. */
+	period: TClearableMonthPeriod;
+	/** `null` limpa o período. */
+	updatePeriod: (value: { after?: Date; before?: Date } | null) => void;
 	isLoading: boolean;
 	isError: boolean;
 	errorMessage: string | null;
@@ -69,7 +70,7 @@ type ClientStatsTabProps = {
  * O filtro de período mora aqui, não na barra de abas: ele não governa o cabeçalho da página nem as
  * outras abas, e um controle que só afeta parte da tela precisa estar perto dessa parte.
  */
-export default function ClientStatsTab({ stats, filters, updateFilters, isLoading, isError, errorMessage }: ClientStatsTabProps) {
+export default function ClientStatsTab({ stats, period, updatePeriod, isLoading, isError, errorMessage }: ClientStatsTabProps) {
 	return (
 		<div className="flex w-full flex-col gap-3">
 			<div className="flex w-full flex-wrap items-center gap-2">
@@ -79,26 +80,16 @@ export default function ClientStatsTab({ stats, filters, updateFilters, isLoadin
 							<Calendar className="h-4 w-4" />
 							<InteractiveFilter.Label>PERÍODO</InteractiveFilter.Label>
 						</InteractiveFilter.Icon>
-						<InteractiveFilter.Value>
-							{formatInteractiveDateRangeSummary(
-								filters.periodAfter ? new Date(filters.periodAfter) : null,
-								filters.periodBefore ? new Date(filters.periodBefore) : null,
-							)}
-						</InteractiveFilter.Value>
-						<InteractiveFilter.Clear onClear={() => updateFilters({ periodAfter: null, periodBefore: null })} />
+						<InteractiveFilter.Value>{formatInteractiveDateRangeSummary(period.periodAfter, period.periodBefore)}</InteractiveFilter.Value>
+						<InteractiveFilter.Clear onClear={() => updatePeriod(null)} />
 					</InteractiveFilter.Trigger>
 					<InteractiveFilter.Content className="w-auto p-0">
 						<InteractiveFilter.DateRangeContent
 							value={{
-								from: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
-								to: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
+								from: period.periodAfter ?? undefined,
+								to: period.periodBefore ?? undefined,
 							}}
-							onChange={(period) =>
-								updateFilters({
-									periodAfter: toFullDayRange(period).from?.toISOString() ?? null,
-									periodBefore: toFullDayRange(period).to?.toISOString() ?? null,
-								})
-							}
+							onChange={(range) => updatePeriod(range?.from ? { after: range.from, before: range.to ?? range.from } : null)}
 						/>
 					</InteractiveFilter.Content>
 				</InteractiveFilter.Root>

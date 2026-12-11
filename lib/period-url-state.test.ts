@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import dayjs from "dayjs";
-import { resolveDefaultMonthPeriod, resolveMonthPeriod, toMonthPeriodUrlPatch } from "./period-url-state";
+import {
+	resolveClearableMonthPeriod,
+	resolveDefaultMonthPeriod,
+	resolveMonthPeriod,
+	toClearableMonthPeriodUrlPatch,
+	toMonthPeriodUrlPatch,
+} from "./period-url-state";
 
 test("sem período na URL, o padrão é o mês corrente inteiro", () => {
 	const period = resolveDefaultMonthPeriod("2026-12-11");
@@ -24,4 +30,25 @@ test("o último dia escolhido no calendário entra inteiro", () => {
 
 test("o primeiro clique do calendário só troca o início", () => {
 	assert.deepEqual(Object.keys(toMonthPeriodUrlPatch({ after: dayjs("2026-12-01").toDate() })), ["periodAfter"]);
+});
+
+test("período limpável: sem nada na URL, o mês corrente", () => {
+	const period = resolveClearableMonthPeriod({ periodAfter: null, periodBefore: null, allTime: null }, "2026-12-11");
+	assert.equal(dayjs(period.periodAfter).format("YYYY-MM-DD"), "2026-12-01");
+	assert.equal(dayjs(period.periodBefore).format("YYYY-MM-DD"), "2026-12-31");
+});
+
+test("período limpável: limpar vira todo o histórico, não o mês", () => {
+	const patch = toClearableMonthPeriodUrlPatch(null);
+	assert.deepEqual(patch, { periodAfter: null, periodBefore: null, allTime: true });
+	assert.deepEqual(resolveClearableMonthPeriod({ periodAfter: null, periodBefore: null, allTime: true }, "2026-12-11"), {
+		periodAfter: null,
+		periodBefore: null,
+	});
+});
+
+test("período limpável: escolher datas desfaz o todo o histórico", () => {
+	const patch = toClearableMonthPeriodUrlPatch({ after: dayjs("2026-11-01").toDate(), before: dayjs("2026-11-10").toDate() });
+	assert.equal(patch.allTime, null);
+	assert.equal(dayjs(patch.periodBefore).format("YYYY-MM-DD HH:mm:ss"), "2026-11-10 23:59:59");
 });

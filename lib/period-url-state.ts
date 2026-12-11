@@ -1,5 +1,5 @@
 import dayjs from "dayjs";
-import { parseAsIsoDateTime } from "nuqs";
+import { parseAsBoolean, parseAsIsoDateTime } from "nuqs";
 
 /**
  * Período com o mês corrente inteiro como padrão, como estado na URL (nuqs): painéis financeiros e
@@ -39,4 +39,28 @@ export function toMonthPeriodUrlPatch(value: { after?: Date; before?: Date }): P
 		...(value.after ? { periodAfter: dayjs(value.after).startOf("day").toDate() } : {}),
 		...(value.before ? { periodBefore: dayjs(value.before).endOf("day").toDate() } : {}),
 	};
+}
+
+/**
+ * Mesmo período, para telas em que limpar o filtro significa "todo o histórico" (estatísticas de um
+ * cliente ou de um produto). Sem a marca `allTime`, limpar só apagaria as datas da URL e o padrão (o
+ * mês) voltaria; com ela, a URL guarda a escolha de não ter período.
+ */
+export const clearableMonthPeriodParsers = {
+	...monthPeriodParsers,
+	allTime: parseAsBoolean,
+};
+
+export type TClearableMonthPeriodUrlState = TMonthPeriodUrlState & { allTime: boolean | null };
+export type TClearableMonthPeriod = { periodAfter: Date | null; periodBefore: Date | null };
+
+export function resolveClearableMonthPeriod(state: TClearableMonthPeriodUrlState, dayKey: string): TClearableMonthPeriod {
+	if (state.allTime) return { periodAfter: null, periodBefore: null };
+	return resolveMonthPeriod(state, dayKey);
+}
+
+/** Escolher datas desfaz o "todo o histórico"; limpar grava a marca e apaga as datas. */
+export function toClearableMonthPeriodUrlPatch(value: { after?: Date; before?: Date } | null): Partial<TClearableMonthPeriodUrlState> {
+	if (!value) return { periodAfter: null, periodBefore: null, allTime: true };
+	return { ...toMonthPeriodUrlPatch(value), allTime: null };
 }

@@ -11,9 +11,9 @@ import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getErrorMessage } from "@/lib/errors";
+import { useClearableMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useClientById, useClientStatsById } from "@/lib/queries/clients";
 import { useQueryClient } from "@tanstack/react-query";
-import dayjs from "dayjs";
 import { BadgePercent, ChartBar, Pencil, ShoppingCart } from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
@@ -49,6 +49,7 @@ export default function ClientPage({
 }: ClientPageProps) {
 	const [tab, setTab] = useQueryState("tab", parseAsStringEnum([...CLIENT_TABS]).withDefault("estatisticas"));
 	const queryClient = useQueryClient();
+	const { params: statsPeriod, updatePeriod: updateStatsPeriod } = useClearableMonthPeriodUrlState();
 
 	const { data: client, queryKey, isLoading, isError, error } = useClientById({ id });
 	const {
@@ -56,12 +57,7 @@ export default function ClientPage({
 		isLoading: isStatsLoading,
 		isError: isStatsError,
 		error: statsError,
-		filters: statsFilters,
-		updateFilters: updateStatsFilters,
-	} = useClientStatsById({
-		clientId: id,
-		initialFilters: { periodAfter: dayjs().startOf("month").toISOString(), periodBefore: dayjs().endOf("month").toISOString() },
-	});
+	} = useClientStatsById({ clientId: id, params: statsPeriod });
 
 	const handleOnMutate = async () => await queryClient.cancelQueries({ queryKey });
 	const handleOnSettled = async () => {
@@ -110,8 +106,8 @@ export default function ClientPage({
 				<TabsContent value="estatisticas" className="mt-4">
 					<ClientStatsTab
 						stats={stats}
-						filters={statsFilters}
-						updateFilters={updateStatsFilters}
+						period={statsPeriod}
+						updatePeriod={updateStatsPeriod}
 						isLoading={isStatsLoading}
 						isError={isStatsError}
 						errorMessage={isStatsError ? getErrorMessage(statsError) : null}

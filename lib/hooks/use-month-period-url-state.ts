@@ -1,4 +1,11 @@
-import { monthPeriodParsers, resolveMonthPeriod, toMonthPeriodUrlPatch } from "@/lib/period-url-state";
+import {
+	clearableMonthPeriodParsers,
+	monthPeriodParsers,
+	resolveClearableMonthPeriod,
+	resolveMonthPeriod,
+	toClearableMonthPeriodUrlPatch,
+	toMonthPeriodUrlPatch,
+} from "@/lib/period-url-state";
 import dayjs from "dayjs";
 import { useQueryStates } from "nuqs";
 import { useCallback, useMemo } from "react";
@@ -13,5 +20,20 @@ export function useMonthPeriodUrlState() {
 	const dayKey = dayjs().format("YYYY-MM-DD");
 	const params = useMemo(() => resolveMonthPeriod(urlState, dayKey), [urlState, dayKey]);
 	const updatePeriod = useCallback((value: { after?: Date; before?: Date }) => void setUrlState(toMonthPeriodUrlPatch(value)), [setUrlState]);
+	return { params, updatePeriod };
+}
+
+/**
+ * Como `useMonthPeriodUrlState`, mas limpar o filtro deixa a tela sem período (todo o histórico) em
+ * vez de voltar ao mês. `updatePeriod(null)` limpa.
+ */
+export function useClearableMonthPeriodUrlState() {
+	const [urlState, setUrlState] = useQueryStates(clearableMonthPeriodParsers, { history: "replace" });
+	const dayKey = dayjs().format("YYYY-MM-DD");
+	const params = useMemo(() => resolveClearableMonthPeriod(urlState, dayKey), [urlState, dayKey]);
+	const updatePeriod = useCallback(
+		(value: { after?: Date; before?: Date } | null) => void setUrlState(toClearableMonthPeriodUrlPatch(value)),
+		[setUrlState],
+	);
 	return { params, updatePeriod };
 }
