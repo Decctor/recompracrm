@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { useQueryState } from "nuqs";
+import { useQueryState, useQueryStates } from "nuqs";
 import {
 	ArrowRight,
 	BookOpen,
@@ -31,7 +31,9 @@ import NewAccountingEntry from "@/components/Modals/AccountingEntries/NewAccount
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { formatDateAsLocale, formatNameAsInitials, formatToMoney } from "@/lib/formatting";
 import { getErrorMessage } from "@/lib/errors";
-import { useFinancesAccountingEntries } from "@/lib/queries/finances";
+import { accountingEntriesParsers, toAccountingEntriesInput, type TAccountingEntriesUrlState } from "@/lib/finances/listings-url-state";
+import { toMonthPeriodUrlPatch } from "@/lib/period-url-state";
+import { useFinancesAccountingEntriesQuery } from "@/lib/queries/finances";
 import { cn } from "@/lib/utils";
 import { AccountingEntryOriginTypeOptions } from "@/utils/select-options";
 import { BsCalendar } from "react-icons/bs";
@@ -83,9 +85,10 @@ export default function FinanceEntriesPage() {
 	// Na URL, e não em `useState`: é assim que a venda consegue linkar direto para o lançamento que
 	// originou o pagamento (`appRoutes.finance.entry`) sem que esta página saiba de onde a navegação veio.
 	const [editingEntryId, setEditingEntryId] = useQueryState("entryId");
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useFinancesAccountingEntries({
-		initialFilters: { page: 1, search: "" },
-	});
+	// Filtros na URL (`lib/finances/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [filters, setFilters] = useQueryStates(accountingEntriesParsers, { history: "replace" });
+	const updateFilters = (next: Partial<TAccountingEntriesUrlState>) => void setFilters(next);
+	const { data, isLoading, isError, isSuccess, error } = useFinancesAccountingEntriesQuery({ params: toAccountingEntriesInput(filters) });
 
 	const entries = data?.entries ?? [];
 	const entriesMatched = data?.entriesMatched ?? 0;
@@ -180,7 +183,7 @@ export default function FinanceEntriesPage() {
 						<InteractiveFilter.Value>
 							{selectedOriginTypesLabel.length > 0 ? <strong>{selectedOriginTypesLabel}</strong> : <span>NENHUM</span>}
 						</InteractiveFilter.Value>
-						<InteractiveFilter.Clear onClear={() => updateFilters({ originTypes: [] })} />
+						<InteractiveFilter.Clear onClear={() => updateFilters({ originTypes: [], page: 1 })} />
 					</InteractiveFilter.Trigger>
 					<InteractiveFilter.Content className="w-72 p-0">
 						<InteractiveFilter.MultiContent
@@ -211,13 +214,7 @@ export default function FinanceEntriesPage() {
 					<InteractiveFilter.Content className="w-auto p-0">
 						<InteractiveFilter.DateRangeContent
 							value={{ from: filters.periodAfter ?? undefined, to: filters.periodBefore ?? undefined }}
-							onChange={(nextPeriod) =>
-								updateFilters({
-									periodAfter: nextPeriod.from ?? filters.periodAfter ?? undefined,
-									periodBefore: nextPeriod.to ?? filters.periodBefore ?? undefined,
-									page: 1,
-								})
-							}
+							onChange={(nextPeriod) => updateFilters({ ...toMonthPeriodUrlPatch({ after: nextPeriod.from, before: nextPeriod.to }), page: 1 })}
 						/>
 					</InteractiveFilter.Content>
 				</InteractiveFilter.Root>

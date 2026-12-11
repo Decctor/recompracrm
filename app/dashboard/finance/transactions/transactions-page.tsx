@@ -1,8 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQueryState } from "nuqs";
-import { AlertCircle, ArrowRight, ArrowRightLeft, Ban, CalendarDays, CheckCircle2, Clock, DollarSign, ListFilter, Pencil, Wallet } from "lucide-react";
+import { useQueryState, useQueryStates } from "nuqs";
+import {
+	AlertCircle,
+	ArrowRight,
+	ArrowRightLeft,
+	Ban,
+	CalendarDays,
+	CheckCircle2,
+	Clock,
+	DollarSign,
+	ListFilter,
+	Pencil,
+	Wallet,
+} from "lucide-react";
 import type { TGetFinancialTransactionsOutputDefault } from "@/app/api/finances/financial-transactions/route";
 import FinancialTransactionMenu from "@/components/Modals/Finances/FinancialTransactionMenu";
 import NewFinancialTransfer from "@/components/Modals/Finances/NewFinancialTransfer";
@@ -17,7 +29,9 @@ import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { formatDateAsLocale, formatNameAsInitials, formatToMoney } from "@/lib/formatting";
 import { getErrorMessage } from "@/lib/errors";
 import { formatSettlementDate, SETTLEMENT_ORIGIN_LABEL } from "@/lib/finances/settlement-audit";
-import { useFinancesTransactions } from "@/lib/queries/finances";
+import { financialTransactionsParsers } from "@/lib/finances/listings-url-state";
+import { toMonthPeriodUrlPatch } from "@/lib/period-url-state";
+import { useFinancesTransactionsQuery } from "@/lib/queries/finances";
 import { cn } from "@/lib/utils";
 import { FinancialAccountTypeOptions, FinancialTransactionTypeOptions, SalePaymentMethodsOptions } from "@/utils/select-options";
 import { BsCalendar, BsCalendarCheck } from "react-icons/bs";
@@ -25,25 +39,25 @@ import { BsCalendar, BsCalendarCheck } from "react-icons/bs";
 const TRANSACTION_STATUS_OPTIONS = [
 	{
 		id: "pendente",
-		value: "pendente",
+		value: "pendente" as const,
 		label: "PENDENTE",
 		icon: <Clock className="w-4 h-4 text-blue-600" />,
 	},
 	{
 		id: "efetivada",
-		value: "efetivada",
+		value: "efetivada" as const,
 		label: "EFETIVADA",
 		icon: <CheckCircle2 className="w-4 h-4 text-green-600" />,
 	},
 	{
 		id: "em-atraso",
-		value: "em-atraso",
+		value: "em-atraso" as const,
 		label: "EM ATRASO",
 		icon: <AlertCircle className="w-4 h-4 text-red-600" />,
 	},
 	{
 		id: "cancelada",
-		value: "cancelada",
+		value: "cancelada" as const,
 		label: "CANCELADA",
 		icon: <Ban className="w-4 h-4 text-muted-foreground" />,
 	},
@@ -52,9 +66,10 @@ const TRANSACTION_STATUS_OPTIONS = [
 export default function FinanceTransactionsPage() {
 	const [viewingTransactionId, setViewingTransactionId] = useQueryState("transactionId");
 	const [isCreatingTransfer, setIsCreatingTransfer] = useState(false);
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useFinancesTransactions({
-		initialFilters: { page: 1, search: "" },
-	});
+	// Filtros na URL (`lib/finances/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [filters, setFilters] = useQueryStates(financialTransactionsParsers, { history: "replace" });
+	const updateFilters = setFilters;
+	const { data, isLoading, isError, isSuccess, error } = useFinancesTransactionsQuery({ params: filters });
 
 	const transactions = data?.transactions ?? [];
 	const transactionsMatched = data?.transactionsMatched ?? 0;
@@ -197,13 +212,7 @@ export default function FinanceTransactionsPage() {
 								from: filters.periodAfter ?? undefined,
 								to: filters.periodBefore ?? undefined,
 							}}
-							onChange={(nextPeriod) =>
-								updateFilters({
-									periodAfter: nextPeriod.from ?? null,
-									periodBefore: nextPeriod.to ?? null,
-									page: 1,
-								})
-							}
+							onChange={(nextPeriod) => updateFilters({ ...toMonthPeriodUrlPatch({ after: nextPeriod.from, before: nextPeriod.to }), page: 1 })}
 						/>
 					</InteractiveFilter.Content>
 				</InteractiveFilter.Root>

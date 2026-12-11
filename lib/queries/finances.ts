@@ -128,33 +128,17 @@ export function useAccountingEntryById(entryId: string) {
 	};
 }
 
-type UseFinancesAccountingEntriesParams = {
-	initialFilters?: Partial<TGetAccountingEntriesInput>;
-};
-export function useFinancesAccountingEntries({ initialFilters }: UseFinancesAccountingEntriesParams) {
-	const [filters, setFilters] = useState<TGetAccountingEntriesInput>({
-		page: initialFilters?.page || 1,
-		pageSize: initialFilters?.pageSize || DEFAULT_PAGE_SIZE,
-		search: initialFilters?.search || "",
-		periodAfter: initialFilters?.periodAfter || null,
-		periodBefore: initialFilters?.periodBefore || null,
-		originTypes: initialFilters?.originTypes || [],
-		transactionStatuses: initialFilters?.transactionStatuses || [],
-		sortOrder: initialFilters?.sortOrder || "desc",
-	});
-	function updateFilters(newFilters: Partial<TGetAccountingEntriesInput>) {
-		setFilters((prev) => ({ ...prev, ...newFilters }));
-	}
-	const debouncedSearch = useDebounceMemo({ search: filters.search }, 500);
-	const finalFilters = { ...filters, ...debouncedSearch };
+/** Lançamentos com os filtros recebidos (a página os guarda na URL); a busca chega com debounce. */
+export function useFinancesAccountingEntriesQuery({ params }: { params: TGetAccountingEntriesInput }) {
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 500);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["finances-accounting-entries", finalParams];
 	return {
 		...useQuery({
-			queryKey: ["finances-accounting-entries", finalFilters],
-			queryFn: () => fetchAccountingEntries(finalFilters),
+			queryKey,
+			queryFn: () => fetchAccountingEntries(finalParams),
 		}),
-		queryKey: ["finances-accounting-entries", finalFilters],
-		filters,
-		updateFilters,
+		queryKey,
 	};
 }
 
@@ -179,7 +163,7 @@ export function useFinancialTransactionById(id: string) {
 	};
 }
 
-type FinancialTransactionsFilters = {
+export type TFinancialTransactionsFilters = {
 	page: number;
 	pageSize: number;
 	search: string;
@@ -190,7 +174,7 @@ type FinancialTransactionsFilters = {
 	statuses: string[];
 };
 
-async function fetchFinancialTransactions(filters: FinancialTransactionsFilters) {
+async function fetchFinancialTransactions(filters: TFinancialTransactionsFilters) {
 	const searchParams = new URLSearchParams();
 	searchParams.set("page", filters.page.toString());
 	searchParams.set("pageSize", filters.pageSize.toString());
@@ -207,10 +191,11 @@ async function fetchFinancialTransactions(filters: FinancialTransactionsFilters)
 }
 
 type UseFinancesTransactionsParams = {
-	initialFilters?: Partial<FinancialTransactionsFilters>;
+	initialFilters?: Partial<TFinancialTransactionsFilters>;
 };
+/** Com estado próprio: para quem não guarda os filtros na URL (ex.: a conciliação). */
 export function useFinancesTransactions({ initialFilters }: UseFinancesTransactionsParams) {
-	const [filters, setFilters] = useState<FinancialTransactionsFilters>({
+	const [filters, setFilters] = useState<TFinancialTransactionsFilters>({
 		page: initialFilters?.page || 1,
 		pageSize: initialFilters?.pageSize || DEFAULT_PAGE_SIZE,
 		search: initialFilters?.search || "",
@@ -220,19 +205,23 @@ export function useFinancesTransactions({ initialFilters }: UseFinancesTransacti
 		paymentMethods: initialFilters?.paymentMethods || [],
 		statuses: initialFilters?.statuses || [],
 	});
-	function updateFilters(newFilters: Partial<FinancialTransactionsFilters>) {
+	function updateFilters(newFilters: Partial<TFinancialTransactionsFilters>) {
 		setFilters((prev) => ({ ...prev, ...newFilters }));
 	}
-	const debouncedSearch = useDebounceMemo({ search: filters.search }, 500);
-	const finalFilters = { ...filters, ...debouncedSearch };
+	return { ...useFinancesTransactionsQuery({ params: filters }), filters, updateFilters };
+}
+
+/** Transações com os filtros recebidos (a página os guarda na URL); a busca chega com debounce. */
+export function useFinancesTransactionsQuery({ params }: { params: TFinancialTransactionsFilters }) {
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 500);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["finances-financial-transactions", finalParams];
 	return {
 		...useQuery({
-			queryKey: ["finances-financial-transactions", finalFilters],
-			queryFn: () => fetchFinancialTransactions(finalFilters),
+			queryKey,
+			queryFn: () => fetchFinancialTransactions(finalParams),
 		}),
-		queryKey: ["finances-financial-transactions", finalFilters],
-		filters,
-		updateFilters,
+		queryKey,
 	};
 }
 
