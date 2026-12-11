@@ -8,14 +8,18 @@ import { Input } from "@/components/ui/input";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { getErrorMessage } from "@/lib/errors";
 import { appRoutes } from "@/lib/navigation/routes";
+import { purchasesListParsers } from "@/lib/purchases/listings-url-state";
 import { DEFAULT_PURCHASES_FILTERS, usePurchases } from "@/lib/queries/purchases";
+import { useQueryStates } from "nuqs";
 import { Plus, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import PurchaseListCard from "./PurchaseListCard";
 import PurchasesInlineFilters from "./PurchasesInlineFilters";
 
 export default function PurchasesListTab({ canCreate }: { canCreate: boolean }) {
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = usePurchases({});
+	// Filtros na URL (`lib/purchases/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [filters, updateFilters] = useQueryStates(purchasesListParsers, { history: "replace" });
+	const { data, isLoading, isError, isSuccess, error } = usePurchases({ params: filters });
 	const purchases = data?.purchases ?? [];
 	const purchasesMatched = data?.purchasesMatched ?? 0;
 	const hasActiveFilters =

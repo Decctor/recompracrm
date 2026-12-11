@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
 import { getErrorMessage } from "@/lib/errors";
 import { manifestInboundDocumentMutation, requestInboundSyncMutation } from "@/lib/mutations/fiscal";
-import { DEFAULT_FISCAL_INBOUND_FILTERS, useFiscalInboundDocuments } from "@/lib/queries/fiscal";
+import { inboundDocumentsParsers } from "@/lib/purchases/listings-url-state";
+import { DEFAULT_FISCAL_INBOUND_FILTERS, type TFiscalInboundDocumentsFilters, useFiscalInboundDocuments } from "@/lib/queries/fiscal";
+import { useQueryStates } from "nuqs";
 import { cn } from "@/lib/utils";
 import type { TFiscalInboundManifestEventEnum } from "@/schemas/enums";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -66,7 +68,12 @@ type InboundDocumentsTabProps = {
 
 export default function InboundDocumentsTab({ canCreatePurchase, canManifest }: InboundDocumentsTabProps) {
 	const queryClient = useQueryClient();
-	const { data, isLoading, isError, isSuccess, error, page, setPage, pageSize, setPageSize, filters, updateFilters } = useFiscalInboundDocuments();
+	// Filtros na URL (`lib/purchases/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [urlState, setUrlState] = useQueryStates(inboundDocumentsParsers, { history: "replace" });
+	const { page, pageSize, ...filters } = urlState;
+	// Mudar um filtro volta à primeira página.
+	const updateFilters = (next: Partial<TFiscalInboundDocumentsFilters>) => void setUrlState({ ...next, page: 1 });
+	const { data, isLoading, isError, isSuccess, error } = useFiscalInboundDocuments({ params: urlState });
 	const documents = data?.documents ?? [];
 	const matched = data?.documentsMatched ?? 0;
 
@@ -161,13 +168,10 @@ export default function InboundDocumentsTab({ canCreatePurchase, canManifest }: 
 			<GeneralPaginationComponent
 				activePage={page}
 				queryLoading={isLoading}
-				selectPage={(p) => setPage(p)}
+				selectPage={(p) => void setUrlState({ page: p })}
 				totalPages={data?.totalPages ?? 0}
 				pageSize={pageSize}
-				onPageSizeChange={(nextPageSize) => {
-					setPageSize(nextPageSize);
-					setPage(1);
-				}}
+				onPageSizeChange={(nextPageSize) => void setUrlState({ pageSize: nextPageSize, page: 1 })}
 				itemsMatchedText={matched === 1 ? "1 nota encontrada" : `${matched} notas encontradas`}
 				itemsShowingText={`mostrando ${documents.length}`}
 			/>

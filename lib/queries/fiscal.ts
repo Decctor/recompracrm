@@ -233,7 +233,15 @@ export const DEFAULT_FISCAL_INBOUND_FILTERS: TFiscalInboundDocumentsFilters = {
 	valueMax: null,
 };
 
-async function fetchFiscalInboundDocuments({ page, pageSize, filters }: { page: number; pageSize: number; filters: TFiscalInboundDocumentsFilters }) {
+async function fetchFiscalInboundDocuments({
+	page,
+	pageSize,
+	filters,
+}: {
+	page: number;
+	pageSize?: number;
+	filters: TFiscalInboundDocumentsFilters;
+}) {
 	const searchParams = new URLSearchParams();
 	searchParams.set("page", page.toString());
 	if (pageSize) searchParams.set("pageSize", pageSize.toString());
@@ -250,14 +258,9 @@ async function fetchFiscalInboundDocuments({ page, pageSize, filters }: { page: 
 	if (!result) throw new Error("Oops, houve um erro ao buscar as notas recebidas.");
 	return result;
 }
-export function useFiscalInboundDocuments({ enabled = true }: { enabled?: boolean } = {}) {
-	const [page, setPage] = useState(1);
-	const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-	const [filters, setFilters] = useState<TFiscalInboundDocumentsFilters>(DEFAULT_FISCAL_INBOUND_FILTERS);
-	function updateFilters(next: Partial<TFiscalInboundDocumentsFilters>) {
-		setFilters((previous) => ({ ...previous, ...next }));
-		setPage(1);
-	}
+/** Notas recebidas com os filtros recebidos (a aba os guarda na URL); a busca chega com debounce. */
+export function useFiscalInboundDocuments({ params, enabled = true }: { params: TGetInboundDocumentsInput; enabled?: boolean }) {
+	const { page, pageSize, ...filters } = params;
 	const debouncedSearch = useDebounceMemo({ search: filters.search }, 500);
 	const finalFilters = { ...filters, ...debouncedSearch };
 	const queryKey = ["fiscal-inbound-documents", page, pageSize, finalFilters];
@@ -269,11 +272,5 @@ export function useFiscalInboundDocuments({ enabled = true }: { enabled?: boolea
 			enabled,
 		}),
 		queryKey,
-		page,
-		setPage,
-		pageSize,
-		setPageSize,
-		filters,
-		updateFilters,
 	};
 }

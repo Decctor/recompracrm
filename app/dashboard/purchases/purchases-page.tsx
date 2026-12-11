@@ -2,7 +2,8 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { ShoppingCart, Truck } from "lucide-react";
-import { parseAsStringEnum, useQueryState } from "nuqs";
+import { purchasesTabsFilterKeys } from "@/lib/purchases/listings-url-state";
+import { parseAsStringEnum, useQueryState, useQueryStates } from "nuqs";
 import InboundDocumentsTab from "./components/InboundDocumentsTab";
 import PurchasesListTab from "./components/PurchasesListTab";
 
@@ -21,9 +22,16 @@ export default function PurchasesPage({ membership }: PurchasesPageProps) {
 	const canSeeInbound = permissions.fiscal.visualizar;
 	const [tabParam, setTab] = useQueryState("tab", tabParser.withOptions({ shallow: true }));
 	const tab: TPurchasesTab = canSeeInbound ? tabParam : "compras";
+	// As duas abas usam as chaves do input das rotas (`search`, `page`, período...): trocar de aba limpa
+	// os filtros, para uma não herdar a busca da outra.
+	const [, setTabsFilters] = useQueryStates(purchasesTabsFilterKeys, { history: "replace" });
+	const changeTab = (value: TPurchasesTab) => {
+		void setTabsFilters(null);
+		void setTab(value);
+	};
 
 	return (
-		<Tabs value={tab} onValueChange={(value) => void setTab(value as TPurchasesTab)} className="flex w-full flex-col gap-3 tabular-nums">
+		<Tabs value={tab} onValueChange={(value) => changeTab(value as TPurchasesTab)} className="flex w-full flex-col gap-3 tabular-nums">
 			{canSeeInbound ? (
 				<TabsList variant="page">
 					<TabsTrigger value="compras">

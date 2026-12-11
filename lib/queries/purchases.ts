@@ -2,7 +2,6 @@ import { TGetPurchasesByIdInput, TGetPurchasesDefaultInput, TGetPurchasesOutput 
 import type { TGetPurchaseDestinationAccountsOutput } from "@/app/api/purchases/destination-accounts/route";
 import axios from "axios";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { useState } from "react";
 import { useDebounceMemo } from "../hooks/use-debounce";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
@@ -41,32 +40,18 @@ export const DEFAULT_PURCHASES_FILTERS: TGetPurchasesDefaultInput = {
 	orderByDirection: "desc",
 };
 
-type UsePurchasesParams = {
-	initialFilters?: Partial<TGetPurchasesDefaultInput>;
-};
-export function usePurchases({ initialFilters }: UsePurchasesParams) {
-	const [filters, setFilters] = useState<TGetPurchasesDefaultInput>({ ...DEFAULT_PURCHASES_FILTERS, ...initialFilters });
-	function updateFilters(newFilters: Partial<TGetPurchasesDefaultInput>) {
-		setFilters((prev) => ({ ...prev, ...newFilters }));
-	}
-
-	const debouncedSearch = useDebounceMemo(
-		{
-			search: filters.search,
-		},
-		500,
-	);
-
-	const finalFilters = { ...filters, ...debouncedSearch };
+/** Compras com os filtros recebidos (a página os guarda na URL); a busca chega com debounce. */
+export function usePurchases({ params }: { params: TGetPurchasesDefaultInput }) {
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 500);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["purchases", finalParams];
 	return {
 		...useQuery({
-			queryKey: ["purchases", finalFilters],
-			queryFn: () => fetchPurchases(finalFilters),
+			queryKey,
+			queryFn: () => fetchPurchases(finalParams),
 			placeholderData: keepPreviousData,
 		}),
-		queryKey: ["purchases", finalFilters],
-		filters,
-		updateFilters,
+		queryKey,
 	};
 }
 
