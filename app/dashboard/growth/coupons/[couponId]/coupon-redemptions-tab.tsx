@@ -13,9 +13,15 @@ import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/fo
 import { appRoutes } from "@/lib/navigation/routes";
 import { useCouponRedemptions } from "@/lib/queries/coupons";
 import { cn } from "@/lib/utils";
-import type { TCouponRedemptionSourceEnum, TCouponRedemptionStatusEnum } from "@/schemas/enums";
+import {
+	CouponRedemptionSourceEnum,
+	CouponRedemptionStatusEnum,
+	type TCouponRedemptionSourceEnum,
+	type TCouponRedemptionStatusEnum,
+} from "@/schemas/enums";
 import { ArrowUpRight, Clock, Receipt, ShoppingCart, UserRound } from "lucide-react";
 import Link from "next/link";
+import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 
 type CouponRedemptionsTabProps = {
 	coupon: TGetCouponsOutputById;
@@ -25,6 +31,14 @@ type CouponRedemptionsTabProps = {
 const STATUS_META: Record<TCouponRedemptionStatusEnum, { label: string; className: string }> = {
 	UTILIZADO: { label: "UTILIZADO", className: "bg-green-500/15 text-green-600 dark:text-green-400" },
 	CANCELADO: { label: "CANCELADO", className: "bg-destructive/10 text-destructive" },
+};
+
+/** Filtros da aba na URL; as chaves são as do input de `/api/coupons/redemptions`. */
+const couponRedemptionsParsers = {
+	page: parseAsInteger.withDefault(1),
+	search: parseAsString.withDefault(""),
+	statuses: parseAsArrayOf(parseAsStringLiteral(CouponRedemptionStatusEnum.options)).withDefault([]),
+	sources: parseAsArrayOf(parseAsStringLiteral(CouponRedemptionSourceEnum.options)).withDefault([]),
 };
 
 /** Rótulo de origem da atribuição — de onde o cliente ganhou este cupom. */
@@ -58,7 +72,9 @@ function FilterChip({ label, active, onClick }: { label: string; active: boolean
  * resgate desfeito. Os números das estatísticas continuam contando só o que foi utilizado.
  */
 export default function CouponRedemptionsTab({ coupon, enabled }: CouponRedemptionsTabProps) {
-	const { data, isLoading, isError, error, queryParams, updateQueryParams } = useCouponRedemptions({ couponId: coupon.id, enabled });
+	const [queryParams, setQueryParams] = useQueryStates(couponRedemptionsParsers, { history: "replace" });
+	const updateQueryParams = (changes: Partial<typeof queryParams>) => void setQueryParams(changes);
+	const { data, isLoading, isError, error } = useCouponRedemptions({ couponId: coupon.id, params: queryParams, enabled });
 
 	function toggleStatus(status: TCouponRedemptionStatusEnum) {
 		const active = queryParams.statuses.includes(status);
@@ -82,7 +98,7 @@ export default function CouponRedemptionsTab({ coupon, enabled }: CouponRedempti
 			<Section.Body>
 				<div className="flex w-full flex-col gap-1.5">
 					<Input
-						value={queryParams.search ?? ""}
+						value={queryParams.search}
 						placeholder="Pesquisar por cliente, venda ou operador..."
 						onChange={(event) => updateQueryParams({ search: event.target.value, page: 1 })}
 					/>
@@ -108,7 +124,7 @@ export default function CouponRedemptionsTab({ coupon, enabled }: CouponRedempti
 
 				{data && data.totalPages > 1 ? (
 					<GeneralPaginationComponent
-						activePage={queryParams.page ?? 1}
+						activePage={queryParams.page}
 						totalPages={data.totalPages}
 						selectPage={(page) => updateQueryParams({ page })}
 						queryLoading={isLoading}

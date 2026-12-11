@@ -116,35 +116,32 @@ async function fetchCouponRedemptions(input: TGetCouponRedemptionsInput) {
 	return data.data;
 }
 
-/**
- * Resgates do cupom com busca, filtros de status/origem e paginação. A busca passa pelo debounce
- * compartilhado: a lista recarrega ao parar de digitar, não a cada tecla.
- */
-export function useCouponRedemptions({ couponId, enabled = true }: { couponId: string; enabled?: boolean }) {
-	const [queryParams, setQueryParams] = useState<TGetCouponRedemptionsInput>({
-		couponId,
-		page: 1,
-		search: "",
-		statuses: [],
-		sources: [],
-		periodAfter: null,
-		periodBefore: null,
-	});
+export type TCouponRedemptionsFilters = Pick<TGetCouponRedemptionsInput, "page" | "search" | "statuses" | "sources">;
 
-	function updateQueryParams(newParams: Partial<TGetCouponRedemptionsInput>) {
-		setQueryParams((prevParams) => ({ ...prevParams, ...newParams }));
-	}
-	const debouncedQueryParams = useDebounceMemo(queryParams, 500);
-	const queryKey = ["coupon-redemptions", debouncedQueryParams];
+/**
+ * Resgates do cupom com busca, filtros de status/origem e paginação. O estado vem de quem chama (a
+ * aba guarda na URL); a busca passa pelo debounce compartilhado: a lista recarrega ao parar de
+ * digitar, não a cada tecla.
+ */
+export function useCouponRedemptions({
+	couponId,
+	params,
+	enabled = true,
+}: {
+	couponId: string;
+	params: TCouponRedemptionsFilters;
+	enabled?: boolean;
+}) {
+	const debounced = useDebounceMemo({ search: params.search }, 500);
+	const input: TGetCouponRedemptionsInput = { ...params, search: debounced.search, couponId, periodAfter: null, periodBefore: null };
+	const queryKey = ["coupon-redemptions", input];
 	return {
 		...useQuery({
 			queryKey,
-			queryFn: () => fetchCouponRedemptions(debouncedQueryParams),
+			queryFn: () => fetchCouponRedemptions(input),
 			enabled,
 		}),
 		queryKey,
-		queryParams,
-		updateQueryParams,
 	};
 }
 

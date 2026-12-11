@@ -10,10 +10,11 @@ import { Section } from "@/components/ui/section";
 import { getCouponRedemptionSourceMeta } from "@/lib/coupons/redemption-sources";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useCouponStats } from "@/lib/queries/coupons";
 import dayjs from "dayjs";
 import { BadgeDollarSign, BadgePercent, ChartColumn, GitCompareArrows, Percent, Scale, ShoppingCart, Store, Ticket, Users } from "lucide-react";
-import { useState } from "react";
+import { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 type CouponStatsTabProps = {
@@ -42,6 +43,25 @@ function DailyRedemptionsTooltip({ active, payload }: DailyTooltipProps) {
 	);
 }
 
+/**
+ * Janela de comparação: um mês fechado compara com o mês anterior inteiro (o padrão da aba); qualquer
+ * outro intervalo, com a janela imediatamente anterior do mesmo número de dias.
+ */
+function resolvePreviousWindow({ periodAfter, periodBefore }: { periodAfter: Date; periodBefore: Date }) {
+	const after = dayjs(periodAfter);
+	const before = dayjs(periodBefore);
+	const isFullMonth = after.isSame(after.startOf("month")) && before.isSame(after.endOf("month"));
+	if (isFullMonth) {
+		const previousMonth = after.subtract(1, "month");
+		return { periodAfter: previousMonth.startOf("month").toDate(), periodBefore: previousMonth.endOf("month").toDate() };
+	}
+	const days = before.startOf("day").diff(after.startOf("day"), "day");
+	return {
+		periodAfter: after.subtract(days + 1, "day").toDate(),
+		periodBefore: after.subtract(1, "day").endOf("day").toDate(),
+	};
+}
+
 const chartConfig = {
 	resgates: { label: "Resgates", color: "#e3b042" },
 } satisfies ChartConfig;
@@ -54,27 +74,8 @@ const chartConfig = {
  * que é a leitura que o resto do app já usa nas estatísticas de campanha.
  */
 export default function CouponStatsTab({ coupon, enabled }: CouponStatsTabProps) {
-	const [period, setPeriod] = useState<{ after: Date; before: Date }>({
-		after: dayjs().startOf("month").toDate(),
-		before: dayjs().endOf("month").toDate(),
-	});
-	const [comparingPeriod, setComparingPeriod] = useState<{ after: Date; before: Date }>({
-		after: dayjs().startOf("month").subtract(1, "month").toDate(),
-		before: dayjs().endOf("month").subtract(1, "month").toDate(),
-	});
-
-	function handlePeriodChange(value: { after?: Date; before?: Date }) {
-		const after = value.after ? new Date(value.after) : period.after;
-		const before = value.before ? new Date(value.before) : period.before;
-		setPeriod({ after, before });
-		const days = dayjs(before).diff(dayjs(after), "day");
-		setComparingPeriod({
-			after: dayjs(after)
-				.subtract(days + 1, "day")
-				.toDate(),
-			before: dayjs(after).subtract(1, "day").toDate(),
-		});
-	}
+	const { params: period, updatePeriod } = useMonthPeriodUrlState();
+	const comparingPeriod = useMemo(() => resolvePreviousWindow(period), [period]);
 
 	const {
 		data: stats,
@@ -83,10 +84,10 @@ export default function CouponStatsTab({ coupon, enabled }: CouponStatsTabProps)
 		error,
 	} = useCouponStats({
 		couponId: coupon.id,
-		periodAfter: period.after,
-		periodBefore: period.before,
-		comparingPeriodAfter: comparingPeriod.after,
-		comparingPeriodBefore: comparingPeriod.before,
+		periodAfter: period.periodAfter,
+		periodBefore: period.periodBefore,
+		comparingPeriodAfter: comparingPeriod.periodAfter,
+		comparingPeriodBefore: comparingPeriod.periodBefore,
 		enabled,
 	});
 
@@ -114,8 +115,8 @@ export default function CouponStatsTab({ coupon, enabled }: CouponStatsTabProps)
 					label="Período"
 					labelClassName="hidden"
 					className="shrink-0 border-none shadow-none hover:bg-accent hover:text-accent-foreground"
-					value={{ after: period.after, before: period.before }}
-					handleChange={handlePeriodChange}
+					value={{ after: period.periodAfter, before: period.periodBefore }}
+					handleChange={updatePeriod}
 				/>
 			</div>
 
