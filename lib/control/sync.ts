@@ -6,13 +6,16 @@ import { composeActivationFacts } from "@/lib/onboarding/activation-status";
 import { loadOrganizationActivity } from "@/lib/onboarding/activity";
 import { getOnboardingReadiness } from "@/lib/onboarding/readiness";
 import {
+	ControlApiError,
 	createControlOpportunity,
 	getControlOpportunity,
 	isControlLifecycleSyncEnabled,
 	listControlBoards,
+	listControlLossReasons,
 	listControlOpportunityCustomFieldKeys,
 	logControlInteraction,
 	moveControlOpportunityStage,
+	registerControlOpportunityLoss,
 	sendControlEvent,
 	type TControlBoard,
 	updateControlOpportunity,
@@ -27,16 +30,19 @@ import {
 	commercialStandingKey,
 	CONTROL_COMMERCIAL_BOARD_NAME,
 	CONTROL_COMMERCIAL_TRIAL_STAGE_NAME,
+	CONTROL_DELETED_ORGANIZATION_LOSS_REASON,
 	CONTROL_SUCCESS_BOARD_NAME,
 	controlOrganizationReference,
 	isAccountLive,
 	isMilestoneEventDue,
 	normalizeStageName,
 	planControlLifecycleSync,
+	previousCommercialStanding,
 	resolveCommercialStageMove,
 	resolveCommercialStanding,
 	resolveEpisodeNotices,
 	resolveStuckNotices,
+	resolveSubscriptionNotices,
 	resolveTrialEndingNotice,
 	shouldBackfillSilently,
 	shouldMoveSuccessStage,
@@ -156,24 +162,45 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 	return { snapshot, customFields };
 }
 
+/** O que uma sincronização faz (ou faria, na simulação) no Control, na ordem em que acontece. */
+export type TControlPlannedAction =
+	| { tipo: "CRIAR_OPORTUNIDADE"; quadro: string | null; estagio: string | null }
+	| { tipo: "MOVER_ESTAGIO"; quadro: string; de: string | null; para: string }
+	| { tipo: "REGISTRAR_ENTREGUE_SEM_EVENTO"; chaves: string[] }
+	| { tipo: "EVENTO"; evento: string; chave: string; propriedades: Record<string, unknown> }
+	| { tipo: "INTERACAO"; titulo: string; chave: string }
+	| { tipo: "REGISTRAR_SITUACAO_COMERCIAL"; situacao: string }
+	| { tipo: "ATUALIZAR_CAMPOS"; campos: Record<string, string | number | boolean | null> };
+
 export type TControlLifecycleSyncResult =
 	| { status: "DESLIGADO" | "SEM_ORGANIZACAO" }
 	| {
-			status: "SINCRONIZADO";
-			oportunidadeId: string;
+			status: "SINCRONIZADO" | "SIMULADO";
+			/** Null só na simulação de uma organização que ainda não tem oportunidade no Control. */
+			oportunidadeId: string | null;
 			marcosNovos: string[];
 			backfillSilencioso: boolean;
 			estagioMovidoPara: string | null;
 			estagioComercialMovidoPara: string | null;
 			camposAtualizados: boolean;
+			acoes: TControlPlannedAction[];
 	  };
 
+/**
+ * `dryRun`: simula. Lê a organização, o estado salvo e o Control (quadros, estágio atual do cartão,
+ * campos disponíveis) como a sincronização de verdade, mas não cria, move, envia nem grava nada —
+ * nem lá, nem em `control_lifecycle_syncs`. Devolve em `acoes` o que seria feito. Serve para
+ * conferir, antes de um deploy que muda as regras, quais eventos e movimentos a primeira rodada do
+ * cron vai disparar (`scripts/control-lifecycle-dry-run.ts`).
+ */
 export async function syncControlLifecycle({
 	organizationId,
 	now = new Date(),
+	dryRun = false,
 }: {
 	organizationId: string;
 	now?: Date;
+	dryRun?: boolean;
 }): Promise<TControlLifecycleSyncResult> {
 	if (!isControlLifecycleSyncEnabled()) return { status: "DESLIGADO" };
 
@@ -197,7 +224,9 @@ export async function syncControlLifecycle({
 		proximaAcao: snapshot.ativacao?.proximaAcao ?? null,
 	};
 
+	const actions: TControlPlannedAction[] = [];
 	const persist = async (values: Partial<typeof controlLifecycleSyncs.$inferInsert>) => {
+		if (dryRun) return;
 		await db
 			.insert(controlLifecycleSyncs)
 			.values({ organizacaoId: organizationId, ...values })
@@ -206,17 +235,24 @@ export async function syncControlLifecycle({
 
 	// 1. Oportunidade. A criação usa a referência como chave de idempotência do lado do Control:
 	// se a resposta se perdeu, repetir devolve a mesma oportunidade.
+	const trialStage =
+		commercialBoard?.estagios.find((stage) => normalizeStageName(stage.nome) === normalizeStageName(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME)) ?? null;
 	let opportunityId = state?.controlOportunidadeId ?? null;
 	let justCreated = false;
 	if (!opportunityId) {
+		actions.push({
+			tipo: "CRIAR_OPORTUNIDADE",
+			quadro: commercialBoard && trialStage ? commercialBoard.nome : null,
+			estagio: commercialBoard && trialStage ? trialStage.nome : null,
+		});
+		justCreated = true;
+	}
+	if (!opportunityId && !dryRun) {
 		const owner = organization.autor;
 		// O contato da loja vem primeiro: quando o time cria a conta para o cliente, o "responsável" é
 		// alguém da Syncroniza, e o Control casaria todas essas lojas com o mesmo cliente.
 		const email = organization.email || owner?.email || undefined;
 		const telefone = organization.telefone || owner?.telefone || undefined;
-		const trialStage = commercialBoard?.estagios.find(
-			(stage) => normalizeStageName(stage.nome) === normalizeStageName(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME),
-		);
 		// O cliente no Control é a loja (o CRM da Syncroniza é B2B), com o contato da loja quando houver.
 		const created = await createControlOpportunity({
 			referenciaExterna: reference,
@@ -229,9 +265,30 @@ export async function syncControlLifecycle({
 			},
 		});
 		opportunityId = created.oportunidadeId;
-		justCreated = true;
 		await persist({ controlOportunidadeId: opportunityId, marcosEnviados: [...sent] });
 	}
+
+	// Os efeitos no Control passam por aqui: cada um vira uma ação na lista e, fora da simulação, a
+	// chamada. Na simulação de uma organização sem oportunidade, as leituras do cartão usam o que a
+	// criação faria (só o "Teste grátis" no funil comercial).
+	const sendEvent = async (evento: string, chave: string, propriedades: Record<string, unknown>, dataOcorrencia: string) => {
+		actions.push({ tipo: "EVENTO", evento, chave, propriedades });
+		if (dryRun || !opportunityId) return;
+		await sendControlEvent({ evento, eventId: `${reference}:${chave}`, oportunidadeId: opportunityId, propriedades, dataOcorrencia });
+	};
+	const readStage = async (boardId: string) => {
+		if (opportunityId) {
+			const current = await getControlOpportunity(opportunityId);
+			return current.estagiosKanban.find((connection) => connection.quadroKanbanId === boardId)?.estagio ?? null;
+		}
+		return boardId === commercialBoard?.id && trialStage ? trialStage.nome : null;
+	};
+	const moveStage = async (board: TControlBoard, de: string | null, para: string, idempotencyKey: string) => {
+		actions.push({ tipo: "MOVER_ESTAGIO", quadro: board.nome, de, para });
+		if (dryRun || !opportunityId) return para;
+		const moved = await moveControlOpportunityStage(opportunityId, { quadroKanbanId: board.id, estagio: para }, idempotencyKey);
+		return moved.alterado ? moved.estagio : null;
+	};
 
 	// 2. Estágio no quadro de sucesso. Só consulta o Control quando há algo novo a decidir.
 	const plan = planControlLifecycleSync({
@@ -241,15 +298,9 @@ export async function syncControlLifecycle({
 	});
 	let movedTo: string | null = null;
 	if (successBoard && plan.estagioAlvo && (justCreated || plan.novosMarcos.length > 0)) {
-		const current = await getControlOpportunity(opportunityId);
-		const currentStage = current.estagiosKanban.find((connection) => connection.quadroKanbanId === successBoard.id)?.estagio ?? null;
+		const currentStage = await readStage(successBoard.id);
 		if (shouldMoveSuccessStage({ estagioAtual: currentStage, estagioAlvo: plan.estagioAlvo })) {
-			const moved = await moveControlOpportunityStage(
-				opportunityId,
-				{ quadroKanbanId: successBoard.id, estagio: plan.estagioAlvo },
-				`${reference}:estagio:${normalizeStageName(plan.estagioAlvo)}`,
-			);
-			if (moved.alterado) movedTo = moved.estagio;
+			movedTo = await moveStage(successBoard, currentStage, plan.estagioAlvo, `${reference}:estagio:${normalizeStageName(plan.estagioAlvo)}`);
 		}
 	}
 
@@ -262,6 +313,8 @@ export async function syncControlLifecycle({
 	const isBackfill = shouldBackfillSilently({ marcosEnviados: state?.marcosEnviados ?? [], organizacaoCriadaEm: organization.dataInsercao, now });
 	const newMilestones: string[] = [];
 	if (isBackfill) {
+		if (plan.novosMarcos.length > 0)
+			actions.push({ tipo: "REGISTRAR_ENTREGUE_SEM_EVENTO", chaves: plan.novosMarcos.map((milestone) => milestone.chave) });
 		for (const milestone of plan.novosMarcos) sent.add(milestone.chave);
 		await persist({ marcosEnviados: [...sent] });
 	}
@@ -270,18 +323,15 @@ export async function syncControlLifecycle({
 		// Marco descoberto tarde (ver `eventoAteDias`): fica na linha do tempo com a data real, mas sem
 		// evento, para nenhum workflow comemorar algo de meses atrás.
 		if (isMilestoneEventDue({ milestone, snapshot })) {
-			await sendControlEvent({
-				evento: milestone.evento,
-				eventId: `${reference}:${milestone.chave}`,
-				oportunidadeId: opportunityId,
-				propriedades: { ...baseProperties, marco: milestone.chave },
-				dataOcorrencia: occurredAt,
-			});
+			await sendEvent(milestone.evento, milestone.chave, { ...baseProperties, marco: milestone.chave }, occurredAt);
 		}
-		await logControlInteraction(
-			{ oportunidadeId: opportunityId, titulo: milestone.titulo, canal: "SITE", dataInteracao: occurredAt },
-			`${reference}:interacao:${milestone.chave}`,
-		);
+		actions.push({ tipo: "INTERACAO", titulo: milestone.titulo, chave: `interacao:${milestone.chave}` });
+		if (!dryRun && opportunityId) {
+			await logControlInteraction(
+				{ oportunidadeId: opportunityId, titulo: milestone.titulo, canal: "SITE", dataInteracao: occurredAt },
+				`${reference}:interacao:${milestone.chave}`,
+			);
+		}
 		sent.add(milestone.chave);
 		newMilestones.push(milestone.chave);
 		await persist({ marcosEnviados: [...sent] });
@@ -299,13 +349,7 @@ export async function syncControlLifecycle({
 		now,
 	});
 	if (trialNotice && !sent.has(trialNotice.chave)) {
-		await sendControlEvent({
-			evento: trialNotice.evento,
-			eventId: `${reference}:${trialNotice.chave}`,
-			oportunidadeId: opportunityId,
-			propriedades: { ...baseProperties, fimDoTeste: trialNotice.fimDoTeste },
-			dataOcorrencia: now.toISOString(),
-		});
+		await sendEvent(trialNotice.evento, trialNotice.chave, { ...baseProperties, fimDoTeste: trialNotice.fimDoTeste }, now.toISOString());
 		sent.add(trialNotice.chave);
 		newMilestones.push(trialNotice.chave);
 		await persist({ marcosEnviados: [...sent] });
@@ -321,13 +365,7 @@ export async function syncControlLifecycle({
 		accessActive: access.active,
 	})) {
 		if (sent.has(notice.chave)) continue;
-		await sendControlEvent({
-			evento: notice.evento,
-			eventId: `${reference}:${notice.chave}`,
-			oportunidadeId: opportunityId,
-			propriedades: { ...baseProperties, aviso: notice.evento },
-			dataOcorrencia: now.toISOString(),
-		});
+		await sendEvent(notice.evento, notice.chave, { ...baseProperties, aviso: notice.evento }, now.toISOString());
 		sent.add(notice.chave);
 		newMilestones.push(notice.chave);
 		await persist({ marcosEnviados: [...sent] });
@@ -348,36 +386,67 @@ export async function syncControlLifecycle({
 	});
 	for (const notice of resolveEpisodeNotices({ snapshot, accountLive, situacaoComercial, isento: access.reason === "ISENTO" })) {
 		if (sent.has(notice.chave)) continue;
-		await sendControlEvent({
-			evento: notice.evento,
-			eventId: `${reference}:${notice.chave}`,
-			oportunidadeId: opportunityId,
-			propriedades: { ...baseProperties, aviso: notice.evento, desde: notice.desde ? notice.desde.toISOString().slice(0, 10) : null },
-			dataOcorrencia: now.toISOString(),
-		});
+		await sendEvent(
+			notice.evento,
+			notice.chave,
+			{ ...baseProperties, aviso: notice.evento, desde: notice.desde ? notice.desde.toISOString().slice(0, 10) : null },
+			now.toISOString(),
+		);
 		sent.add(notice.chave);
 		newMilestones.push(notice.chave);
 		await persist({ marcosEnviados: [...sent] });
 	}
 
-	// 3e. Funil comercial: só consulta o Control quando a situação mudou desde a última vez. A
+	// 3e. Retenção: pagamento falhando (por episódio de carência) e assinatura cancelada (pagante que
+	// deixou de ser). Lê a situação comercial anterior antes do passo 3f trocá-la.
+	for (const notice of resolveSubscriptionNotices({
+		accessReason: access.reason,
+		situacaoAnterior: previousCommercialStanding(sent),
+		situacaoComercial,
+		stripeSubscriptionStatusUltimaAlteracao: organization.stripeSubscriptionStatusUltimaAlteracao,
+		assinaturaManualPagoFim: organization.assinaturaManualPagoFim,
+		now,
+	})) {
+		if (sent.has(notice.chave)) continue;
+		await sendEvent(
+			notice.evento,
+			notice.chave,
+			{
+				...baseProperties,
+				aviso: notice.evento,
+				desde: notice.desde ? notice.desde.toISOString().slice(0, 10) : null,
+				situacaoComercial,
+				motivoAcesso: access.reason,
+				diasRestantes: access.daysRemaining,
+				stripeStatus: organization.stripeSubscriptionStatus,
+				cobranca: organization.assinaturaCobranca,
+				plano: organization.assinaturaPlano,
+			},
+			now.toISOString(),
+		);
+		sent.add(notice.chave);
+		newMilestones.push(notice.chave);
+		await persist({ marcosEnviados: [...sent] });
+	}
+
+	// 3f. Funil comercial: só consulta o Control quando a situação mudou desde a última vez. A
 	// situação fica registrada mesmo sem movimento (cartão em "Negociação", fora do quadro), para o
 	// time poder arrastar o cartão sem a automação brigar com ele toda hora.
 	let commercialMovedTo: string | null = null;
 	const standingKey = commercialStandingKey(situacaoComercial);
 	if (commercialBoard && !sent.has(standingKey)) {
-		const current = await getControlOpportunity(opportunityId);
-		const currentStage = current.estagiosKanban.find((connection) => connection.quadroKanbanId === commercialBoard.id)?.estagio ?? null;
+		const currentStage = await readStage(commercialBoard.id);
 		const target = resolveCommercialStageMove({ situacao: situacaoComercial, estagioAtual: currentStage });
 		const targetExists = target && commercialBoard.estagios.some((stage) => normalizeStageName(stage.nome) === normalizeStageName(target));
 		if (target && targetExists) {
-			const moved = await moveControlOpportunityStage(
-				opportunityId,
-				{ quadroKanbanId: commercialBoard.id, estagio: target },
+			commercialMovedTo = await moveStage(
+				commercialBoard,
+				currentStage,
+				target,
 				`${reference}:comercial:${situacaoComercial}:${now.toISOString().slice(0, 10)}`,
 			);
-			if (moved.alterado) commercialMovedTo = moved.estagio;
 		}
+		actions.push({ tipo: "REGISTRAR_SITUACAO_COMERCIAL", situacao: situacaoComercial });
 		for (const key of sent) if (key.startsWith(COMMERCIAL_STANDING_KEY_PREFIX)) sent.delete(key);
 		sent.add(standingKey);
 		await persist({ marcosEnviados: [...sent] });
@@ -389,20 +458,22 @@ export async function syncControlLifecycle({
 	if (fieldsHash !== state?.camposHash) {
 		const values = buildControlCustomFields({ valores: customFields, chavesDisponiveis: await getCustomFieldKeys() });
 		if (Object.keys(values).length > 0) {
-			await updateControlOpportunity(opportunityId, { camposPersonalizados: values });
+			actions.push({ tipo: "ATUALIZAR_CAMPOS", campos: values });
+			if (!dryRun && opportunityId) await updateControlOpportunity(opportunityId, { camposPersonalizados: values });
 			fieldsUpdated = true;
 		}
 	}
 
 	await persist({ camposHash: fieldsHash, dataUltimaSincronizacao: now, ultimoErro: null });
 	return {
-		status: "SINCRONIZADO",
+		status: dryRun ? "SIMULADO" : "SINCRONIZADO",
 		oportunidadeId: opportunityId,
 		marcosNovos: newMilestones,
 		backfillSilencioso: isBackfill,
 		estagioMovidoPara: movedTo,
 		estagioComercialMovidoPara: commercialMovedTo,
 		camposAtualizados: fieldsUpdated,
+		acoes: actions,
 	};
 }
 
@@ -425,6 +496,44 @@ export async function syncControlLifecycleSafely(organizationId: string) {
 		} catch {
 			// O registro do erro é auxiliar; a falha original já foi logada.
 		}
+		return null;
+	}
+}
+
+/**
+ * Organização excluída: a oportunidade dela no Control vira perdida, com o motivo
+ * `CONTROL_DELETED_ORGANIZATION_LOSS_REASON`, para o cartão não ficar órfão no funil nem receber
+ * workflows de uma conta que não existe mais. Chamada depois do commit da exclusão.
+ *
+ * Acha a oportunidade pela referência (`ref:recompracrm:org_<id>`): a linha de
+ * `control_lifecycle_syncs` some junto com a organização. Nunca lança — oportunidade inexistente
+ * (404) ou já ganha/perdida (409) são resultados normais, e a exclusão não pode falhar por isso.
+ */
+export async function markControlOrganizationLostSafely({ organizationId, organizationName }: { organizationId: string; organizationName: string }) {
+	if (!isControlLifecycleSyncEnabled()) return null;
+	try {
+		const reasons = await listControlLossReasons();
+		const reason = reasons.find((candidate) => normalizeStageName(candidate.titulo) === normalizeStageName(CONTROL_DELETED_ORGANIZATION_LOSS_REASON));
+		if (!reason) {
+			console.error(
+				`[CONTROL_LIFECYCLE] Motivo de perda "${CONTROL_DELETED_ORGANIZATION_LOSS_REASON}" não existe no Control; cartão mantido.`,
+				organizationId,
+			);
+			return null;
+		}
+		const reference = controlOrganizationReference(organizationId);
+		return await registerControlOpportunityLoss(
+			`ref:${reference}`,
+			{ motivoPerdaId: reason.id, detalhe: `Organização ${organizationName} (id ${organizationId}) excluída no RecompraCRM.` },
+			`${reference}:perda:exclusao`,
+		);
+	} catch (error) {
+		if (error instanceof ControlApiError && (error.status === 404 || error.status === 409)) return null;
+		console.error(
+			"[CONTROL_LIFECYCLE] Falha ao marcar a oportunidade da organização excluída como perdida",
+			organizationId,
+			error instanceof Error ? error.message : error,
+		);
 		return null;
 	}
 }

@@ -1,6 +1,6 @@
 import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
 import { appApiHandler } from "@/lib/app-api";
-import { syncControlLifecycleSafely } from "@/lib/control/sync";
+import { markControlOrganizationLostSafely, syncControlLifecycleSafely } from "@/lib/control/sync";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { DEFAULT_PAGE_SIZE, pageSizeInputSchema } from "@/lib/pagination";
 import { deleteAllOrganizationData, organizationHasBlockingSubscription, removeOrganizationStoredObjects } from "@/lib/organizations/deletion";
@@ -356,6 +356,8 @@ async function deleteOrganization({ input }: { input: TDeleteOrganizationInput }
 	});
 	// Bytes dos arquivos só depois do commit (best-effort; falhas são logadas e viram órfãos varríveis).
 	await removeOrganizationStoredObjects(storedObjects);
+	// O cartão da organização no Control vira perdido (nunca lança; sem CONTROL_API_KEY, não faz nada).
+	waitUntil(markControlOrganizationLostSafely({ organizationId, organizationName: organization.nome }));
 
 	return {
 		data: { deletedId: organizationId },

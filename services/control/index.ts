@@ -96,6 +96,11 @@ export async function listControlBoards() {
 	return result.valores;
 }
 
+export async function listControlLossReasons() {
+	const result = await controlRequest<{ valores: { id: string; titulo: string }[] }>({ method: "GET", path: "/facets?tipo=motivos_perda" });
+	return result.valores;
+}
+
 export async function listControlOpportunityCustomFieldKeys() {
 	const result = await controlRequest<{ campos: { chave: string }[] }>({ method: "GET", path: "/custom-fields?entidade=OPORTUNIDADE" });
 	return result.campos.map((field) => field.chave);
@@ -153,6 +158,16 @@ export async function moveControlOpportunityStage(idOrRef: string, body: { quadr
 		method: "POST",
 		path: `${opportunityPath(idOrRef)}/stage`,
 		body: { ...body, adicionarAoQuadro: true },
+		idempotencyKey,
+	});
+}
+
+/** Recusa com 409 se a oportunidade já foi ganha ou perdida, e com 404 se a referência não existe. */
+export async function registerControlOpportunityLoss(idOrRef: string, body: { motivoPerdaId: string; detalhe?: string }, idempotencyKey?: string) {
+	return controlRequest<{ oportunidadeId: string; perdaData: string }>({
+		method: "POST",
+		path: `${opportunityPath(idOrRef)}/loss`,
+		body,
 		idempotencyKey,
 	});
 }

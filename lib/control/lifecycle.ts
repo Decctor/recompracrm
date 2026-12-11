@@ -20,6 +20,12 @@ export function controlOrganizationReference(organizationId: string) {
 	return `${CONTROL_REFERENCE_PREFIX}${organizationId}`;
 }
 
+/**
+ * Motivo de perda (catálogo do Control) da oportunidade de uma organização excluída aqui. Achado pelo
+ * título, como os quadros: o id é do Control. Sem ele no catálogo, a exclusão segue e o cartão fica.
+ */
+export const CONTROL_DELETED_ORGANIZATION_LOSS_REASON = "Conta excluída no RecompraCRM";
+
 export const CONTROL_COMMERCIAL_BOARD_NAME = "Funil Comercial RecompraCRM";
 export const CONTROL_COMMERCIAL_TRIAL_STAGE_NAME = "Teste grátis";
 export const CONTROL_COMMERCIAL_CLOSED_STAGE_NAME = "Fechado";
@@ -515,4 +521,60 @@ export function resolveCommercialStageMove({
 	if (situacao === "EXPIRADO" && is(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME)) return CONTROL_COMMERCIAL_NURTURE_STAGE_NAME;
 	if (situacao === "EM_TESTE" && is(CONTROL_COMMERCIAL_NURTURE_STAGE_NAME)) return CONTROL_COMMERCIAL_TRIAL_STAGE_NAME;
 	return null;
+}
+
+/** A última situação comercial levada ao Control, lida de `marcosEnviados` (null antes da primeira). */
+export function previousCommercialStanding(marcosEnviados: Iterable<string>): TCommercialStanding | null {
+	for (const key of marcosEnviados) {
+		if (!key.startsWith(COMMERCIAL_STANDING_KEY_PREFIX)) continue;
+		const standing = key.slice(COMMERCIAL_STANDING_KEY_PREFIX.length);
+		if (standing === "FECHADO" || standing === "EM_TESTE" || standing === "EXPIRADO") return standing;
+	}
+	return null;
+}
+
+export type TControlSubscriptionNotice = {
+	chave: string;
+	evento: "pagamento_falhando" | "assinatura_cancelada";
+	/** Início da carência (pagamento falhando) ou a situação que a conta deixou para trás (cancelada). */
+	desde: Date | null;
+};
+
+/**
+ * Avisos de retenção, para o Control abrir a tarefa de CS enquanto ainda dá para salvar a conta:
+ *
+ * - `pagamento_falhando`: a conta está na carência de uma cobrança que falhou — `past_due` no
+ *   Stripe (desde a mudança de status) ou cobrança manual vencida (desde o fim do período pago).
+ *   Uma vez por episódio: a chave leva a data em que a carência começou, então pagar e falhar de
+ *   novo é outro aviso.
+ * - `assinatura_cancelada`: a conta era pagante (última situação levada ao Control = FECHADO) e
+ *   deixou de ser — cancelou, ou a carência acabou sem pagamento. Depende da situação anterior, por
+ *   isso nunca dispara na primeira sincronização; a chave leva o dia, e pagar e sair de novo é outro.
+ */
+export function resolveSubscriptionNotices({
+	accessReason,
+	situacaoAnterior,
+	situacaoComercial,
+	stripeSubscriptionStatusUltimaAlteracao,
+	assinaturaManualPagoFim,
+	now,
+}: {
+	accessReason: TCommercialAccessReason;
+	situacaoAnterior: TCommercialStanding | null;
+	situacaoComercial: TCommercialStanding;
+	stripeSubscriptionStatusUltimaAlteracao: Date | null;
+	assinaturaManualPagoFim: Date | null;
+	now: Date;
+}): TControlSubscriptionNotice[] {
+	const notices: TControlSubscriptionNotice[] = [];
+	const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : "sem-data");
+
+	if (accessReason === "GRACE_PAST_DUE" || accessReason === "GRACE_COBRANCA_MANUAL") {
+		const desde = accessReason === "GRACE_PAST_DUE" ? stripeSubscriptionStatusUltimaAlteracao : assinaturaManualPagoFim;
+		notices.push({ chave: `aviso:pagamento_falhando:${day(desde)}`, evento: "pagamento_falhando", desde });
+	}
+	if (situacaoAnterior === "FECHADO" && situacaoComercial !== "FECHADO") {
+		notices.push({ chave: `aviso:assinatura_cancelada:${day(now)}`, evento: "assinatura_cancelada", desde: null });
+	}
+	return notices;
 }

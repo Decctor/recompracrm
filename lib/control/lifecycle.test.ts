@@ -296,3 +296,46 @@ test("avisos por episódio: onboarding parado, regressão por episódio e pagant
 	assert.deepEqual(events({ ...paying, organizacaoCriadaEm: new Date(NOW.getTime() - 5 * DAY) }, { situacaoComercial: "FECHADO" }), []);
 	assert.deepEqual(events({ ...paying, ativacao: { ...paying.ativacao, ativado: true } }, { situacaoComercial: "FECHADO" }), []);
 });
+
+test("avisos de retenção: pagamento falhando por episódio e cancelamento só de quem pagava", async () => {
+	const { previousCommercialStanding, resolveSubscriptionNotices } = await import("./lifecycle");
+	const base = {
+		situacaoAnterior: null,
+		situacaoComercial: "FECHADO" as const,
+		stripeSubscriptionStatusUltimaAlteracao: null,
+		assinaturaManualPagoFim: null,
+		now: NOW,
+	};
+
+	const failedAt = new Date("2026-11-18T10:00:00Z");
+	assert.deepEqual(
+		resolveSubscriptionNotices({ ...base, accessReason: "GRACE_PAST_DUE", stripeSubscriptionStatusUltimaAlteracao: failedAt }).map((n) => n.chave),
+		["aviso:pagamento_falhando:2026-11-18"],
+	);
+	const manualEnd = new Date("2026-11-10T03:00:00Z");
+	assert.deepEqual(
+		resolveSubscriptionNotices({ ...base, accessReason: "GRACE_COBRANCA_MANUAL", assinaturaManualPagoFim: manualEnd }).map((n) => n.chave),
+		["aviso:pagamento_falhando:2026-11-10"],
+	);
+	assert.deepEqual(resolveSubscriptionNotices({ ...base, accessReason: "PAGO" }), []);
+
+	// Era pagante e deixou de ser: cancelou (com ou sem cortesia) ou a carência acabou.
+	const cancelled = resolveSubscriptionNotices({ ...base, accessReason: "BLOQUEADO", situacaoAnterior: "FECHADO", situacaoComercial: "EXPIRADO" });
+	assert.deepEqual(
+		cancelled.map((n) => [n.chave, n.evento]),
+		[["aviso:assinatura_cancelada:2026-11-21", "assinatura_cancelada"]],
+	);
+	assert.equal(
+		resolveSubscriptionNotices({ ...base, accessReason: "CORTESIA", situacaoAnterior: "FECHADO", situacaoComercial: "EM_TESTE" })[0]?.evento,
+		"assinatura_cancelada",
+	);
+	// Teste que venceu não é cancelamento; primeira sincronização também não.
+	assert.deepEqual(
+		resolveSubscriptionNotices({ ...base, accessReason: "BLOQUEADO", situacaoAnterior: "EM_TESTE", situacaoComercial: "EXPIRADO" }),
+		[],
+	);
+	assert.deepEqual(resolveSubscriptionNotices({ ...base, accessReason: "BLOQUEADO", situacaoComercial: "EXPIRADO" }), []);
+
+	assert.equal(previousCommercialStanding(["primeira_venda", "comercial:FECHADO"]), "FECHADO");
+	assert.equal(previousCommercialStanding(["primeira_venda"]), null);
+});
