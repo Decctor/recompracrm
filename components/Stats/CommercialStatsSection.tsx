@@ -5,24 +5,9 @@ import SalesGraphBlock from "@/components/SalesStats/Blocks/SalesGraphBlock";
 import { CommercialInlineFilters } from "@/components/Stats/CommercialInlineFilters";
 import { ComparisonPeriodFilter } from "@/components/Stats/ComparisonPeriodFilter";
 import type { TAuthUserSession } from "@/lib/authentication/types";
-import { DEFAULT_COMPARISON_SELECTION, type TComparisonSelection, resolveComparisonPeriod } from "@/lib/period-presets";
-import type { TSaleStatsGeneralQueryParams } from "@/schemas/query-params-utils";
+import { useSalesResultsUrlState } from "@/lib/hooks/use-sales-results-url-state";
+import { resolveComparisonPeriod } from "@/lib/period-presets";
 import dayjs from "dayjs";
-import { useState } from "react";
-
-const initialPeriodStart = dayjs().startOf("month").toISOString();
-const initialPeriodEnd = dayjs().endOf("day").toISOString();
-
-function createDefaultParams(initialSellersIds: string[]): TSaleStatsGeneralQueryParams {
-	return {
-		period: { after: initialPeriodStart, before: initialPeriodEnd },
-		total: {},
-		integrationsIds: [],
-		sellersIds: initialSellersIds,
-		clientRFMTitles: [],
-		excludedSalesIds: [],
-	};
-}
 
 type CommercialStatsSectionProps = {
 	user: TAuthUserSession["user"];
@@ -32,37 +17,36 @@ type CommercialStatsSectionProps = {
 	scopeSellersIds: string[] | null;
 };
 
+/**
+ * Análise comercial do período. Os filtros vivem na URL (`lib/sales/results/url-state.ts`), os
+ * mesmos do comparativo: o recorte pode ser compartilhado por link e sobrevive à troca de aba.
+ */
 export function CommercialStatsSection({ user, userOrg, membership, scopeSellersIds }: CommercialStatsSectionProps) {
-	const initialSellersIds = scopeSellersIds ?? [];
-	const [generalQueryParams, setGeneralQueryParams] = useState<TSaleStatsGeneralQueryParams>(createDefaultParams(initialSellersIds));
+	const { queryParams, updateQueryParams, base, comparisonSelection, updateComparison } = useSalesResultsUrlState({
+		scopeSellersIds,
+		allowNoComparison: true,
+	});
 
-	const [comparison, setComparison] = useState<TComparisonSelection>(DEFAULT_COMPARISON_SELECTION);
-
-	function updateGeneralQueryParams(newParams: Partial<TSaleStatsGeneralQueryParams>) {
-		setGeneralQueryParams((prev) => ({ ...prev, ...newParams }));
-	}
-
-	// A comparação vive fora de `generalQueryParams`: só os cards a usam, e trocá-la não deve
-	// recarregar o gráfico e os agrupamentos. O "agora" vai ao minuto para a chave da consulta não
-	// mudar a cada render.
-	const base = { after: new Date(generalQueryParams.period.after), before: new Date(generalQueryParams.period.before) };
+	// A comparação vive fora de `queryParams`: só os cards a usam, e trocá-la não deve recarregar o
+	// gráfico e os agrupamentos. O "agora" vai ao minuto para a chave da consulta não mudar a cada
+	// render.
 	const referenceDate = dayjs().startOf("minute").toDate();
-	const comparisonPeriod = resolveComparisonPeriod(comparison, base, referenceDate);
+	const comparisonPeriod = resolveComparisonPeriod(comparisonSelection, base, referenceDate);
 
 	return (
 		<div className="w-full flex flex-col gap-3">
-			<CommercialInlineFilters scopeSellersIds={scopeSellersIds} queryParams={generalQueryParams} updateQueryParams={updateGeneralQueryParams}>
-				<ComparisonPeriodFilter base={base} referenceDate={referenceDate} value={comparison} onChange={setComparison} allowNone />
+			<CommercialInlineFilters scopeSellersIds={scopeSellersIds} queryParams={queryParams} updateQueryParams={updateQueryParams}>
+				<ComparisonPeriodFilter base={base} referenceDate={referenceDate} value={comparisonSelection} onChange={updateComparison} allowNone />
 			</CommercialInlineFilters>
 			<OverallStatsBlock
-				generalQueryParams={generalQueryParams}
+				generalQueryParams={queryParams}
 				comparisonPeriod={comparisonPeriod ? { after: comparisonPeriod.after.toISOString(), before: comparisonPeriod.before.toISOString() } : null}
 				user={user}
 				userMembership={membership}
 				userOrg={userOrg}
 			/>
-			<SalesGraphBlock generalQueryParams={generalQueryParams} user={user} />
-			<GroupedStatsBlock generalQueryParams={generalQueryParams} user={user} userOrg={userOrg} />
+			<SalesGraphBlock generalQueryParams={queryParams} user={user} />
+			<GroupedStatsBlock generalQueryParams={queryParams} user={user} userOrg={userOrg} />
 		</div>
 	);
 }
