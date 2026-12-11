@@ -72,6 +72,11 @@ export function useFinancesOverallStats({ initialParams, enabled = true }: UseFi
 	function updateParams(newParams: Partial<TGetFinancesOverallStatsInput>) {
 		setParams((prev) => ({ ...prev, ...newParams }));
 	}
+	return { ...useFinancesOverallStatsQuery({ params, enabled }), params, updateParams };
+}
+
+/** Consulta sem estado próprio: para telas que guardam o período na URL. */
+export function useFinancesOverallStatsQuery({ params, enabled = true }: { params: TGetFinancesOverallStatsInput; enabled?: boolean }) {
 	return {
 		...useQuery({
 			queryKey: ["finances-overall-stats", params],
@@ -79,8 +84,6 @@ export function useFinancesOverallStats({ initialParams, enabled = true }: UseFi
 			enabled,
 		}),
 		queryKey: ["finances-overall-stats", params],
-		params,
-		updateParams,
 	};
 }
 

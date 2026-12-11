@@ -30,6 +30,11 @@ export function useFinancesDre({ initialParams }: { initialParams: Partial<TGetF
 	function updateParams(newParams: Partial<TGetFinancesDreInput>) {
 		setParams((prev) => ({ ...prev, ...newParams }));
 	}
+	return { ...useFinancesDreQuery({ params }), params, updateParams };
+}
+
+/** Consulta sem estado próprio: para telas que guardam o período na URL. */
+export function useFinancesDreQuery({ params }: { params: TGetFinancesDreInput }) {
 	const debouncedParams = useDebounceMemo(params, 500);
 	return {
 		...useQuery({
@@ -37,8 +42,6 @@ export function useFinancesDre({ initialParams }: { initialParams: Partial<TGetF
 			queryFn: () => fetchFinancesDre(debouncedParams),
 		}),
 		queryKey: ["finances-analytics-dre", debouncedParams],
-		params,
-		updateParams,
 	};
 }
 
