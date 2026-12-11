@@ -5,6 +5,7 @@ import type { TStockReportPeriod } from "@/lib/queries/inventory-reports";
 import { cn } from "@/lib/utils";
 import dayjs from "dayjs";
 import { Boxes, CalendarClock, ChartPie, Hourglass, type LucideIcon, RefreshCw, Repeat, Trash2, TrendingUp } from "lucide-react";
+import { parseAsNumberLiteral, useQueryState } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import { AbcSection } from "./_components/abc-section";
 import { CostChangesSection } from "./_components/cost-changes-section";
@@ -32,14 +33,18 @@ const PERIODS = [
 	{ value: 90, label: "90 dias", comparison: "90 dias" },
 	{ value: 365, label: "12 meses", comparison: "12 meses" },
 ] as const;
-type TPeriodDays = (typeof PERIODS)[number]["value"];
+const PERIOD_DAYS = PERIODS.map((option) => option.value);
 
 /** Altura da barra fixa de navegação: a seção ativa é a última cujo topo passou dela. */
 const NAV_OFFSET = 140;
 
 export default function StockReportsPage({ canViewCosts }: { canViewCosts: boolean }) {
 	const sections = useMemo(() => SECTIONS.filter((section) => canViewCosts || !section.costOnly), [canViewCosts]);
-	const [periodDays, setPeriodDays] = useState<TPeriodDays>(30);
+	// O período vive na URL (`?periodDays=`): o recorte vai num link e sobrevive ao recarregar.
+	const [periodDays, setPeriodDays] = useQueryState(
+		"periodDays",
+		parseAsNumberLiteral(PERIOD_DAYS).withDefault(30).withOptions({ history: "replace" }),
+	);
 	const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
 
 	// Período estável durante o dia (início do dia de N-1 dias atrás até o fim de hoje): recalcular
