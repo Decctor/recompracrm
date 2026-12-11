@@ -46,18 +46,27 @@ export function useProductStockTransactions({ initialFilters, enabled = true }: 
 		setFilters((prev) => ({ ...prev, ...newFilters }));
 	}
 
-	const debouncedSearch = useDebounceMemo({ search: filters.search }, 800);
-	const finalFilters = { ...filters, ...debouncedSearch };
-	const queryKey = ["product-stock-transactions", finalFilters];
+	return { ...useProductStockTransactionsQuery({ params: filters, enabled }), filters, updateFilters };
+}
+
+/** Consulta sem estado próprio (a listagem do módulo guarda os filtros na URL); a busca chega com debounce. */
+export function useProductStockTransactionsQuery({
+	params,
+	enabled = true,
+}: {
+	params: TGetProductStockTransactionsDefaultInput;
+	enabled?: boolean;
+}) {
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 800);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["product-stock-transactions", finalParams];
 
 	return {
 		...useQuery({
 			queryKey,
-			queryFn: () => fetchProductStockTransactions(finalFilters),
+			queryFn: () => fetchProductStockTransactions(finalParams),
 			enabled,
 		}),
 		queryKey,
-		filters,
-		updateFilters,
 	};
 }

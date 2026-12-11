@@ -165,6 +165,25 @@ export function useProductsStock({ initialFilters, enabled = true }: UseProducts
 	};
 }
 
+type UseControlledProductsStockParams = {
+	/** Filtros guardados fora do hook (a página de saldos guarda na URL). */
+	filters: TProductsStockFilters;
+	setFilters: (changes: Partial<TProductsStockFilters>) => void;
+};
+/** Mesma consulta de `useProductsStock`, com os filtros guardados fora — na URL, por exemplo. */
+export function useControlledProductsStock({ filters: controlledFilters, setFilters }: UseControlledProductsStockParams) {
+	const { filters, updateFilters, debouncedFilters } = useControlledProductSearchFilters<TProductsStockFilters>(controlledFilters, setFilters);
+	return {
+		...useQuery({
+			queryKey: ["products-stock", debouncedFilters],
+			queryFn: ({ signal }) => fetchProductsStock(debouncedFilters, signal),
+		}),
+		queryKey: ["products-stock", debouncedFilters],
+		filters,
+		updateFilters,
+	};
+}
+
 async function fetchProductStats(input: TGetProductStatsInput) {
 	try {
 		const searchParams = new URLSearchParams();

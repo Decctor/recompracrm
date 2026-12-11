@@ -13,7 +13,9 @@ import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { appRoutes } from "@/lib/navigation/routes";
 import { cn } from "@/lib/utils";
-import { useProductStockLots } from "@/lib/queries/product-stock-lots";
+import { useProductStockLotsQuery } from "@/lib/queries/product-stock-lots";
+import { stockLotsParsers, toStockLotsInput, type TStockLotsUrlState } from "@/lib/stock/listings-url-state";
+import { useQueryStates } from "nuqs";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, CheckCheck, Factory, PackageSearch, PackageX, Printer, ShoppingCart, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -61,9 +63,11 @@ function isStockLotFilterActive(filters: TGetProductStockLotsDefaultInput, filte
 export default function StockLotsPage({ permissions }: { permissions: TInventoryPermissions }) {
 	const queryClient = useQueryClient();
 	const [discardingStockLot, setDiscardingStockLot] = useState<TGetProductStockLotsOutputDefault["stockLots"][number] | null>(null);
-	const query = useProductStockLots({
-		initialFilters: { page: 1, search: "", status: [], productId: null, productVariantId: null, dueInDays: null },
-	});
+	// Filtros na URL (`lib/stock/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [urlState, setUrlState] = useQueryStates(stockLotsParsers, { history: "replace" });
+	const filters = toStockLotsInput(urlState);
+	const updateFilters = (next: Partial<TStockLotsUrlState>) => void setUrlState(next);
+	const query = { ...useProductStockLotsQuery({ params: filters }), filters, updateFilters };
 
 	const handleStockLotsOnMutate = async () => await queryClient.cancelQueries({ queryKey: query.queryKey });
 	const handleStockLotsOnSettled = async () => await queryClient.invalidateQueries({ queryKey: ["product-stock-lots"] });

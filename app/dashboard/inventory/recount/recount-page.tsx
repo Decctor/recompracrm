@@ -15,6 +15,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorMessage } from "@/lib/errors";
 import { appRoutes } from "@/lib/navigation/routes";
 import { useStockRecountRows } from "@/lib/queries/stock-recount";
+import { stockRecountParsers } from "@/lib/stock/listings-url-state";
+import { useQueryStates } from "nuqs";
 import { useStockRecountDraft } from "@/state-hooks/use-stock-recount-draft";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Boxes, ClipboardList, PackageSearch } from "lucide-react";
@@ -29,7 +31,9 @@ type RecountPageProps = {
 
 export default function RecountPage({ organizationId, permissions }: RecountPageProps) {
 	const queryClient = useQueryClient();
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useStockRecountRows({});
+	// Busca e página na URL (`lib/stock/listings-url-state.ts`); o rascunho da contagem fica no navegador.
+	const [filters, updateFilters] = useQueryStates(stockRecountParsers, { history: "replace" });
+	const { data, isLoading, isError, isSuccess, error } = useStockRecountRows({ params: filters });
 	const draft = useStockRecountDraft({ organizationId });
 	const [confirmMenuIsOpen, setConfirmMenuIsOpen] = useState(false);
 

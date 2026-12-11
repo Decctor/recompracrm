@@ -21,15 +21,21 @@ import { HelpGuidesMenu } from "@/components/HelpGuides/HelpGuidesMenu";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { appRoutes } from "@/lib/navigation/routes";
-import { useProductsStock } from "@/lib/queries/products";
+import { type TProductsStockFilters, useControlledProductsStock } from "@/lib/queries/products";
 import {
 	differsFromDefaultStockFilters,
 	getDefaultStockFilters,
 	getStockFiltersStorageKey,
 	readStoredStockFilters,
-	type TPersistedStockFilters,
 	writeStoredStockFilters,
 } from "@/lib/stock/stock-filters-storage";
+import {
+	hasPersistedStockFiltersInUrl,
+	stocksParsers,
+	toProductsStockInput,
+	type TStocksUrlChanges,
+	type TStocksUrlState,
+} from "@/lib/stock/stocks-url-state";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -54,7 +60,8 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useQueryStates } from "nuqs";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const ExportProducts = dynamic(() => import("@/components/Modals/Products/ExportProducts"));
 
@@ -83,15 +90,30 @@ type StocksPageProps = {
 
 export default function StocksPage(props: StocksPageProps) {
 	const storageKey = getStockFiltersStorageKey({ organizationId: props.organizationId, userId: props.userId });
-	// localStorage não existe no servidor: os filtros gravados entram depois do mount, antes da primeira
-	// consulta, para não buscar com o padrão e logo em seguida com o que o usuário deixou salvo.
-	const [stored, setStored] = useState<{ key: string; filters: Partial<TPersistedStockFilters> } | null>(null);
+	// Filtros na URL (nuqs): compartilháveis e preservados no voltar do navegador. Ver
+	// `lib/stock/stocks-url-state.ts`.
+	const [urlState, setUrlState] = useQueryStates(stocksParsers, { history: "replace" });
+	const setUrlStateRef = useRef(setUrlState);
+	setUrlStateRef.current = setUrlState;
+
+	// As preferências gravadas no dispositivo só entram quando a URL não traz filtro nenhum (quem
+	// chega pelo menu): um link com filtros vale como veio. localStorage não existe no servidor, então
+	// a restauração acontece depois do mount, antes da primeira consulta, para não buscar com o
+	// padrão e logo em seguida com o que o usuário deixou salvo.
+	const [restoredKey, setRestoredKey] = useState<string | null>(null);
 	useEffect(() => {
-		setStored({ key: storageKey, filters: readStoredStockFilters(storageKey, new Date()) });
+		if (!hasPersistedStockFiltersInUrl(new URLSearchParams(window.location.search))) {
+			const referenceDate = new Date();
+			void setUrlStateRef.current({
+				...getDefaultStockFilters(referenceDate),
+				...readStoredStockFilters(storageKey, referenceDate),
+			} as TStocksUrlChanges);
+		}
+		setRestoredKey(storageKey);
 	}, [storageKey]);
 
-	if (stored?.key !== storageKey) return <LoadingComponent />;
-	return <StocksList key={storageKey} {...props} storageKey={storageKey} storedFilters={stored.filters} />;
+	if (restoredKey !== storageKey) return <LoadingComponent />;
+	return <StocksList key={storageKey} {...props} storageKey={storageKey} urlState={urlState} setUrlState={setUrlState} />;
 }
 
 type StockAction = { kind: "recount" | "enable-tracking"; product: StockProduct };
@@ -103,8 +125,9 @@ function StocksList({
 	canViewPurchases,
 	exportPermissions,
 	storageKey,
-	storedFilters,
-}: StocksPageProps & { storageKey: string; storedFilters: Partial<TPersistedStockFilters> }) {
+	urlState,
+	setUrlState,
+}: StocksPageProps & { storageKey: string; urlState: TStocksUrlState; setUrlState: (changes: TStocksUrlChanges) => unknown }) {
 	const queryClient = useQueryClient();
 	const [action, setAction] = useState<StockAction | null>(null);
 	const [exportModalIsOpen, setExportModalIsOpen] = useState(false);
@@ -116,8 +139,10 @@ function StocksList({
 		error,
 		filters,
 		updateFilters,
-	} = useProductsStock({
-		initialFilters: { search: [], ...getDefaultStockFilters(new Date()), ...storedFilters },
+	} = useControlledProductsStock({
+		filters: useMemo(() => toProductsStockInput(urlState), [urlState]),
+		// Só chegam chaves da listagem de estoque: os filtros da tela não mexem nos demais campos do input.
+		setFilters: useCallback((changes: Partial<TProductsStockFilters>) => void setUrlState(changes as TStocksUrlChanges), [setUrlState]),
 	});
 
 	useEffect(() => {

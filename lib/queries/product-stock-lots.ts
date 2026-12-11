@@ -36,18 +36,21 @@ export function useProductStockLots({ initialFilters }: UseProductStockLotsParam
 		setFilters((prev) => ({ ...prev, ...newFilters }));
 	}
 
-	const debouncedSearch = useDebounceMemo({ search: filters.search }, 800);
-	const finalFilters = { ...filters, ...debouncedSearch };
-	const queryKey = ["product-stock-lots", finalFilters];
+	return { ...useProductStockLotsQuery({ params: filters }), filters, updateFilters };
+}
+
+/** Consulta sem estado próprio (a listagem do módulo guarda os filtros na URL); a busca chega com debounce. */
+export function useProductStockLotsQuery({ params }: { params: TGetProductStockLotsDefaultInput }) {
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 800);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["product-stock-lots", finalParams];
 
 	return {
 		...useQuery({
 			queryKey,
-			queryFn: () => fetchProductStockLots(finalFilters),
+			queryFn: () => fetchProductStockLots(finalParams),
 		}),
 		queryKey,
-		filters,
-		updateFilters,
 	};
 }
 

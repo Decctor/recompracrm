@@ -14,7 +14,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorMessage } from "@/lib/errors";
 import { appRoutes } from "@/lib/navigation/routes";
 import { formatDecimalPlaces } from "@/lib/formatting";
-import { useProductStockTransactions } from "@/lib/queries/product-stock-transactions";
+import { useProductStockTransactionsQuery } from "@/lib/queries/product-stock-transactions";
+import { toMonthPeriodUrlPatch } from "@/lib/period-url-state";
+import { stockMovementsParsers, toStockMovementsInput, type TStockMovementsUrlState } from "@/lib/stock/listings-url-state";
+import { useQueryStates } from "nuqs";
+import { useMemo } from "react";
 import { InteractiveFilter, type InteractiveFilterOption } from "@/components/ui/interactive-filter";
 import { formatInteractiveOptionSummary } from "@/components/ui/interactive-filter-formatting";
 import { STOCK_MOVEMENT_NATURES, STOCK_MOVEMENT_NATURES_BY_DIRECTION } from "@/lib/stock/movement-natures";
@@ -67,12 +71,13 @@ function isMovementFilterActive(active: TStockMovementTypeEnum[], filter: TStock
 }
 
 export default function StockTransactionsPage({ permissions }: { permissions: TInventoryPermissions }) {
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useProductStockTransactions({
-		initialFilters: {
-			periodAfter: dayjs().startOf("month").toDate(),
-			periodBefore: dayjs().endOf("month").toDate(),
-		},
-	});
+	// Filtros na URL (`lib/stock/listings-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [urlState, setUrlState] = useQueryStates(stockMovementsParsers, { history: "replace" });
+	// Muda na virada do dia: sem período na URL, o mês corrente acompanha uma tela que ficou aberta.
+	const dayKey = dayjs().format("YYYY-MM-DD");
+	const filters = useMemo(() => toStockMovementsInput(urlState, dayKey), [urlState, dayKey]);
+	const updateFilters = (next: Partial<TStockMovementsUrlState>) => void setUrlState(next);
+	const { data, isLoading, isError, isSuccess, error } = useProductStockTransactionsQuery({ params: filters });
 
 	const transactions = data?.transactions ?? [];
 	const hasFilters = !!filters.search || filters.types.length > 0 || filters.natures.length > 0 || !!filters.origin;
@@ -128,13 +133,7 @@ export default function StockTransactionsPage({ permissions }: { permissions: TI
 							after: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
 							before: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
 						}}
-						handleChange={(value) =>
-							updateFilters({
-								periodAfter: value.after ? new Date(value.after) : null,
-								periodBefore: value.before ? new Date(value.before) : null,
-								page: 1,
-							})
-						}
+						handleChange={(value) => updateFilters({ ...toMonthPeriodUrlPatch(value), page: 1 })}
 					/>
 					{permissions.movimentar ? <NewStockMovementMenu className="shrink-0" /> : null}
 					<Button variant="outline" size="sm" className="shrink-0" asChild>

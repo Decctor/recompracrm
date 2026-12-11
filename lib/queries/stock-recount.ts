@@ -1,8 +1,6 @@
 import type { TGetStockRecountOutput, TGetStockRecountOutputDefault } from "@/app/api/products/stock-recount/route";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
-import { useState } from "react";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { useDebounceMemo } from "./../hooks/use-debounce";
 
 export type TStockRecountRowsFilters = {
@@ -23,33 +21,19 @@ async function fetchStockRecountRows(filters: TStockRecountRowsFilters) {
 	return result;
 }
 
-type UseStockRecountRowsParams = {
-	initialFilters?: Partial<TStockRecountRowsFilters>;
-};
-export function useStockRecountRows({ initialFilters }: UseStockRecountRowsParams = {}) {
-	const [filters, setFilters] = useState<TStockRecountRowsFilters>({
-		page: initialFilters?.page ?? 1,
-		pageSize: initialFilters?.pageSize ?? DEFAULT_PAGE_SIZE,
-		search: initialFilters?.search ?? "",
-	});
-
-	function updateFilters(newFilters: Partial<TStockRecountRowsFilters>) {
-		setFilters((prev) => ({ ...prev, ...newFilters }));
-	}
-
+/** Linhas da recontagem com os filtros recebidos (a página os guarda na URL). */
+export function useStockRecountRows({ params }: { params: TStockRecountRowsFilters }) {
 	// Apenas a busca é debounced — troca de página aplica imediatamente.
-	const debouncedSearch = useDebounceMemo({ search: filters.search }, 800);
-	const finalFilters = { ...filters, ...debouncedSearch };
-	const queryKey = ["stock-recount-rows", finalFilters];
+	const debouncedSearch = useDebounceMemo({ search: params.search }, 800);
+	const finalParams = { ...params, ...debouncedSearch };
+	const queryKey = ["stock-recount-rows", finalParams];
 
 	return {
 		...useQuery({
 			queryKey,
-			queryFn: () => fetchStockRecountRows(finalFilters),
+			queryFn: () => fetchStockRecountRows(finalParams),
 		}),
 		queryKey,
-		filters,
-		updateFilters,
 	};
 }
 export type TStockRecountRows = TGetStockRecountOutputDefault;
