@@ -143,6 +143,18 @@ async function fetchSellerStats(input: TGetSellerStatsInput) {
 	}
 }
 
+/** Estatísticas do vendedor com o estado de quem chama (a página do vendedor guarda na URL). */
+export function useSellerStatsQuery({ sellerId, params }: { sellerId: string; params: Omit<TGetSellerStatsInput, "sellerId"> }) {
+	const queryKey = ["seller-stats", sellerId, params];
+	return {
+		...useQuery({
+			queryKey,
+			queryFn: () => fetchSellerStats({ sellerId, ...params }),
+		}),
+		queryKey,
+	};
+}
+
 type UseSellerStatsParams = {
 	sellerId: string;
 	initialFilters?: Partial<Omit<TGetSellerStatsInput, "sellerId">>;
@@ -157,11 +169,7 @@ export function useSellerStats({ sellerId, initialFilters }: UseSellerStatsParam
 	}
 	const debouncedFilters = useDebounceMemo(filters, 1000);
 	return {
-		...useQuery({
-			queryKey: ["seller-stats", sellerId, debouncedFilters],
-			queryFn: () => fetchSellerStats({ sellerId, ...debouncedFilters }),
-		}),
-		queryKey: ["seller-stats", sellerId, debouncedFilters],
+		...useSellerStatsQuery({ sellerId, params: debouncedFilters }),
 		filters,
 		updateFilters,
 	};

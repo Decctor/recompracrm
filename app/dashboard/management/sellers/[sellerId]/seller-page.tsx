@@ -17,10 +17,10 @@ import { Button } from "@/components/ui/button";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDecimalPlaces, formatNameAsInitials, formatToMoney } from "@/lib/formatting";
-import { useSellerStats } from "@/lib/queries/sellers";
-import dayjs from "dayjs";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
+import { useSellerStatsQuery } from "@/lib/queries/sellers";
 import { BadgeDollarSign, CirclePlus, Code, Mail, Pencil, Phone, ShoppingBag } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { BsCart, BsTicketPerforated } from "react-icons/bs";
 
 type SellerPageProps = {
@@ -31,31 +31,15 @@ type SellerPageProps = {
 };
 export default function SellerPage({ user, id, canEditSeller }: SellerPageProps) {
 	const [editSellerMenuIsOpen, setEditSellerMenuIsOpen] = useState<boolean>(false);
-	const {
-		data: stats,
-		isLoading,
-		isError,
-		isSuccess,
-		error,
-		filters,
-		updateFilters,
-	} = useSellerStats({
-		sellerId: id,
-		initialFilters: { periodAfter: dayjs().startOf("month").toISOString(), periodBefore: dayjs().endOf("month").toISOString() },
-	});
+	const { params: period, updatePeriod } = useMonthPeriodUrlState();
+	const statsParams = useMemo(() => ({ periodAfter: period.periodAfter.toISOString(), periodBefore: period.periodBefore.toISOString() }), [period]);
+	const { data: stats, isLoading, isError, isSuccess, error } = useSellerStatsQuery({ sellerId: id, params: statsParams });
 
 	return (
 		<div className="w-full h-full flex flex-col gap-3">
 			<div className="w-full flex items-center justify-end gap-2">
 				<div className="flex items-center gap-2">
-					<DateIntervalInput
-						label="Período"
-						value={{
-							after: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
-							before: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
-						}}
-						handleChange={(value) => updateFilters({ periodAfter: value.after?.toISOString(), periodBefore: value.before?.toISOString() })}
-					/>
+					<DateIntervalInput label="Período" value={{ after: period.periodAfter, before: period.periodBefore }} handleChange={updatePeriod} />
 				</div>
 			</div>
 			{isLoading ? <LoadingComponent /> : null}
