@@ -5,12 +5,10 @@ import { ArrowRightLeft, BadgeDollarSign, CalendarClock, Layers2, Package, Recei
 import { ReportSection, ReportSectionState } from "@/app/dashboard/inventory/reports/_components/report-section";
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
-import { financePeriodParsers, resolveFinancePeriod, toFinancePeriodUrlPatch } from "@/lib/finances/analytics/url-state";
 import { formatToMoney } from "@/lib/formatting";
+import { useFinancePeriodUrlState } from "@/lib/hooks/use-finance-period-url-state";
 import { useFinancesDreQuery } from "@/lib/queries/finance-analytics";
 import { useFinancesOverallStatsQuery } from "@/lib/queries/finances";
-import { useQueryStates } from "nuqs";
-import { useMemo } from "react";
 import { KpiSparkline } from "./_components/finance-chart-kit";
 import { DailyCashFlow } from "./_components/overview/daily-cash-flow";
 import { PendingSummary, TopOutflowAccounts } from "./_components/overview/pending-and-top-outflows";
@@ -31,19 +29,12 @@ const money = (value: number) => formatToMoney(value);
 
 /** O período vive na URL (`lib/finances/analytics/url-state.ts`): o recorte vai num link e sobrevive ao recarregar. */
 export default function FinanceOverviewPage() {
-	const [urlState, setUrlState] = useQueryStates(financePeriodParsers, { history: "replace" });
-	// Muda na virada do dia: o período padrão (o mês corrente) acompanha uma tela que ficou aberta.
-	const dayKey = dayjs().format("YYYY-MM-DD");
-	const params = useMemo(() => resolveFinancePeriod(urlState, dayKey), [urlState, dayKey]);
+	const { params, updatePeriod } = useFinancePeriodUrlState();
 
 	const statsQuery = useFinancesOverallStatsQuery({ params });
 	const dreQuery = useFinancesDreQuery({ params });
 	const stats = statsQuery.data;
 	const dre = dreQuery.data;
-
-	function handlePeriodChange(value: { after?: Date; before?: Date }) {
-		void setUrlState(toFinancePeriodUrlPatch(value));
-	}
 
 	const previousPeriodLabel = dre ? `${dayjs(dre.periodoAnterior.inicio).format("DD/MM")} – ${dayjs(dre.periodoAnterior.fim).format("DD/MM")}` : null;
 	const cashNet = stats ? stats.totalInFlow - stats.totalOutFlow : 0;
@@ -62,7 +53,7 @@ export default function FinanceOverviewPage() {
 						labelClassName="hidden"
 						className="border-border bg-card hover:bg-muted rounded-full shadow-none"
 						value={{ after: params.periodAfter, before: params.periodBefore }}
-						handleChange={handlePeriodChange}
+						handleChange={updatePeriod}
 					/>
 				}
 			>

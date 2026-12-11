@@ -5,8 +5,6 @@ import type {
 	TGetFinancesReceivablesPayablesOutput,
 } from "@/app/api/finances/analytics/receivables-payables/route";
 import axios from "axios";
-import dayjs from "dayjs";
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useDebounceMemo } from "../hooks/use-debounce";
 
@@ -22,18 +20,7 @@ async function fetchFinancesDre(input: TGetFinancesDreInput) {
 	return data.data;
 }
 
-export function useFinancesDre({ initialParams }: { initialParams: Partial<TGetFinancesDreInput> }) {
-	const [params, setParams] = useState<TGetFinancesDreInput>({
-		periodAfter: initialParams.periodAfter || dayjs().startOf("month").toDate(),
-		periodBefore: initialParams.periodBefore || dayjs().endOf("month").toDate(),
-	});
-	function updateParams(newParams: Partial<TGetFinancesDreInput>) {
-		setParams((prev) => ({ ...prev, ...newParams }));
-	}
-	return { ...useFinancesDreQuery({ params }), params, updateParams };
-}
-
-/** Consulta sem estado próprio: para telas que guardam o período na URL. */
+/** Consulta sem estado próprio: o período vem da URL da tela. */
 export function useFinancesDreQuery({ params }: { params: TGetFinancesDreInput }) {
 	const debouncedParams = useDebounceMemo(params, 500);
 	return {
@@ -56,16 +43,13 @@ async function fetchFinancesCashFlow({ horizonDays }: { horizonDays: number }) {
 	return data.data;
 }
 
-export function useFinancesCashFlow({ initialHorizonDays = 90 }: { initialHorizonDays?: number } = {}) {
-	const [horizonDays, setHorizonDays] = useState(initialHorizonDays);
+export function useFinancesCashFlowQuery({ horizonDays }: { horizonDays: number }) {
 	return {
 		...useQuery({
 			queryKey: ["finances-analytics-cash-flow", horizonDays],
 			queryFn: () => fetchFinancesCashFlow({ horizonDays }),
 		}),
 		queryKey: ["finances-analytics-cash-flow", horizonDays],
-		horizonDays,
-		setHorizonDays,
 	};
 }
 
@@ -81,14 +65,8 @@ async function fetchFinancesReceivablesPayables(input: TGetFinancesReceivablesPa
 	return data.data;
 }
 
-export function useFinancesReceivablesPayables({ initialParams }: { initialParams: Partial<TGetFinancesReceivablesPayablesInput> }) {
-	const [params, setParams] = useState<TGetFinancesReceivablesPayablesInput>({
-		periodAfter: initialParams.periodAfter || dayjs().startOf("month").toDate(),
-		periodBefore: initialParams.periodBefore || dayjs().endOf("month").toDate(),
-	});
-	function updateParams(newParams: Partial<TGetFinancesReceivablesPayablesInput>) {
-		setParams((prev) => ({ ...prev, ...newParams }));
-	}
+/** Consulta sem estado próprio: o período vem da URL da tela. */
+export function useFinancesReceivablesPayablesQuery({ params }: { params: TGetFinancesReceivablesPayablesInput }) {
 	const debouncedParams = useDebounceMemo(params, 500);
 	return {
 		...useQuery({
@@ -96,7 +74,5 @@ export function useFinancesReceivablesPayables({ initialParams }: { initialParam
 			queryFn: () => fetchFinancesReceivablesPayables(debouncedParams),
 		}),
 		queryKey: ["finances-analytics-receivables-payables", debouncedParams],
-		params,
-		updateParams,
 	};
 }

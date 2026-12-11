@@ -21,7 +21,8 @@ import {
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
 import { formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
-import { useFinancesReceivablesPayables } from "@/lib/queries/finance-analytics";
+import { useFinancePeriodUrlState } from "@/lib/hooks/use-finance-period-url-state";
+import { useFinancesReceivablesPayablesQuery } from "@/lib/queries/finance-analytics";
 import { cn } from "@/lib/utils";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
 
@@ -38,7 +39,8 @@ const METHODS_COLUMNS = "grid grid-cols-[minmax(180px,1.3fr)_minmax(0,2fr)_52px_
 const AGING_COLUMNS = "grid grid-cols-[minmax(140px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-6";
 
 export default function ReceivablesPayablesPage() {
-	const { data, isLoading, error, params, updateParams } = useFinancesReceivablesPayables({ initialParams: {} });
+	const { params, updatePeriod } = useFinancePeriodUrlState();
+	const { data, isLoading, error } = useFinancesReceivablesPayablesQuery({ params });
 
 	return (
 		<div className="flex w-full flex-col gap-8">
@@ -86,7 +88,7 @@ export default function ReceivablesPayablesPage() {
 						labelClassName="hidden"
 						className="hover:bg-accent hover:text-accent-foreground border-none shadow-none"
 						value={{ after: params.periodAfter, before: params.periodBefore }}
-						handleChange={(value) => updateParams({ periodAfter: value.after ?? params.periodAfter, periodBefore: value.before ?? params.periodBefore })}
+						handleChange={updatePeriod}
 					/>
 				}
 			>

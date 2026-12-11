@@ -19,19 +19,26 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { niceDomain } from "@/lib/charts/geometry";
 import { getFinancialAccountBalanceType } from "@/lib/finances/financial-account-configuration";
 import { formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
-import { useFinancesCashFlow } from "@/lib/queries/finance-analytics";
+import { useFinancesCashFlowQuery } from "@/lib/queries/finance-analytics";
+import { parseAsNumberLiteral, useQueryState } from "nuqs";
 import { cn } from "@/lib/utils";
 import { FinancialAccountTypeOptions } from "@/utils/select-options";
 
-const HORIZON_OPTIONS = [30, 60, 90].map((days) => ({ value: days, label: `${days} dias` }));
+const HORIZON_DAYS = [30, 60, 90] as const;
+const HORIZON_OPTIONS = HORIZON_DAYS.map((days) => ({ value: days, label: `${days} dias` }));
 /** Cores da barra de participação por conta (na ordem de saldo). */
 const ACCOUNT_SHARE_COLORS = [FINANCE_COLORS.subtotal, FINANCE_COLORS.accent, "#e3b042", "#9a691e", "#7a5117", "#f5cf52"];
 const NEGATIVE_COLOR = "#b42318";
 
-type TCashFlowData = NonNullable<ReturnType<typeof useFinancesCashFlow>["data"]>;
+type TCashFlowData = NonNullable<ReturnType<typeof useFinancesCashFlowQuery>["data"]>;
 
 export default function CashFlowPage() {
-	const { data, isLoading, error, horizonDays, setHorizonDays } = useFinancesCashFlow({ initialHorizonDays: 90 });
+	// O horizonte vive na URL (`?horizonDays=`): a projeção vai num link e sobrevive ao recarregar.
+	const [horizonDays, setHorizonDays] = useQueryState(
+		"horizonDays",
+		parseAsNumberLiteral(HORIZON_DAYS).withDefault(90).withOptions({ history: "replace" }),
+	);
+	const { data, isLoading, error } = useFinancesCashFlowQuery({ horizonDays });
 	const projection = data?.projecao;
 
 	return (
