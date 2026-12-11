@@ -20,7 +20,7 @@ export const FiscalDocumentsFiltersSchema = z.object({
 		})
 		.optional()
 		.nullable(),
-	statusInterno: z
+	statuses: z
 		.string({
 			invalid_type_error: "Tipo inválido para status.",
 		})
@@ -28,7 +28,7 @@ export const FiscalDocumentsFiltersSchema = z.object({
 		.nullable()
 		.transform((v) => (v ? v.split(",").filter(Boolean) : []))
 		.pipe(z.array(FiscalDocumentLifecycleStatusEnum)),
-	tipos: z
+	types: z
 		.string({
 			invalid_type_error: "Tipo inválido para tipos de documento.",
 		})
@@ -36,7 +36,7 @@ export const FiscalDocumentsFiltersSchema = z.object({
 		.nullable()
 		.transform((v) => (v ? v.split(",").filter(Boolean) : []))
 		.pipe(z.array(FiscalDocumentTypeEnum)),
-	ambiente: FiscalDocumentEnvironmentEnum.optional().nullable(),
+	environment: FiscalDocumentEnvironmentEnum.optional().nullable(),
 	// Período sobre a data de emissão; rascunhos e erros, que nunca foram emitidos, caem pela data
 	// de criação (ver `fiscalDocumentReferenceDate`).
 	periodAfter: z
@@ -59,9 +59,9 @@ export type TFiscalDocumentsFilters = z.infer<typeof FiscalDocumentsFiltersSchem
 /** Os filtros já transformados, do lado do cliente (datas como `Date`, listas como array). */
 export type TFiscalDocumentsFiltersState = {
 	search: string;
-	statusInterno: TFiscalDocumentLifecycleStatusEnum[];
-	tipos: TFiscalDocumentTypeEnum[];
-	ambiente: TFiscalDocumentEnvironmentEnum | null;
+	statuses: TFiscalDocumentLifecycleStatusEnum[];
+	types: TFiscalDocumentTypeEnum[];
+	environment: TFiscalDocumentEnvironmentEnum | null;
 	periodAfter: Date | null;
 	periodBefore: Date | null;
 };
@@ -69,9 +69,9 @@ export type TFiscalDocumentsFiltersState = {
 export function buildFiscalDocumentsSearchParams(filters: Partial<TFiscalDocumentsFiltersState>) {
 	const searchParams = new URLSearchParams();
 	if (filters.search?.trim()) searchParams.set("search", filters.search.trim());
-	if (filters.statusInterno && filters.statusInterno.length > 0) searchParams.set("statusInterno", filters.statusInterno.join(","));
-	if (filters.tipos && filters.tipos.length > 0) searchParams.set("tipos", filters.tipos.join(","));
-	if (filters.ambiente) searchParams.set("ambiente", filters.ambiente);
+	if (filters.statuses && filters.statuses.length > 0) searchParams.set("statuses", filters.statuses.join(","));
+	if (filters.types && filters.types.length > 0) searchParams.set("types", filters.types.join(","));
+	if (filters.environment) searchParams.set("environment", filters.environment);
 	if (filters.periodAfter) searchParams.set("periodAfter", filters.periodAfter.toISOString());
 	if (filters.periodBefore) searchParams.set("periodBefore", filters.periodBefore.toISOString());
 	return searchParams;

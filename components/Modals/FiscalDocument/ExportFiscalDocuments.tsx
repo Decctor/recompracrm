@@ -31,8 +31,8 @@ export default function ExportFiscalDocuments({ filters, closeModal }: ExportFis
 	const [format, setFormat] = useState<TExportFormat>("XLSX");
 	// Nota de homologação no ZIP do contador é erro de verdade: sem ambiente escolhido na lista,
 	// a exportação parte de produção.
-	const [ambiente, setAmbiente] = useState<TFiscalDocumentEnvironmentEnum>(filters.ambiente ?? "PRODUCAO");
-	const exportFilters = useMemo(() => ({ ...filters, ambiente }), [filters, ambiente]);
+	const [environment, setEnvironment] = useState<TFiscalDocumentEnvironmentEnum>(filters.environment ?? "PRODUCAO");
+	const exportFilters = useMemo(() => ({ ...filters, environment }), [filters, environment]);
 
 	const spreadsheetExporter = useFiscalDocumentsExport({ filters: exportFilters });
 	const zipExporter = useFiscalDocumentAssetsZipExport({ filters: exportFilters, asset: format === "PDF" ? "pdf" : "xml" });
@@ -98,10 +98,10 @@ export default function ExportFiscalDocuments({ filters, closeModal }: ExportFis
 							<Button
 								key={option.value}
 								type="button"
-								variant={ambiente === option.value ? "default" : "ghost"}
+								variant={environment === option.value ? "default" : "ghost"}
 								size="fit"
 								className="px-2 py-1 text-xs rounded-lg"
-								onClick={() => setAmbiente(option.value)}
+								onClick={() => setEnvironment(option.value)}
 							>
 								{option.label}
 							</Button>

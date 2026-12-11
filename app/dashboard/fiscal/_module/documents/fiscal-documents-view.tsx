@@ -9,12 +9,13 @@ import { formatInteractiveDateRangeSummary, formatInteractiveOptionSummary } fro
 import { Input } from "@/components/ui/input";
 import ExportFiscalDocuments from "@/components/Modals/FiscalDocument/ExportFiscalDocuments";
 import { getErrorMessage } from "@/lib/errors";
+import { fiscalDocumentsParsers } from "@/lib/fiscal/documents-url-state";
 import { useFiscalDocuments, useFiscalPending, useFiscalSettings } from "@/lib/queries/fiscal";
 import { FISCAL_DOCUMENT_TYPE_LABELS } from "@/lib/sales/export-summaries";
 import type { TFiscalDocumentTypeEnum } from "@/schemas/enums";
 import { AlertTriangle, Calendar, FileSpreadsheet, FileText } from "lucide-react";
 import dayjs from "dayjs";
-import { useQueryState } from "nuqs";
+import { useQueryState, useQueryStates } from "nuqs";
 import { useState } from "react";
 import { FiscalDocumentCard } from "./components/fiscal-document-card";
 import type { TFiscalPermissions } from "./helpers/fiscal-document-action-state";
@@ -34,7 +35,9 @@ type FiscalDocumentsViewProps = {
  */
 export function FiscalDocumentsView({ permissions }: FiscalDocumentsViewProps) {
 	const [, setViewMode] = useQueryState("view");
-	const { data, isLoading, isError, isSuccess, error, filters, updateFilters } = useFiscalDocuments();
+	// Filtros na URL (`lib/fiscal/documents-url-state.ts`): o recorte vai num link e sobrevive ao recarregar.
+	const [filters, updateFilters] = useQueryStates(fiscalDocumentsParsers, { history: "replace" });
+	const { data, isLoading, isError, isSuccess, error } = useFiscalDocuments({ params: filters });
 	const { data: fiscalSettings } = useFiscalSettings({ enabled: permissions.configurar });
 	const { data: pending } = useFiscalPending();
 	const [exportModalIsOpen, setExportModalIsOpen] = useState(false);
@@ -66,7 +69,7 @@ export function FiscalDocumentsView({ permissions }: FiscalDocumentsViewProps) {
 				<Input
 					value={filters.search ?? ""}
 					placeholder="Pesquisar documento fiscal..."
-					onChange={(e) => updateFilters({ search: e.target.value })}
+					onChange={(e) => updateFilters({ search: e.target.value, page: 1 })}
 					className="grow rounded-xl"
 				/>
 				<Button variant="ghost" className="flex items-center gap-2" size="sm" onClick={() => setExportModalIsOpen(true)}>
@@ -104,15 +107,15 @@ export function FiscalDocumentsView({ permissions }: FiscalDocumentsViewProps) {
 							<FileText className="h-4 w-4" />
 							<InteractiveFilter.Label>TIPO</InteractiveFilter.Label>
 						</InteractiveFilter.Icon>
-						<InteractiveFilter.Value>{formatInteractiveOptionSummary(FISCAL_DOCUMENT_TYPE_OPTIONS, filters.tipos)}</InteractiveFilter.Value>
-						<InteractiveFilter.Clear onClear={() => updateFilters({ tipos: [], page: 1 })} />
+						<InteractiveFilter.Value>{formatInteractiveOptionSummary(FISCAL_DOCUMENT_TYPE_OPTIONS, filters.types)}</InteractiveFilter.Value>
+						<InteractiveFilter.Clear onClear={() => updateFilters({ types: [], page: 1 })} />
 					</InteractiveFilter.Trigger>
 					<InteractiveFilter.Content className="w-72 p-0">
 						<InteractiveFilter.MultiContent
 							options={FISCAL_DOCUMENT_TYPE_OPTIONS}
-							value={filters.tipos}
-							onChange={(tipos) => updateFilters({ tipos, page: 1 })}
-							onClear={() => updateFilters({ tipos: [], page: 1 })}
+							value={filters.types}
+							onChange={(types) => updateFilters({ types, page: 1 })}
+							onClear={() => updateFilters({ types: [], page: 1 })}
 							clearLabel="TODOS"
 						/>
 					</InteractiveFilter.Content>
@@ -120,14 +123,14 @@ export function FiscalDocumentsView({ permissions }: FiscalDocumentsViewProps) {
 			</div>
 			<div className="w-full flex items-center gap-1.5 flex-wrap">
 				{FISCAL_DOCUMENT_STATUS_FILTERS.map((filter) => {
-					const isActive = JSON.stringify(filters.statusInterno ?? []) === JSON.stringify(filter.statuses);
+					const isActive = JSON.stringify(filters.statuses) === JSON.stringify(filter.statuses);
 					return (
 						<Button
 							key={filter.label}
 							variant={isActive ? "default" : "ghost"}
 							size="fit"
 							className="px-2 py-1 text-xs rounded-lg"
-							onClick={() => updateFilters({ statusInterno: filter.statuses, page: 1 })}
+							onClick={() => updateFilters({ statuses: filter.statuses, page: 1 })}
 						>
 							{filter.label}
 						</Button>

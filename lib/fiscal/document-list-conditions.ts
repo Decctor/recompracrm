@@ -14,21 +14,15 @@ export const fiscalDocumentReferenceDate = sql`coalesce(${fiscalOutboundDocument
  * Condições da lista de documentos fiscais. Compartilhada pela listagem e pelas exportações, para
  * que os três recortes devolvam o mesmo conjunto.
  */
-export function buildFiscalDocumentsConditions({
-	organizationId,
-	filters,
-}: {
-	organizationId: string;
-	filters: Partial<TFiscalDocumentsFilters>;
-}) {
+export function buildFiscalDocumentsConditions({ organizationId, filters }: { organizationId: string; filters: Partial<TFiscalDocumentsFilters> }) {
 	const conditions: SQL[] = [eq(fiscalOutboundDocuments.organizacaoId, organizationId)];
 	const searchLike = filters.search?.trim() ? `%${filters.search.trim()}%` : null;
 	if (searchLike) {
 		conditions.push(sql`(${fiscalOutboundDocuments.referencia} ilike ${searchLike} or ${fiscalOutboundDocuments.chaveAcesso} ilike ${searchLike})`);
 	}
-	if (filters.statusInterno && filters.statusInterno.length > 0) conditions.push(inArray(fiscalOutboundDocuments.statusInterno, filters.statusInterno));
-	if (filters.tipos && filters.tipos.length > 0) conditions.push(inArray(fiscalOutboundDocuments.tipo, filters.tipos));
-	if (filters.ambiente) conditions.push(eq(fiscalOutboundDocuments.ambiente, filters.ambiente));
+	if (filters.statuses && filters.statuses.length > 0) conditions.push(inArray(fiscalOutboundDocuments.statusInterno, filters.statuses));
+	if (filters.types && filters.types.length > 0) conditions.push(inArray(fiscalOutboundDocuments.tipo, filters.types));
+	if (filters.environment) conditions.push(eq(fiscalOutboundDocuments.ambiente, filters.environment));
 	// SQL cru não passa pelo conversor da coluna: a data vai como ISO.
 	if (filters.periodAfter) conditions.push(sql`${fiscalDocumentReferenceDate} >= ${filters.periodAfter.toISOString()}`);
 	if (filters.periodBefore) conditions.push(sql`${fiscalDocumentReferenceDate} <= ${filters.periodBefore.toISOString()}`);

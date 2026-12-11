@@ -109,9 +109,9 @@ async function getFiscalDocumentsRoute(request: NextRequest) {
 		page: searchParams.get("page") ?? 1,
 		pageSize: searchParams.get("pageSize"),
 		search: searchParams.get("search") ?? undefined,
-		statusInterno: searchParams.get("statusInterno") ?? undefined,
-		tipos: searchParams.get("tipos") ?? undefined,
-		ambiente: searchParams.get("ambiente") ?? undefined,
+		statuses: searchParams.get("statuses") ?? undefined,
+		types: searchParams.get("types") ?? undefined,
+		environment: searchParams.get("environment") ?? undefined,
 		periodAfter: searchParams.get("periodAfter") ?? undefined,
 		periodBefore: searchParams.get("periodBefore") ?? undefined,
 	});

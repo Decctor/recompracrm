@@ -7,8 +7,6 @@ import type { TGetFiscalPendingOutput } from "@/app/api/fiscal/pending/route";
 import type { TGetFiscalTaxGroupsOutput } from "@/app/api/fiscal/tax-groups/route";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import axios from "axios";
-import { useState } from "react";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { buildFiscalDocumentsSearchParams, type TFiscalDocumentsFiltersState } from "../fiscal/document-filters";
 import { useDebounceMemo } from "../hooks/use-debounce";
 
@@ -52,32 +50,17 @@ async function fetchFiscalDocumentById({ documentId }: { documentId: string }) {
 	return result;
 }
 
-export function useFiscalDocuments() {
-	const [filters, setFilters] = useState<FiscalDocumentsFilters>({
-		page: 1,
-		pageSize: DEFAULT_PAGE_SIZE,
-		search: "",
-		statusInterno: [],
-		tipos: [],
-		ambiente: null,
-		periodAfter: null,
-		periodBefore: null,
-	});
-	function updateFilters(next: Partial<FiscalDocumentsFilters>) {
-		setFilters((prev) => ({ ...prev, ...next }));
-	}
-
-	const debounced = useDebounceMemo({ search: filters.search }, 500);
-	const finalFilters = { ...filters, ...debounced };
-	const queryKey = ["fiscal-documents", finalFilters];
+/** Documentos com os filtros recebidos (a aba os guarda na URL); a busca chega com debounce. */
+export function useFiscalDocuments({ params }: { params: FiscalDocumentsFilters }) {
+	const debounced = useDebounceMemo({ search: params.search }, 500);
+	const finalParams = { ...params, ...debounced };
+	const queryKey = ["fiscal-documents", finalParams];
 	return {
 		...useQuery({
 			queryKey,
-			queryFn: () => fetchFiscalDocuments({ ...finalFilters }),
+			queryFn: () => fetchFiscalDocuments({ ...finalParams }),
 		}),
 		queryKey,
-		filters,
-		updateFilters,
 	};
 }
 

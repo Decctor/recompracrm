@@ -32,7 +32,15 @@ const yearMonthFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: OPERATIO
 
 /** `NFCE/2026-09/{chave}.xml` — o mês é o de emissão, no fuso da operação. */
 function buildZipPath(
-	document: { id: string; tipo: string; serie: string | null; numero: string | null; chaveAcesso: string | null; dataEmissao: Date | null; dataInsercao: Date },
+	document: {
+		id: string;
+		tipo: string;
+		serie: string | null;
+		numero: string | null;
+		chaveAcesso: string | null;
+		dataEmissao: Date | null;
+		dataInsercao: Date;
+	},
 	asset: TFiscalAssetType,
 ) {
 	const yearMonth = yearMonthFormatter.format(document.dataEmissao ?? document.dataInsercao);
@@ -43,10 +51,10 @@ function buildZipPath(
  * Restringe os status pedidos aos que têm arquivo. Sem filtro de status, vale o conjunto todo;
  * com filtro que não cruza (ex.: só "ERRO"), a exportação é vazia — e não "tudo".
  */
-function resolveAssetStatuses(statusInterno: TFiscalDocumentsFilters["statusInterno"] | undefined) {
+function resolveAssetStatuses(statuses: TFiscalDocumentsFilters["statuses"] | undefined) {
 	const withAssets: readonly string[] = FISCAL_DOCUMENT_STATUSES_WITH_ASSETS;
-	if (!statusInterno || statusInterno.length === 0) return [...FISCAL_DOCUMENT_STATUSES_WITH_ASSETS];
-	return statusInterno.filter((status): status is (typeof FISCAL_DOCUMENT_STATUSES_WITH_ASSETS)[number] => withAssets.includes(status));
+	if (!statuses || statuses.length === 0) return [...FISCAL_DOCUMENT_STATUSES_WITH_ASSETS];
+	return statuses.filter((status): status is (typeof FISCAL_DOCUMENT_STATUSES_WITH_ASSETS)[number] => withAssets.includes(status));
 }
 
 export async function listFiscalDocumentAssetsForExport({
@@ -60,10 +68,10 @@ export async function listFiscalDocumentAssetsForExport({
 	asset: TFiscalAssetType;
 	page: number;
 }) {
-	const statuses = resolveAssetStatuses(filters.statusInterno);
+	const statuses = resolveAssetStatuses(filters.statuses);
 	if (statuses.length === 0) return { arquivos: [], documentsMatched: page === 1 ? 0 : null, totalPages: page === 1 ? 0 : null };
 
-	const where = and(...buildFiscalDocumentsConditions({ organizationId, filters: { ...filters, statusInterno: statuses } }));
+	const where = and(...buildFiscalDocumentsConditions({ organizationId, filters: { ...filters, statuses } }));
 	const [documentsPage, countResult] = await Promise.all([
 		db
 			.select({ id: fiscalOutboundDocuments.id })

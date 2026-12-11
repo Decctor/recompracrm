@@ -115,7 +115,7 @@ async function main() {
 	console.log(`Organização: ${organization.nome} (${organization.id})`);
 	console.log(`Período: ${periodAfter.toISOString()} → ${periodBefore.toISOString()} | arquivo: ${asset}`);
 
-	const filters = { search: null, statusInterno: [], tipos: [], ambiente: null, periodAfter, periodBefore };
+	const filters = { search: null, statuses: [], types: [], environment: null, periodAfter, periodBefore };
 	const fetchPage = (page: number) => listFiscalDocumentAssetsForExport({ organizationId: organization.id, filters, asset, page });
 
 	const output = createWriteStream(zipPath);
