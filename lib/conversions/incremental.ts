@@ -15,14 +15,16 @@ import { type SQL, sql } from "drizzle-orm";
  *    voltaria sem o contato — receita genuinamente nova.
  *  - ACELERACAO: comprou antes do ciclo. O ticket basal seria gasto de qualquer
  *    forma (antecipação ≠ receita nova), então só o uplift de cesta é totalmente
- *    incremental, mais uma fração do ticket esperado pela antecipação.
+ *    incremental, mais uma fração do que foi antecipado: a própria venda, limitada
+ *    ao ticket basal. Uma compra menor que o ticket antecipa só o que ela vale —
+ *    creditar a fração do ticket inteiro faria o incremental passar da venda.
  *  - REGULAR / ATRASADA: compra esperada/basal. Só o uplift de cesta conta;
  *    o ticket basal não é incremental.
  */
 
 /**
- * Fração do ticket basal creditada como incremental numa conversão do tipo
- * ACELERACAO, pela antecipação da compra. Antecipar uma compra não cria receita
+ * Fração do valor antecipado (menor entre a venda e o ticket basal) creditada
+ * como incremental numa conversão do tipo ACELERACAO, pela antecipação da compra. Antecipar uma compra não cria receita
  * nova no longo prazo (apenas a desloca no tempo), então creditamos parcialmente.
  */
 export const INCREMENTAL_ACCELERATION_FRACTION = 0.5;
@@ -36,14 +38,17 @@ const baselineTicketExpr = sql`COALESCE(${campaignConversions.clienteTicketMedio
 /** Valor cheio da venda (cai para a receita atribuída se vendaValor for nulo). */
 const fullSaleExpr = sql`COALESCE(${campaignConversions.vendaValor}, ${campaignConversions.atribuicaoReceita}, 0)`;
 
+/** Valor antecipado numa ACELERACAO: a venda, limitada ao ticket basal. */
+const acceleratedValueExpr = sql`LEAST(${fullSaleExpr}, ${baselineTicketExpr})`;
+
 /**
  * Expressão SQL (por linha) que calcula a receita incremental de uma conversão.
- * Use dentro de SUM()/agregações ou no SELECT por linha.
+ * Use dentro de SUM()/agregações ou no SELECT por linha. Nunca passa do valor da venda.
  */
 export const incrementalRevenueExpr: SQL<number> = sql<number>`
 	CASE
 		WHEN ${campaignConversions.tipoConversao} IN ('AQUISICAO', 'REATIVACAO') THEN ${fullSaleExpr}
-		WHEN ${campaignConversions.tipoConversao} = 'ACELERACAO' THEN ${basketUpliftExpr} + ${INCREMENTAL_ACCELERATION_FRACTION} * ${baselineTicketExpr}
+		WHEN ${campaignConversions.tipoConversao} = 'ACELERACAO' THEN ${basketUpliftExpr} + ${INCREMENTAL_ACCELERATION_FRACTION} * ${acceleratedValueExpr}
 		ELSE ${basketUpliftExpr}
 	END
 `;
