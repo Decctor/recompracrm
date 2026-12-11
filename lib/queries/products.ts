@@ -205,30 +205,19 @@ async function fetchProductStats(input: TGetProductStatsInput) {
 
 type UseProductStatsParams = {
 	productId: string;
-	initialFilters?: Partial<Omit<TGetProductStatsInput, "productId">>;
+	/** Estado de quem chama (a aba guarda na URL). */
+	params: Omit<TGetProductStatsInput, "productId">;
 	enabled?: boolean;
 };
-export function useProductStats({ productId, initialFilters, enabled = true }: UseProductStatsParams) {
-	const [filters, setFilters] = useState<Omit<TGetProductStatsInput, "productId">>({
-		periodAfter: initialFilters?.periodAfter || null,
-		periodBefore: initialFilters?.periodBefore || null,
-		sellerId: initialFilters?.sellerId || null,
-		partnerId: initialFilters?.partnerId || null,
-		integrationsIds: initialFilters?.integrationsIds || null,
-	});
-	function updateFilters(newFilters: Partial<Omit<TGetProductStatsInput, "productId">>) {
-		setFilters((prevFilters) => ({ ...prevFilters, ...newFilters }));
-	}
-	const debouncedFilters = useDebounceMemo(filters, 1000);
+export function useProductStats({ productId, params, enabled = true }: UseProductStatsParams) {
+	const queryKey = ["product-stats", productId, params];
 	return {
 		...useQuery({
-			queryKey: ["product-stats", productId, debouncedFilters],
-			queryFn: () => fetchProductStats({ productId, ...debouncedFilters }),
+			queryKey,
+			queryFn: () => fetchProductStats({ productId, ...params }),
 			enabled,
 		}),
-		queryKey: ["product-stats", productId, debouncedFilters],
-		filters,
-		updateFilters,
+		queryKey,
 	};
 }
 

@@ -1,5 +1,4 @@
 ﻿"use client";
-import { toFullDayRange } from "@/lib/period-presets";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
@@ -10,6 +9,8 @@ import { InteractiveFilter, type InteractiveFilterOption } from "@/components/ui
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { getErrorMessage } from "@/lib/errors";
 import { getExcelFromJSON } from "@/lib/excel-utils";
+import { useClearableMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
+import type { TClearableMonthPeriod } from "@/lib/period-url-state";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
 import { formatInteractiveDateRangeSummary, formatInteractiveOptionSummary } from "@/components/ui/interactive-filter-formatting";
 import { useProductGraph, useProductStats } from "@/lib/queries/products";
@@ -18,7 +19,6 @@ import { cn } from "@/lib/utils";
 import { isValidNumber } from "@/lib/validation";
 import type { TGetProductGraphOutput } from "@/app/api/products/graph/route";
 import type { TGetProductStatsOutput } from "@/app/api/products/stats/route";
-import dayjs from "dayjs";
 import {
 	BadgeDollarSign,
 	Calendar,
@@ -34,9 +34,18 @@ import {
 	UserRound,
 	Users,
 } from "lucide-react";
-import { useState } from "react";
+import { parseAsArrayOf, parseAsString, useQueryStates } from "nuqs";
+import { useMemo, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
+
+/** Filtros de venda da aba na URL; as chaves são as do input de `/api/products/stats`. */
+const productStatsSalesFiltersParsers = {
+	sellerId: parseAsString,
+	partnerId: parseAsString,
+	integrationsIds: parseAsArrayOf(parseAsString),
+};
+type TProductStatsSalesFilters = { sellerId: string | null; partnerId: string | null; integrationsIds: string[] | null };
 
 type ProductStatsTabProps = {
 	productId: string;
@@ -46,29 +55,30 @@ type ProductStatsTabProps = {
 };
 
 export default function ProductStatsTab({ productId, enabled = true, canViewCosts }: ProductStatsTabProps) {
-	const {
-		data: stats,
-		isLoading,
-		isError,
-		isSuccess,
-		error,
-		filters,
-		updateFilters,
-	} = useProductStats({
-		productId,
-		enabled,
-		initialFilters: {
-			periodAfter: dayjs().startOf("month").toISOString(),
-			periodBefore: dayjs().endOf("month").toISOString(),
-			sellerId: null,
-			partnerId: null,
-			integrationsIds: null,
-		},
-	});
+	const { params: period, updatePeriod } = useClearableMonthPeriodUrlState();
+	const [salesFilters, setSalesFilters] = useQueryStates(productStatsSalesFiltersParsers, { history: "replace" });
+	const filters = useMemo(
+		() => ({
+			periodAfter: period.periodAfter?.toISOString() ?? null,
+			periodBefore: period.periodBefore?.toISOString() ?? null,
+			sellerId: salesFilters.sellerId,
+			partnerId: salesFilters.partnerId,
+			integrationsIds: salesFilters.integrationsIds,
+		}),
+		[period, salesFilters],
+	);
+	const updateSalesFilters = (changes: Partial<TProductStatsSalesFilters>) =>
+		void setSalesFilters({
+			...changes,
+			// Lista vazia é o mesmo que nenhum filtro: some da URL em vez de virar `?integrationsIds=`.
+			...(changes.integrationsIds !== undefined ? { integrationsIds: changes.integrationsIds?.length ? changes.integrationsIds : null } : {}),
+		});
+
+	const { data: stats, isLoading, isError, isSuccess, error } = useProductStats({ productId, enabled, params: filters });
 
 	return (
 		<div className="w-full h-full flex flex-col gap-3">
-			<ProductInlineFilters filters={filters} updateFilters={updateFilters} />
+			<ProductInlineFilters period={period} updatePeriod={updatePeriod} filters={salesFilters} updateFilters={updateSalesFilters} />
 			{isLoading ? <LoadingComponent /> : null}
 			{isError ? <ErrorComponent msg={getErrorMessage(error)} /> : null}
 			{isSuccess && stats ? (
@@ -211,17 +221,15 @@ export default function ProductStatsTab({ productId, enabled = true, canViewCost
 }
 
 type ProductInlineFiltersProps = {
-	filters: {
-		periodAfter?: string | null | undefined;
-		periodBefore?: string | null | undefined;
-		sellerId?: string | null | undefined;
-		partnerId?: string | null | undefined;
-		integrationsIds?: string[] | null | undefined;
-	};
-	updateFilters: (filters: Partial<ProductInlineFiltersProps["filters"]>) => void;
+	/** Sem datas = todo o histórico. */
+	period: TClearableMonthPeriod;
+	/** `null` limpa o período. */
+	updatePeriod: (value: { after?: Date; before?: Date } | null) => void;
+	filters: TProductStatsSalesFilters;
+	updateFilters: (filters: Partial<TProductStatsSalesFilters>) => void;
 };
 
-function ProductInlineFilters({ filters, updateFilters }: ProductInlineFiltersProps) {
+function ProductInlineFilters({ period, updatePeriod, filters, updateFilters }: ProductInlineFiltersProps) {
 	const { data: filterOptions } = useSaleQueryFilterOptions();
 	const integrationOptions = buildSalesIntegrationFilterOptions(filterOptions?.integrations);
 	const sellerOptions = (filterOptions?.sellers ?? []) as InteractiveFilterOption<string>[];
@@ -238,21 +246,13 @@ function ProductInlineFilters({ filters, updateFilters }: ProductInlineFiltersPr
 						<Calendar className="h-4 w-4" />
 						<InteractiveFilter.Label>PERÍODO</InteractiveFilter.Label>
 					</InteractiveFilter.Icon>
-					<InteractiveFilter.Value>{formatInteractiveDateRangeSummary(filters.periodAfter, filters.periodBefore)}</InteractiveFilter.Value>
-					<InteractiveFilter.Clear onClear={() => updateFilters({ periodAfter: null, periodBefore: null })} />
+					<InteractiveFilter.Value>{formatInteractiveDateRangeSummary(period.periodAfter, period.periodBefore)}</InteractiveFilter.Value>
+					<InteractiveFilter.Clear onClear={() => updatePeriod(null)} />
 				</InteractiveFilter.Trigger>
 				<InteractiveFilter.Content className="w-auto p-0">
 					<InteractiveFilter.DateRangeContent
-						value={{
-							from: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
-							to: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
-						}}
-						onChange={(period) =>
-							updateFilters({
-								periodAfter: toFullDayRange(period).from?.toISOString() ?? null,
-								periodBefore: toFullDayRange(period).to?.toISOString() ?? null,
-							})
-						}
+						value={{ from: period.periodAfter ?? undefined, to: period.periodBefore ?? undefined }}
+						onChange={(range) => updatePeriod(range?.from ? { after: range.from, before: range.to ?? range.from } : null)}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>
