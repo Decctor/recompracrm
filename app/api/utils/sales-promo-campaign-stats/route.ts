@@ -8,6 +8,7 @@ import { and, count, desc, eq, gte, inArray, lte, sql, sum } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 // Input Schema
 const GetCampaignStatsInputSchema = z.object({
@@ -102,7 +103,7 @@ async function getCampaignStats({ input, session }: { input: TGetCampaignStatsIn
 	};
 
 	const periodStart = dayjs(campaignData.dados.periodoEstatistico.inicio).toDate();
-	const periodEnd = dayjs(campaignData.dados.periodoEstatistico.fim).endOf("day").toDate();
+	const periodEnd = endOfOperationDay(campaignData.dados.periodoEstatistico.fim);
 
 	// Calculate total sales
 	const totalSalesResult = await db

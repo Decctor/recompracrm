@@ -6,12 +6,12 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createSimplifiedSearchCondition } from "@/lib/search";
 import { db } from "@/services/drizzle";
 import { campaignConversions, clients } from "@/services/drizzle/schema";
-import dayjs from "dayjs";
 import { and, asc, count, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
 import { DEFAULT_PAGE_SIZE, pageSizeInputSchema } from "@/lib/pagination";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";
 
 const conversionTypeFilterSchema = z.enum(["AQUISICAO", "REATIVACAO", "ACELERACAO", "REGULAR", "ATRASADA"]);
 const conversionBenefitFilterSchema = z.enum(["CUPOM_CAMPANHA", "CASHBACK"]);
@@ -42,12 +42,12 @@ const GetCampaignConversionsInputSchema = z.object({
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).startOf("day").toDate() : undefined)),
+		.transform((v) => (v ? startOfOperationDay(v) : undefined)),
 	periodBefore: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).endOf("day").toDate() : undefined)),
+		.transform((v) => (v ? endOfOperationDay(v) : undefined)),
 });
 export type TGetCampaignConversionsInput = z.infer<typeof GetCampaignConversionsInputSchema>;
 

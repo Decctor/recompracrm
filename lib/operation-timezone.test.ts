@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { formatDateTimeInOperationTimezone, inOperationTimezone, localDayKey, OPERATION_TIMEZONE } from "./operation-timezone";
+import {
+	endOfOperationDay,
+	formatDateTimeInOperationTimezone,
+	inOperationTimezone,
+	localDayKey,
+	OPERATION_TIMEZONE,
+	startOfOperationDay,
+} from "./operation-timezone";
 
 /**
  * O contrato destas expressões é textual, não semântico.
@@ -81,4 +88,33 @@ test("entrada ausente ou inválida não imprime lixo", () => {
 	assert.equal(formatDateTimeInOperationTimezone(null), null);
 	assert.equal(formatDateTimeInOperationTimezone(undefined), null);
 	assert.equal(formatDateTimeInOperationTimezone("data qualquer"), null);
+});
+
+/**
+ * O navegador manda o período já fechado no dia local. O servidor (UTC no Vercel) fazia
+ * `dayjs(before).endOf("day")` e esticava o filtro até 20:59 do dia seguinte em São Paulo: na
+ * Congelatte, cada dia filtrado sozinho trazia quase o dia seguinte inteiro (155 unidades somadas
+ * dia a dia de um item que vendeu 79 nos três dias). Os asserts usam instantes UTC, então valem com
+ * o processo em qualquer fuso — rode também com TZ=UTC.
+ */
+test("o fim do dia vindo do navegador continua no mesmo dia da operação", () => {
+	// 07/12 23:59:59.999 em São Paulo.
+	assert.equal(endOfOperationDay("2026-12-08T02:59:59.999Z").toISOString(), "2026-12-08T02:59:59.999Z");
+	assert.equal(endOfOperationDay(new Date("2026-12-08T02:59:59.999Z")).toISOString(), "2026-12-08T02:59:59.999Z");
+});
+
+test("o início do dia vindo do navegador continua na meia-noite local", () => {
+	assert.equal(startOfOperationDay("2026-12-07T03:00:00.000Z").toISOString(), "2026-12-07T03:00:00.000Z");
+});
+
+test("um instante da noite fecha o dia local, não o dia UTC", () => {
+	// 07/12 22:00 em São Paulo já é 08/12 em UTC.
+	assert.equal(startOfOperationDay("2026-12-08T01:00:00Z").toISOString(), "2026-12-07T03:00:00.000Z");
+	assert.equal(endOfOperationDay("2026-12-08T01:00:00Z").toISOString(), "2026-12-08T02:59:59.999Z");
+});
+
+test("data sem hora é o dia do calendário da operação", () => {
+	// "2026-12-07" é o dia 7 em São Paulo, não a meia-noite UTC (que ainda é dia 6 lá).
+	assert.equal(startOfOperationDay("2026-12-07").toISOString(), "2026-12-07T03:00:00.000Z");
+	assert.equal(endOfOperationDay("2026-12-07").toISOString(), "2026-12-08T02:59:59.999Z");
 });

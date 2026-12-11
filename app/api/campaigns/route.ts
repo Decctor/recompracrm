@@ -385,7 +385,7 @@ const GetCampaignsInputSchema = z.object({
 		})
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).startOf("day").toDate() : null)),
+		.transform((v) => (v ? startOfOperationDay(v) : null)),
 	statsPeriodBefore: z
 		.string({
 			required_error: "Período final das estatísticas não informado.",
@@ -393,7 +393,7 @@ const GetCampaignsInputSchema = z.object({
 		})
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).endOf("day").toDate() : null)),
+		.transform((v) => (v ? endOfOperationDay(v) : null)),
 });
 export type TGetCampaignsInput = z.infer<typeof GetCampaignsInputSchema>;
 
@@ -753,3 +753,4 @@ export const PUT = appApiHandler({
 import { updateJourneyProgress } from "@/lib/onboarding/progress";
 import { getJourney } from "@/lib/onboarding/progress";
 import { reconcileOnboardingCampaigns } from "@/lib/onboarding/reconcile";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";

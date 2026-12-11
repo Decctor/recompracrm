@@ -11,18 +11,19 @@ import { and, asc, count, eq, gte, inArray, lte, sum } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";
 
 const GetCampaignStatsOverallInputSchema = z.object({
 	startDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).startOf("day").toDate() : undefined)),
+		.transform((v) => (v ? startOfOperationDay(v) : undefined)),
 	endDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).endOf("day").toDate() : undefined)),
+		.transform((v) => (v ? endOfOperationDay(v) : undefined)),
 });
 export type TGetCampaignStatsOverallInput = z.infer<typeof GetCampaignStatsOverallInputSchema>;
 

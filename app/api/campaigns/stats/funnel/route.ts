@@ -10,18 +10,19 @@ import { and, asc, count, eq, gte, inArray, lte } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";
 
 const GetCampaignFunnelInputSchema = z.object({
 	startDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).startOf("day").toDate() : undefined)),
+		.transform((v) => (v ? startOfOperationDay(v) : undefined)),
 	endDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).endOf("day").toDate() : undefined)),
+		.transform((v) => (v ? endOfOperationDay(v) : undefined)),
 });
 export type TGetCampaignFunnelInput = z.infer<typeof GetCampaignFunnelInputSchema>;
 async function getCampaignFunnel({ input, session }: { input: TGetCampaignFunnelInput; session: TAuthUserSession }) {

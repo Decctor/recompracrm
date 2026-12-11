@@ -1,3 +1,4 @@
+import { toOperationDay } from "@/lib/operation-timezone";
 import { getProductsRanking } from "@/lib/products/ranking";
 import dayjs from "dayjs";
 import z from "zod";
@@ -49,7 +50,7 @@ export const productPerformanceTool = defineAgentTool({
 		// antes" é o que qualquer pessoa quer dizer com "comparado ao período anterior", e deixar
 		// o modelo escolher produziria comparações diferentes a cada chamada.
 		const durationDays = Math.max(dayjs(periodo.before).diff(dayjs(periodo.after), "days"), 1);
-		const comparingBefore = dayjs(periodo.after).subtract(1, "day").endOf("day");
+		const comparingBefore = toOperationDay(dayjs(periodo.after).subtract(1, "day")).endOf("day");
 		const comparingAfter = comparingBefore.subtract(durationDays, "days").startOf("day");
 
 		const result = await getProductsRanking({

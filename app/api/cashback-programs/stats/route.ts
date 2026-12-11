@@ -10,6 +10,7 @@ import { and, count, countDistinct, eq, gte, isNull, lt, lte, sql, sum } from "d
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 const CashbackProgramStatsInputSchema = z.object({
 	period: PeriodQueryParamSchema,
@@ -124,18 +125,12 @@ function sumSalesWithRedemptionValue(params: { orgId: string; after: Date; befor
 	return db.select({ total: sum(perSale.vendaValor) }).from(perSale);
 }
 
-async function getCashbackProgramStats({
-	input,
-	session,
-}: {
-	input: TCashbackProgramStatsInput;
-	session: TAuthUserSession;
-}): Promise<GetResponse> {
+async function getCashbackProgramStats({ input, session }: { input: TCashbackProgramStatsInput; session: TAuthUserSession }): Promise<GetResponse> {
 	const userOrgId = session.membership?.organizacao.id;
 	if (!userOrgId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 
 	const ajustedAfter = dayjs(input.period.after).toDate();
-	const ajustedBefore = dayjs(input.period.before).endOf("day").toDate();
+	const ajustedBefore = endOfOperationDay(input.period.before);
 
 	// Calculate current period stats
 	const [generatedResult, rescuedResult, expiredResult, participantsResult, newParticipantsResult] = await Promise.all([
@@ -302,7 +297,7 @@ async function getCashbackProgramStats({
 	// Calculate previous period stats
 	const dateDiff = dayjs(input.period.before).diff(dayjs(input.period.after), "days");
 	const previousPeriodAfter = dayjs(input.period.after).subtract(dateDiff, "days").toDate();
-	const previousPeriodBefore = dayjs(input.period.before).subtract(dateDiff, "days").endOf("day").toDate();
+	const previousPeriodBefore = endOfOperationDay(dayjs(input.period.before).subtract(dateDiff, "days"));
 
 	const [prevGeneratedResult, prevRescuedResult, prevExpiredResult, prevParticipantsResult, prevNewParticipantsResult] = await Promise.all([
 		// Previous total cashback generated
@@ -534,7 +529,8 @@ export type TCashbackProgramStatsOutput = Awaited<ReturnType<typeof getCashbackP
 const getCashbackProgramStatsRoute = async (request: NextRequest) => {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
-	if (!canViewCashback(session.membership?.permissoes)) throw new createHttpError.Forbidden("Você não possui permissão para visualizar o programa de cashback.");
+	if (!canViewCashback(session.membership?.permissoes))
+		throw new createHttpError.Forbidden("Você não possui permissão para visualizar o programa de cashback.");
 	const payload = await request.json();
 	const input = CashbackProgramStatsInputSchema.parse(payload);
 	const result = await getCashbackProgramStats({ input, session });

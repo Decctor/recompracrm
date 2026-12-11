@@ -8,6 +8,7 @@ import dayjs from "dayjs";
 import { and, count, countDistinct, eq, gte, inArray, isNotNull, lte, or, sql, sum } from "drizzle-orm";
 import createHttpError from "http-errors";
 import z from "zod";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 const GetSellersOverallStatsInputSchema = z.object({
 	periodAfter: z
@@ -57,7 +58,7 @@ type GetOverallSaleGoalProps = {
 };
 async function getOverallSaleGoal({ after, before, organizacaoId }: GetOverallSaleGoalProps) {
 	const ajustedAfter = dayjs(after).toDate();
-	const ajustedBefore = dayjs(before).endOf("day").toDate();
+	const ajustedBefore = endOfOperationDay(before);
 	try {
 		const goals = await db.query.goals.findMany({
 			where: (fields, { and, or, gte, lte, eq }) =>

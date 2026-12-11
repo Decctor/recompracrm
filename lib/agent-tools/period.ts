@@ -1,5 +1,6 @@
 import dayjs from "dayjs";
 import z from "zod";
+import { OPERATION_TIMEZONE, toOperationDay } from "@/lib/operation-timezone";
 
 /**
  * Período padrão quando o modelo não informa um.
@@ -32,12 +33,16 @@ export type TResolvedPeriod = {
 /**
  * `fim` sempre fecha no fim do dia: o modelo escreve "até 31/03" querendo dizer o dia 31 inteiro,
  * e um `2026-03-31T00:00:00` cortaria fora um dia inteiro de vendas sem nenhum aviso.
+ *
+ * Os dias são os do calendário da operação (`toOperationDay`), não os do processo: no Vercel, em
+ * UTC, "31/03" virava 31/03 00:00 UTC, que em São Paulo ainda é 30/03 21h.
  */
 export function resolvePeriod(period: TPeriodInput): TResolvedPeriod {
-	const rawEnd = period?.fim ? dayjs(period.fim) : dayjs();
-	const end = rawEnd.isValid() ? rawEnd.endOf("day") : dayjs().endOf("day");
+	const today = dayjs().tz(OPERATION_TIMEZONE);
+	const rawEnd = period?.fim ? toOperationDay(period.fim) : today;
+	const end = rawEnd.isValid() ? rawEnd.endOf("day") : today.endOf("day");
 
-	const rawStart = period?.inicio ? dayjs(period.inicio) : end.subtract(DEFAULT_PERIOD_DAYS, "days");
+	const rawStart = period?.inicio ? toOperationDay(period.inicio) : end.subtract(DEFAULT_PERIOD_DAYS, "days");
 	const start = (rawStart.isValid() ? rawStart : end.subtract(DEFAULT_PERIOD_DAYS, "days")).startOf("day");
 
 	// Intervalo invertido é erro de digitação do modelo, não intenção: normaliza em vez de

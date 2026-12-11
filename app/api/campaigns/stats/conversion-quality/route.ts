@@ -10,18 +10,19 @@ import { and, avg, count, eq, gte, isNotNull, lte, sql, sum } from "drizzle-orm"
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";
 
 const GetConversionQualityInputSchema = z.object({
 	startDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).startOf("day").toDate() : undefined)),
+		.transform((v) => (v ? startOfOperationDay(v) : undefined)),
 	endDate: z
 		.string()
 		.optional()
 		.nullable()
-		.transform((v) => (v ? dayjs(v).endOf("day").toDate() : undefined)),
+		.transform((v) => (v ? endOfOperationDay(v) : undefined)),
 	campanhaId: z.string().optional().nullable(),
 });
 export type TGetConversionQualityInput = z.infer<typeof GetConversionQualityInputSchema>;
@@ -30,8 +31,8 @@ async function getConversionQuality({ input, session }: { input: TGetConversionQ
 	const userOrgId = session.membership?.organizacao.id;
 	if (!userOrgId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 
-	const startDate = input.startDate ?? dayjs().subtract(30, "day").startOf("day").toDate();
-	const endDate = input.endDate ?? dayjs().endOf("day").toDate();
+	const startDate = input.startDate ?? startOfOperationDay(dayjs().subtract(30, "day"));
+	const endDate = input.endDate ?? endOfOperationDay(new Date());
 
 	// Build base conditions
 	const baseConditions = [

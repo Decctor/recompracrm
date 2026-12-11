@@ -4,7 +4,7 @@ import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { getSalesIntegrationCondition } from "@/lib/sales/integration-filter";
 import { getChartBuckets, shiftChartBuckets, type TChartBucket } from "@/lib/charts/period-buckets";
 import { chartBucketPositionSql } from "@/lib/charts/period-buckets-sql";
-import { OPERATION_TIMEZONE } from "@/lib/operation-timezone";
+import { endOfOperationDay, startOfOperationDay } from "@/lib/operation-timezone";
 import { resolveGoalShareForWindow } from "@/lib/goals/pacing";
 import { buildOrganizationPacingCurve } from "@/lib/goals/resolve-active-goal-pacing";
 import { assertSellersIdsWithinResultsScope } from "@/lib/permissions/results-scope";
@@ -132,8 +132,7 @@ type GetSalesGroupedParams = {
 };
 async function getSalesGrouped({ filters, organizacaoId, buckets }: GetSalesGroupedParams) {
 	const ajustedAfter = filters.period.after ? dayjs(filters.period.after).toDate() : null;
-	// Fim do dia em São Paulo — no fuso do servidor (UTC) o "fim do dia" avançava 21h no dia seguinte.
-	const ajustedBefore = filters.period.before ? dayjs(filters.period.before).tz(OPERATION_TIMEZONE).endOf("day").toDate() : null;
+	const ajustedBefore = filters.period.before ? endOfOperationDay(filters.period.before) : null;
 	try {
 		const conditions = [eq(sales.organizacaoId, organizacaoId), eq(sales.statusVenda, "CONFIRMADA")];
 		if (ajustedAfter) conditions.push(gte(sales.dataVenda, ajustedAfter));
@@ -195,7 +194,7 @@ type GetSalesGoalProps = {
  * fim caísse dentro dela, então uma meta trimestral desaparecia ao filtrar um mês do meio.
  */
 async function getSalesGoal({ after, before, organizacaoId }: GetSalesGoalProps) {
-	const janela = { inicio: dayjs(after).startOf("day").toDate(), fim: dayjs(before).endOf("day").toDate() };
+	const janela = { inicio: startOfOperationDay(after), fim: endOfOperationDay(before) };
 
 	const applicableGoals = await db.query.goals.findMany({
 		where: (fields, { and, eq, gte, lte }) =>

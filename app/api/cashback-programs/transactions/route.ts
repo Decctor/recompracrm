@@ -6,11 +6,11 @@ import type { TAuthUserSession } from "@/lib/authentication/types";
 import { createSimplifiedSearchCondition } from "@/lib/search";
 import { db } from "@/services/drizzle";
 import { cashbackProgramPrizes, cashbackProgramTransactions, clients, products, sellers } from "@/services/drizzle/schema";
-import dayjs from "dayjs";
 import { and, count, desc, eq, gte, inArray, lte, or } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 const GetCashbackProgramTransactionsInputSchema = z.object({
 	page: z
@@ -90,7 +90,7 @@ async function getCashbackProgramTransactions({ input, session }: { input: TGetC
 
 	const conditions = [eq(cashbackProgramTransactions.organizacaoId, organizationId)];
 	if (input.periodAfter) conditions.push(gte(cashbackProgramTransactions.dataInsercao, input.periodAfter));
-	if (input.periodBefore) conditions.push(lte(cashbackProgramTransactions.dataInsercao, dayjs(input.periodBefore).endOf("day").toDate()));
+	if (input.periodBefore) conditions.push(lte(cashbackProgramTransactions.dataInsercao, endOfOperationDay(input.periodBefore)));
 	if (input.types.length > 0) conditions.push(inArray(cashbackProgramTransactions.tipo, input.types));
 	if (input.clientId) conditions.push(eq(cashbackProgramTransactions.clienteId, input.clientId));
 	if (input.operatorSellerIds.length > 0) conditions.push(inArray(cashbackProgramTransactions.operadorVendedorId, input.operatorSellerIds));

@@ -5,6 +5,7 @@ import { db } from "@/services/drizzle";
 import { clients, saleItems, sales } from "@/services/drizzle/schema";
 import dayjs from "dayjs";
 import { type SQL, and, count, eq, exists, gte, inArray, isNull, lt, lte, notInArray, sum } from "drizzle-orm";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 /**
  * Agregações de resultado comercial do período, extraídas de `app/api/stats/sales-overall/route.ts`
@@ -71,7 +72,7 @@ type GetOverallSaleGoalProps = {
 };
 export async function getOverallSaleGoal({ after, before, organizacaoId }: GetOverallSaleGoalProps) {
 	const ajustedAfter = dayjs(after).toDate();
-	const ajustedBefore = dayjs(before).endOf("day").toDate();
+	const ajustedBefore = endOfOperationDay(before);
 	try {
 		const goals = await db.query.goals.findMany({
 			where: (fields, { and, or, gte, lte, eq }) =>

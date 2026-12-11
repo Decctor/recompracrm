@@ -12,12 +12,13 @@ import dayjs from "dayjs";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import type { z } from "zod";
+import { endOfOperationDay } from "@/lib/operation-timezone";
 
 export type TGetClientsExportationInput = z.infer<typeof ClientSearchQueryParams>;
 async function fetchClientExportation(req: PagesRouteRequest, userOrgId: string) {
 	const filters = ClientSearchQueryParams.parse(req.body);
 	const ajustedAfter = filters.period.after ? dayjs(filters.period.after).toDate() : null;
-	const ajustedBefore = filters.period.before ? dayjs(filters.period.before).endOf("day").toDate() : null;
+	const ajustedBefore = filters.period.before ? endOfOperationDay(filters.period.before) : null;
 
 	const utilsRFMReturn = await db.query.utils.findFirst({
 		// Sem o filtro de organização, a primeira matriz RFM do banco (de qualquer organização) era usada.

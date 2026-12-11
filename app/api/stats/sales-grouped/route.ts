@@ -1,7 +1,7 @@
 import { appApiHandler } from "@/lib/app-api";
 import { runPagesRouteHandler, type PagesRouteHandler, type PagesRouteRequest, type PagesRouteResponse } from "@/lib/pages-route-compat";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
-import { inOperationTimezone } from "@/lib/operation-timezone";
+import { endOfOperationDay, inOperationTimezone } from "@/lib/operation-timezone";
 import { assertSellersIdsWithinResultsScope } from "@/lib/permissions/results-scope";
 import { getSalesIntegrationCondition } from "@/lib/sales/integration-filter";
 import { SalesGeneralStatsFiltersSchema, type TSaleStatsGeneralQueryParams } from "@/schemas/query-params-utils";
@@ -159,7 +159,6 @@ const getSalesGroupedStatsRoute: PagesRouteHandler<GetResponse> = async (req, re
 			})),
 		},
 	});
-
 };
 
 const routeHandlers = {
@@ -181,7 +180,7 @@ type GetSalesParams = {
 
 async function getSalesGroupedStats({ filters, organizacaoId }: GetSalesParams) {
 	const ajustedAfter = filters.period.after ? dayjs(filters.period.after).toDate() : null;
-	const ajustedBefore = filters.period.before ? dayjs(filters.period.before).endOf("day").toDate() : null;
+	const ajustedBefore = filters.period.before ? endOfOperationDay(filters.period.before) : null;
 
 	const conditions = [eq(sales.organizacaoId, organizacaoId), eq(sales.statusVenda, "CONFIRMADA")];
 

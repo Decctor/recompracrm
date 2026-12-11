@@ -1,4 +1,10 @@
+import dayjs, { type Dayjs } from "dayjs";
+import timezone from "dayjs/plugin/timezone";
+import utc from "dayjs/plugin/utc";
 import { sql, type SQL } from "drizzle-orm";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 /**
  * Fuso da operação para agregações por dia, dia da semana e hora.
@@ -8,6 +14,35 @@ import { sql, type SQL } from "drizzle-orm";
  * coluna está gravada.
  */
 export const OPERATION_TIMEZONE = "America/Sao_Paulo";
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Um instante lido no calendário da operação.
+ *
+ * `dayjs(x).endOf("day")` no servidor fecha o dia no fuso do processo, e o Vercel roda em UTC. O
+ * navegador manda o fim do período já como fim do dia local (07/12 23:59 em São Paulo é
+ * `2026-12-08T02:59Z`); o `endOf("day")` em UTC empurrava isso para 08/12 23:59 UTC, 20:59 em São
+ * Paulo. Cada filtro de um dia pegava quase o dia seguinte inteiro: na Congelatte, três dias
+ * filtrados um a um somavam 155 unidades de um item que vendeu 79, e os três juntos davam 115.
+ *
+ * Data sem hora (`YYYY-MM-DD`, o que um modelo escreve nas ferramentas de agente) é o dia do
+ * calendário da operação, não a meia-noite UTC — que em São Paulo ainda é o dia anterior.
+ */
+export function toOperationDay(value: string | Date | Dayjs): Dayjs {
+	if (typeof value === "string" && DATE_ONLY_PATTERN.test(value)) return dayjs.tz(value, OPERATION_TIMEZONE);
+	return dayjs(value).tz(OPERATION_TIMEZONE);
+}
+
+/** Meia-noite do dia da operação que contém `value`. */
+export function startOfOperationDay(value: string | Date | Dayjs): Date {
+	return toOperationDay(value).startOf("day").toDate();
+}
+
+/** Último instante do dia da operação que contém `value`. Use em todo `before` de período. */
+export function endOfOperationDay(value: string | Date | Dayjs): Date {
+	return toOperationDay(value).endOf("day").toDate();
+}
 
 /**
  * O fuso como **literal** SQL, nunca como parâmetro vinculado.
