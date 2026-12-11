@@ -6,6 +6,7 @@ import BlingLogo from "@/utils/images/integrations/bling-logo.png";
 import NuvemshopLogo from "@/utils/images/integrations/nuvemshop-logo.png";
 import { Plug, Store } from "lucide-react";
 import Image, { type StaticImageData } from "next/image";
+import { useState } from "react";
 import { ChoiceList } from "../shared/ChoiceList";
 import { ReadinessPill } from "../shared/ReadinessPill";
 
@@ -15,6 +16,11 @@ type DataSourceStageProps = {
 	mode: TDataSourceMode | null;
 	onChangeMode: (mode: TDataSourceMode) => void;
 	readiness: TOnboardingReadiness | null;
+	/**
+	 * Antes de sair para o OAuth: a escolha só seria salva no "Continuar", e a volta do Bling ou da
+	 * Nuvemshop recarrega a página — sem isto, a loja voltava com a escolha em branco.
+	 */
+	onBeforeConnect?: () => Promise<void>;
 };
 
 const OAUTH_INTEGRATIONS: { key: string; nome: string; descricao: string; logo: StaticImageData; authUrl: string }[] = [
@@ -36,8 +42,15 @@ const OAUTH_INTEGRATIONS: { key: string; nome: string; descricao: string; logo: 
 
 const INTEGRATION_STATUS_LABEL = { CONECTADO: "Conectada", EXPIRADO: "Expirada", ERRO: "Com erro" } as const;
 
-export function DataSourceStage({ mode, onChangeMode, readiness }: DataSourceStageProps) {
+export function DataSourceStage({ mode, onChangeMode, readiness, onBeforeConnect }: DataSourceStageProps) {
 	const integrations = readiness?.fonteDados.integracoes ?? [];
+	const [connectingKey, setConnectingKey] = useState<string | null>(null);
+
+	async function connect(integration: (typeof OAUTH_INTEGRATIONS)[number]) {
+		setConnectingKey(integration.key);
+		await onBeforeConnect?.();
+		window.location.href = integration.authUrl;
+	}
 	const connectedTypes = new Set(integrations.map((integration) => integration.tipo));
 
 	return (
@@ -82,8 +95,14 @@ export function DataSourceStage({ mode, onChangeMode, readiness }: DataSourceSta
 										</span>
 										<span className="text-sm leading-snug text-muted-foreground">{integration.descricao}</span>
 									</span>
-									<Button asChild size="sm" variant={connected ? "outline" : "default"} className="shrink-0 font-bold">
-										<a href={integration.authUrl}>{connected ? "Reconectar" : "Conectar"}</a>
+									<Button
+										size="sm"
+										variant={connected ? "outline" : "default"}
+										className="shrink-0 font-bold"
+										disabled={connectingKey !== null}
+										onClick={() => void connect(integration)}
+									>
+										{connected ? "Reconectar" : "Conectar"}
 									</Button>
 								</li>
 							);

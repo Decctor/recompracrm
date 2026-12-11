@@ -1,5 +1,6 @@
 import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
 import { appApiHandler } from "@/lib/app-api";
+import { syncControlLifecycleSafely } from "@/lib/control/sync";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { DEFAULT_PAGE_SIZE, pageSizeInputSchema } from "@/lib/pagination";
 import { deleteAllOrganizationData, organizationHasBlockingSubscription, removeOrganizationStoredObjects } from "@/lib/organizations/deletion";
@@ -13,6 +14,7 @@ import { db } from "@/services/drizzle";
 import { organizationMembers, organizations, products, users } from "@/services/drizzle/schema";
 import { count, and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
+import { waitUntil } from "@vercel/functions";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
 
@@ -256,6 +258,9 @@ async function createOrganizationRoute(request: NextRequest) {
 	const input = CreateOrganizationInputSchema.parse(payload);
 
 	const result = await createOrganization({ input });
+	// Como na criação pelo próprio lojista: o cartão nasce no Control agora, não na próxima passada
+	// do cron, e o workflow de boas-vindas sai no mesmo dia da conta.
+	waitUntil(syncControlLifecycleSafely(result.data.organizationId));
 
 	return NextResponse.json(result);
 }

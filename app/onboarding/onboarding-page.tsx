@@ -512,7 +512,14 @@ export function OnboardingPage({
 					/>
 				);
 			case "fonte-dados":
-				return <DataSourceStage mode={state.dataSourceMode} onChangeMode={setDataSourceMode} readiness={readiness ?? null} />;
+				return (
+					<DataSourceStage
+						mode={state.dataSourceMode}
+						onChangeMode={setDataSourceMode}
+						readiness={readiness ?? null}
+						onBeforeConnect={() => persistProgress({ respostas: { fonteDadosModo: "INTEGRACAO" } })}
+					/>
+				);
 			case "cashback":
 			case "incentivo":
 				return <CashbackStage cashback={state.cashback} updateCashback={updateCashback} nicheLabel={nicheLabel} />;

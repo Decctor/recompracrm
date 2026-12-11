@@ -29,6 +29,7 @@ function snapshot(overrides: Partial<TControlLifecycleSnapshot> = {}): TControlL
 		primeiroEnvioCampanhaEm: null,
 		primeiroResgateEm: null,
 		enviosCampanhaUltimos14Dias: 0,
+		ativacao: null,
 		now: NOW,
 		...overrides,
 	};
@@ -200,4 +201,98 @@ test("cobrança manual, isenção e cortesia contam como conta paga: sem aviso d
 	const expired = new Date(NOW.getTime() - 30 * DAY);
 	assert.equal(isAccountLive({ periodoTesteFim: expired, stripeSubscriptionStatus: "canceled", accessBeyondTrial: true, now: NOW }), true);
 	assert.equal(isAccountLive({ periodoTesteFim: expired, stripeSubscriptionStatus: "canceled", now: NOW }), false);
+});
+
+test("conta viva inclui a carência do teste: quem ainda entra ainda recebe empurrão", async () => {
+	const { isAccountLive, resolveStuckNotices } = await import("./lifecycle");
+	const endedYesterday = new Date(NOW.getTime() - DAY);
+	assert.equal(isAccountLive({ periodoTesteFim: endedYesterday, stripeSubscriptionStatus: null, accessActive: true, now: NOW }), true);
+	assert.equal(isAccountLive({ periodoTesteFim: endedYesterday, stripeSubscriptionStatus: null, accessActive: false, now: NOW }), false);
+	const stuck = snapshot({ onboardingConcluidoEm: new Date(NOW.getTime() - 5 * DAY), campanhasPreparadas: 2 });
+	assert.deepEqual(
+		resolveStuckNotices({ snapshot: stuck, periodoTesteFim: endedYesterday, stripeSubscriptionStatus: null, accessActive: true }).map((n) => n.evento),
+		["whatsapp_pendente"],
+	);
+});
+
+test("situação comercial pela decisão de acesso", async () => {
+	const { resolveCommercialStanding } = await import("./lifecycle");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "PAGO", cobrancaManual: false }), "FECHADO");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "ISENTO", cobrancaManual: false }), "FECHADO");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "GRACE_PAST_DUE", cobrancaManual: false }), "FECHADO");
+	// Boleto combinado com o time é negócio fechado, mesmo durante uma cortesia.
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "CORTESIA", cobrancaManual: true }), "FECHADO");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "CORTESIA", cobrancaManual: false }), "EM_TESTE");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "TRIAL_GRACE", cobrancaManual: false }), "EM_TESTE");
+	assert.equal(resolveCommercialStanding({ accessActive: true, accessReason: "PROVISORIO", cobrancaManual: false }), "EM_TESTE");
+	assert.equal(resolveCommercialStanding({ accessActive: false, accessReason: "BLOQUEADO", cobrancaManual: false }), "EXPIRADO");
+	assert.equal(resolveCommercialStanding({ accessActive: false, accessReason: "BLOQUEADO", cobrancaManual: true }), "EXPIRADO");
+});
+
+test("funil comercial: pagou vai para Fechado, vencido vai para Nutrição, Negociação e Fechado são do time", async () => {
+	const { resolveCommercialStageMove } = await import("./lifecycle");
+	const move = (situacao: "FECHADO" | "EM_TESTE" | "EXPIRADO", estagioAtual: string | null) => resolveCommercialStageMove({ situacao, estagioAtual });
+	assert.equal(move("FECHADO", "Teste grátis"), "Fechado");
+	assert.equal(move("FECHADO", "Negociação"), "Fechado");
+	assert.equal(move("FECHADO", "Nutrição"), "Fechado");
+	assert.equal(move("FECHADO", "Fechado"), null);
+	assert.equal(move("FECHADO", null), null);
+	assert.equal(move("EXPIRADO", " teste  GRÁTIS "), "Nutrição");
+	assert.equal(move("EXPIRADO", "Negociação"), null);
+	assert.equal(move("EXPIRADO", "Fechado"), null);
+	assert.equal(move("EM_TESTE", "Nutrição"), "Teste grátis");
+	assert.equal(move("EM_TESTE", "Teste grátis"), null);
+	assert.equal(move("EM_TESTE", "Qualificação"), null);
+});
+
+test("avisos por episódio: onboarding parado, regressão por episódio e pagante sem uso", async () => {
+	const { resolveEpisodeNotices } = await import("./lifecycle");
+	const events = (
+		overrides: Partial<TControlLifecycleSnapshot>,
+		options: { accountLive?: boolean; situacaoComercial?: "FECHADO" | "EM_TESTE" | "EXPIRADO"; isento?: boolean } = {},
+	) =>
+		resolveEpisodeNotices({
+			snapshot: snapshot(overrides),
+			accountLive: options.accountLive ?? true,
+			situacaoComercial: options.situacaoComercial ?? "EM_TESTE",
+			isento: options.isento ?? false,
+		});
+
+	// Criou há 2 dias e não concluiu o onboarding.
+	assert.deepEqual(
+		events({}).map((n) => n.chave),
+		["aviso:onboarding_parado"],
+	);
+	// Criou há poucas horas: ainda não está parado.
+	assert.deepEqual(events({ organizacaoCriadaEm: new Date(NOW.getTime() - 3 * 60 * 60 * 1000) }), []);
+	// Conta bloqueada: nada.
+	assert.deepEqual(events({}, { accountLive: false }), []);
+
+	const done = { onboardingConcluidoEm: new Date(NOW.getTime() - DAY) };
+	const lastDelivery = new Date("2026-10-30T15:00:00Z");
+	const regression = (motivo: "CANAL_PERDIDO" | "SEM_ENVIO" | "SEM_VENDA", desde: Date | null) =>
+		events({ ...done, ativacao: { segmento: "CRM_BALCAO", ativado: true, regressao: { motivo, desde }, proximaAcao: "Revisar campanhas" } });
+	assert.deepEqual(
+		regression("SEM_ENVIO", lastDelivery).map((n) => [n.chave, n.evento]),
+		[["aviso:campanhas_pararam:2026-10-30", "campanhas_pararam"]],
+	);
+	// Voltou a entregar e parou de novo: outro episódio, outra chave.
+	assert.notEqual(regression("SEM_ENVIO", new Date("2026-11-05T15:00:00Z"))[0]?.chave, "aviso:campanhas_pararam:2026-10-30");
+	assert.equal(regression("CANAL_PERDIDO", null)[0]?.chave, "aviso:canal_whatsapp_perdido:sem-data");
+	assert.equal(regression("SEM_VENDA", lastDelivery)[0]?.evento, "erp_sem_venda");
+
+	// Pagante há 20 dias sem ativar: avisa o time. Isento (conta interna) não.
+	const paying = {
+		...done,
+		organizacaoCriadaEm: new Date(NOW.getTime() - 20 * DAY),
+		ativacao: { segmento: "SEM_FONTE" as const, ativado: false, regressao: null, proximaAcao: "Definir a fonte de vendas" },
+	};
+	assert.deepEqual(
+		events(paying, { situacaoComercial: "FECHADO" }).map((n) => n.evento),
+		["pagante_sem_uso"],
+	);
+	assert.deepEqual(events(paying, { situacaoComercial: "FECHADO", isento: true }), []);
+	assert.deepEqual(events(paying, { situacaoComercial: "EM_TESTE" }), []);
+	assert.deepEqual(events({ ...paying, organizacaoCriadaEm: new Date(NOW.getTime() - 5 * DAY) }, { situacaoComercial: "FECHADO" }), []);
+	assert.deepEqual(events({ ...paying, ativacao: { ...paying.ativacao, ativado: true } }, { situacaoComercial: "FECHADO" }), []);
 });

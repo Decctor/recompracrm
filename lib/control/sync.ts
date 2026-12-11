@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, hasAccessBeyondTrial, resolveOrganizationSubscriptionAccess } from "@/config";
 
+import { resolveActivation } from "@/lib/onboarding/activation";
+import { composeActivationFacts } from "@/lib/onboarding/activation-status";
 import { loadOrganizationActivity } from "@/lib/onboarding/activity";
 import { getOnboardingReadiness } from "@/lib/onboarding/readiness";
 import {
@@ -21,13 +23,19 @@ import { count, eq, sql } from "drizzle-orm";
 
 import {
 	buildControlCustomFields,
+	COMMERCIAL_STANDING_KEY_PREFIX,
+	commercialStandingKey,
 	CONTROL_COMMERCIAL_BOARD_NAME,
 	CONTROL_COMMERCIAL_TRIAL_STAGE_NAME,
 	CONTROL_SUCCESS_BOARD_NAME,
 	controlOrganizationReference,
+	isAccountLive,
 	isMilestoneEventDue,
 	normalizeStageName,
 	planControlLifecycleSync,
+	resolveCommercialStageMove,
+	resolveCommercialStanding,
+	resolveEpisodeNotices,
 	resolveStuckNotices,
 	resolveTrialEndingNotice,
 	shouldBackfillSilently,
@@ -78,7 +86,9 @@ async function loadOrganization(organizationId: string) {
 			email: true,
 			telefone: true,
 			cnpj: true,
+			slug: true,
 			atuacaoNicho: true,
+			stripeSubscriptionId: true,
 			assinaturaPlano: true,
 			...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
 			dataInsercao: true,
@@ -105,6 +115,10 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 	// campanhas, de qualquer origem.
 	const campanhasPreparadas = Math.max(campaignCounts?.total ?? 0, readiness.campanhas.length);
 
+	// A mesma leitura de ativação do hub ("Primeiros passos"), sem consulta a mais: segmento,
+	// regressão e a próxima ação vão nos eventos para o Control conversar com o que a loja vê.
+	const activation = resolveActivation(composeActivationFacts({ readiness, activity, organization, now }));
+
 	const snapshot: TControlLifecycleSnapshot = {
 		organizacaoCriadaEm: organization.dataInsercao,
 		onboardingConcluidoEm: organization.dataOnboardingConclusao,
@@ -117,6 +131,12 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 		primeiroEnvioCampanhaEm: activity.envios.primeiraEntregaEm,
 		primeiroResgateEm: activity.primeiroResgateEm,
 		enviosCampanhaUltimos14Dias: activity.envios.entregas14Dias,
+		ativacao: {
+			segmento: activation.segmento,
+			ativado: activation.ativado,
+			regressao: activation.regressao,
+			proximaAcao: activation.proximaAcao?.rotulo ?? null,
+		},
 		now,
 	};
 
@@ -144,6 +164,7 @@ export type TControlLifecycleSyncResult =
 			marcosNovos: string[];
 			backfillSilencioso: boolean;
 			estagioMovidoPara: string | null;
+			estagioComercialMovidoPara: string | null;
 			camposAtualizados: boolean;
 	  };
 
@@ -168,6 +189,13 @@ export async function syncControlLifecycle({
 	const commercialBoard = findBoard(boards, CONTROL_COMMERCIAL_BOARD_NAME);
 	const successBoard = findBoard(boards, CONTROL_SUCCESS_BOARD_NAME);
 	const sent = new Set(state?.marcosEnviados ?? []);
+	// Vão em todo evento: o workflow escolhe a conversa pelo segmento e pela próxima ação da loja.
+	const baseProperties = {
+		organizacaoId: organizationId,
+		segmento: snapshot.ativacao?.segmento ?? null,
+		ativado: snapshot.ativacao?.ativado ?? false,
+		proximaAcao: snapshot.ativacao?.proximaAcao ?? null,
+	};
 
 	const persist = async (values: Partial<typeof controlLifecycleSyncs.$inferInsert>) => {
 		await db
@@ -246,7 +274,7 @@ export async function syncControlLifecycle({
 				evento: milestone.evento,
 				eventId: `${reference}:${milestone.chave}`,
 				oportunidadeId: opportunityId,
-				propriedades: { organizacaoId: organizationId, marco: milestone.chave },
+				propriedades: { ...baseProperties, marco: milestone.chave },
 				dataOcorrencia: occurredAt,
 			});
 		}
@@ -262,7 +290,8 @@ export async function syncControlLifecycle({
 	// 3b. Aviso de fim do teste: evento de serviço, não marco (não move o cartão). Vale também no
 	// backfill, porque é sobre o teste que termina agora, não sobre o passado.
 	// Cobrança manual paga, isenção e cortesia não aparecem no status do Stripe: vêm da decisão de acesso.
-	const accessBeyondTrial = hasAccessBeyondTrial(resolveOrganizationSubscriptionAccess(organization, now));
+	const access = resolveOrganizationSubscriptionAccess(organization, now);
+	const accessBeyondTrial = hasAccessBeyondTrial(access);
 	const trialNotice = resolveTrialEndingNotice({
 		periodoTesteFim: organization.periodoTesteFim,
 		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
@@ -274,7 +303,7 @@ export async function syncControlLifecycle({
 			evento: trialNotice.evento,
 			eventId: `${reference}:${trialNotice.chave}`,
 			oportunidadeId: opportunityId,
-			propriedades: { organizacaoId: organizationId, fimDoTeste: trialNotice.fimDoTeste },
+			propriedades: { ...baseProperties, fimDoTeste: trialNotice.fimDoTeste },
 			dataOcorrencia: now.toISOString(),
 		});
 		sent.add(trialNotice.chave);
@@ -289,17 +318,68 @@ export async function syncControlLifecycle({
 		periodoTesteFim: organization.periodoTesteFim,
 		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
 		accessBeyondTrial,
+		accessActive: access.active,
 	})) {
 		if (sent.has(notice.chave)) continue;
 		await sendControlEvent({
 			evento: notice.evento,
 			eventId: `${reference}:${notice.chave}`,
 			oportunidadeId: opportunityId,
-			propriedades: { organizacaoId: organizationId, aviso: notice.evento },
+			propriedades: { ...baseProperties, aviso: notice.evento },
 			dataOcorrencia: now.toISOString(),
 		});
 		sent.add(notice.chave);
 		newMilestones.push(notice.chave);
+		await persist({ marcosEnviados: [...sent] });
+	}
+
+	// 3d. Avisos por episódio: onboarding parado, regressão (a mesma do hub) e pagante sem uso.
+	const situacaoComercial = resolveCommercialStanding({
+		accessActive: access.active,
+		accessReason: access.reason,
+		cobrancaManual: organization.assinaturaCobranca === "MANUAL",
+	});
+	const accountLive = isAccountLive({
+		periodoTesteFim: organization.periodoTesteFim,
+		stripeSubscriptionStatus: organization.stripeSubscriptionStatus,
+		accessBeyondTrial,
+		accessActive: access.active,
+		now,
+	});
+	for (const notice of resolveEpisodeNotices({ snapshot, accountLive, situacaoComercial, isento: access.reason === "ISENTO" })) {
+		if (sent.has(notice.chave)) continue;
+		await sendControlEvent({
+			evento: notice.evento,
+			eventId: `${reference}:${notice.chave}`,
+			oportunidadeId: opportunityId,
+			propriedades: { ...baseProperties, aviso: notice.evento, desde: notice.desde ? notice.desde.toISOString().slice(0, 10) : null },
+			dataOcorrencia: now.toISOString(),
+		});
+		sent.add(notice.chave);
+		newMilestones.push(notice.chave);
+		await persist({ marcosEnviados: [...sent] });
+	}
+
+	// 3e. Funil comercial: só consulta o Control quando a situação mudou desde a última vez. A
+	// situação fica registrada mesmo sem movimento (cartão em "Negociação", fora do quadro), para o
+	// time poder arrastar o cartão sem a automação brigar com ele toda hora.
+	let commercialMovedTo: string | null = null;
+	const standingKey = commercialStandingKey(situacaoComercial);
+	if (commercialBoard && !sent.has(standingKey)) {
+		const current = await getControlOpportunity(opportunityId);
+		const currentStage = current.estagiosKanban.find((connection) => connection.quadroKanbanId === commercialBoard.id)?.estagio ?? null;
+		const target = resolveCommercialStageMove({ situacao: situacaoComercial, estagioAtual: currentStage });
+		const targetExists = target && commercialBoard.estagios.some((stage) => normalizeStageName(stage.nome) === normalizeStageName(target));
+		if (target && targetExists) {
+			const moved = await moveControlOpportunityStage(
+				opportunityId,
+				{ quadroKanbanId: commercialBoard.id, estagio: target },
+				`${reference}:comercial:${situacaoComercial}:${now.toISOString().slice(0, 10)}`,
+			);
+			if (moved.alterado) commercialMovedTo = moved.estagio;
+		}
+		for (const key of sent) if (key.startsWith(COMMERCIAL_STANDING_KEY_PREFIX)) sent.delete(key);
+		sent.add(standingKey);
 		await persist({ marcosEnviados: [...sent] });
 	}
 
@@ -321,6 +401,7 @@ export async function syncControlLifecycle({
 		marcosNovos: newMilestones,
 		backfillSilencioso: isBackfill,
 		estagioMovidoPara: movedTo,
+		estagioComercialMovidoPara: commercialMovedTo,
 		camposAtualizados: fieldsUpdated,
 	};
 }
