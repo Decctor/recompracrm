@@ -5,13 +5,13 @@ import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useCashbackProgram } from "@/lib/queries/cashback-programs";
 import { DataSourceIntegrationTipoEnum, type TDataSourceIntegrationTipoEnum } from "@/schemas/enums";
 import { useQueryClient } from "@tanstack/react-query";
-import dayjs from "dayjs";
 import { Database, Gift, ReceiptText, TrendingUp, WalletCards } from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
-import { useState } from "react";
+import { useMemo } from "react";
 import CashbackBalancesView from "./_components/CashbackBalancesView";
 import CashbackStatsBlock from "./_components/CashbackStatsBlock";
 import CashbackTransactionsView from "./_components/CashbackTransactionsView";
@@ -117,16 +117,11 @@ export default function CashbackProgramsPage({ userOrg, cashbackProgram: initial
 type CashbackProgramsStatsViewProps = {
 	cashbackProgram: Exclude<TGetCashbackProgramOutput["data"], null>;
 };
+/** O período vive na URL (`?periodAfter=&periodBefore=`): o recorte vai num link e sobrevive ao recarregar. */
 function CashbackProgramsStatsView({ cashbackProgram }: CashbackProgramsStatsViewProps) {
-	const [period, setPeriod] = useState<{ after?: Date; before?: Date }>({
-		after: dayjs().startOf("month").toDate(),
-		before: dayjs().endOf("month").toDate(),
-	});
-
-	const periodFormatted = {
-		after: period.after ? period.after.toISOString() : dayjs().startOf("month").toISOString(),
-		before: period.before ? period.before.toISOString() : dayjs().endOf("month").toISOString(),
-	};
+	const { params, updatePeriod } = useMonthPeriodUrlState();
+	// Memoizado: o bloco de estatísticas faz debounce sobre a referência do período.
+	const periodFormatted = useMemo(() => ({ after: params.periodAfter.toISOString(), before: params.periodBefore.toISOString() }), [params]);
 	return (
 		<div className="w-full flex flex-col gap-3">
 			<div className="w-full flex justify-end">
@@ -135,16 +130,8 @@ function CashbackProgramsStatsView({ cashbackProgram }: CashbackProgramsStatsVie
 						label="Período"
 						labelClassName="hidden"
 						className="hover:bg-accent hover:text-accent-foreground border-none shadow-none"
-						value={{
-							after: period.after ? new Date(period.after) : undefined,
-							before: period.before ? new Date(period.before) : undefined,
-						}}
-						handleChange={(value) =>
-							setPeriod({
-								after: value.after ? new Date(value.after) : undefined,
-								before: value.before ? new Date(value.before) : undefined,
-							})
-						}
+						value={{ after: params.periodAfter, before: params.periodBefore }}
+						handleChange={updatePeriod}
 					/>
 				</div>
 			</div>

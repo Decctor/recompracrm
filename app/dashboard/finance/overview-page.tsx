@@ -6,7 +6,7 @@ import { ReportSection, ReportSectionState } from "@/app/dashboard/inventory/rep
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
 import { formatToMoney } from "@/lib/formatting";
-import { useFinancePeriodUrlState } from "@/lib/hooks/use-finance-period-url-state";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useFinancesDreQuery } from "@/lib/queries/finance-analytics";
 import { useFinancesOverallStatsQuery } from "@/lib/queries/finances";
 import { KpiSparkline } from "./_components/finance-chart-kit";
@@ -27,9 +27,9 @@ function describePeriod(after: Date, before: Date) {
 
 const money = (value: number) => formatToMoney(value);
 
-/** O período vive na URL (`lib/finances/analytics/url-state.ts`): o recorte vai num link e sobrevive ao recarregar. */
+/** O período vive na URL (`lib/period-url-state.ts`): o recorte vai num link e sobrevive ao recarregar. */
 export default function FinanceOverviewPage() {
-	const { params, updatePeriod } = useFinancePeriodUrlState();
+	const { params, updatePeriod } = useMonthPeriodUrlState();
 
 	const statsQuery = useFinancesOverallStatsQuery({ params });
 	const dreQuery = useFinancesDreQuery({ params });

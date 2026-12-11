@@ -21,7 +21,7 @@ import {
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
 import { formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
-import { useFinancePeriodUrlState } from "@/lib/hooks/use-finance-period-url-state";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useFinancesReceivablesPayablesQuery } from "@/lib/queries/finance-analytics";
 import { cn } from "@/lib/utils";
 import { SalePaymentMethodsOptions } from "@/utils/select-options";
@@ -39,7 +39,7 @@ const METHODS_COLUMNS = "grid grid-cols-[minmax(180px,1.3fr)_minmax(0,2fr)_52px_
 const AGING_COLUMNS = "grid grid-cols-[minmax(140px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-6";
 
 export default function ReceivablesPayablesPage() {
-	const { params, updatePeriod } = useFinancePeriodUrlState();
+	const { params, updatePeriod } = useMonthPeriodUrlState();
 	const { data, isLoading, error } = useFinancesReceivablesPayablesQuery({ params });
 
 	return (

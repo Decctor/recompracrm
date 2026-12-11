@@ -6,7 +6,7 @@ import { ReportCard, ReportCardHeader, ReportSectionState } from "@/app/dashboar
 import DateIntervalInput from "@/components/Inputs/DateIntervalInput";
 import SegmentedControl from "@/components/Utils/SegmentedControl";
 import { formatToMoney } from "@/lib/formatting";
-import { useFinancePeriodUrlState } from "@/lib/hooks/use-finance-period-url-state";
+import { useMonthPeriodUrlState } from "@/lib/hooks/use-month-period-url-state";
 import { useFinancesDreQuery } from "@/lib/queries/finance-analytics";
 import { buildCompositionGroups, DreCompositionTreemap, type TCompositionMode } from "./_components/dre-composition-treemap";
 import { DreMarginsChart, DreMarginsLegend } from "./_components/dre-margins-chart";
@@ -17,10 +17,10 @@ const COMPOSITION_MODES: { value: TCompositionMode; label: string }[] = [
 	{ value: "expenses", label: "Só despesas" },
 ];
 
-/** O período vive na URL (`lib/finances/analytics/url-state.ts`), com as mesmas chaves da visão geral. */
+/** O período vive na URL (`lib/period-url-state.ts`), com as mesmas chaves da visão geral. */
 export default function IncomeStatementPage() {
 	const [compositionMode, setCompositionMode] = useState<TCompositionMode>("all");
-	const { params, updatePeriod } = useFinancePeriodUrlState();
+	const { params, updatePeriod } = useMonthPeriodUrlState();
 	const { data: dre, isLoading, error } = useFinancesDreQuery({ params });
 
 	const demonstrativo = dre?.demonstrativo;

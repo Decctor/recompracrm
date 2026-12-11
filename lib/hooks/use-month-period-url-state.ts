@@ -1,17 +1,17 @@
-import { financePeriodParsers, resolveFinancePeriod, toFinancePeriodUrlPatch } from "@/lib/finances/analytics/url-state";
+import { monthPeriodParsers, resolveMonthPeriod, toMonthPeriodUrlPatch } from "@/lib/period-url-state";
 import dayjs from "dayjs";
 import { useQueryStates } from "nuqs";
 import { useCallback, useMemo } from "react";
 
 /**
- * Período dos painéis financeiros lido e escrito na URL (`lib/finances/analytics/url-state.ts`).
+ * Período com o mês corrente como padrão, lido e escrito na URL (`lib/period-url-state.ts`).
  * `params` é memoizado sobre o estado do nuqs, que só muda quando a URL muda.
  */
-export function useFinancePeriodUrlState() {
-	const [urlState, setUrlState] = useQueryStates(financePeriodParsers, { history: "replace" });
+export function useMonthPeriodUrlState() {
+	const [urlState, setUrlState] = useQueryStates(monthPeriodParsers, { history: "replace" });
 	// Muda na virada do dia: o período padrão (o mês corrente) acompanha uma tela que ficou aberta.
 	const dayKey = dayjs().format("YYYY-MM-DD");
-	const params = useMemo(() => resolveFinancePeriod(urlState, dayKey), [urlState, dayKey]);
-	const updatePeriod = useCallback((value: { after?: Date; before?: Date }) => void setUrlState(toFinancePeriodUrlPatch(value)), [setUrlState]);
+	const params = useMemo(() => resolveMonthPeriod(urlState, dayKey), [urlState, dayKey]);
+	const updatePeriod = useCallback((value: { after?: Date; before?: Date }) => void setUrlState(toMonthPeriodUrlPatch(value)), [setUrlState]);
 	return { params, updatePeriod };
 }
