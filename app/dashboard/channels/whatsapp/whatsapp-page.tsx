@@ -34,7 +34,7 @@ import { WhatsappStoreLink } from "./_components/whatsapp-store-link";
 /*
  * O canal do WhatsApp numa página só, sem abas: sem número, o caminho até a Meta; com número, quem
  * ele é, se está pronto, como está indo, e o que dá para mudar. Com mais de um número, uma lista
- * escolhe qual o resto da página detalha (`?numero=` na URL, para dar para mandar o link).
+ * escolhe qual o resto da página detalha (`?phoneId=` na URL, para dar para mandar o link).
  */
 
 type WhatsappPageProps = {
@@ -50,7 +50,7 @@ export default function WhatsappPage({ permissions, storeName, userFirstName }: 
 	const connections = useWhatsappConnections();
 	const channel = useWhatsappChannelStatus();
 	const overview = useWhatsappChannelOverview();
-	const [selectedParam, setSelectedParam] = useQueryState("numero", parseAsString);
+	const [selectedParam, setSelectedParam] = useQueryState("phoneId", parseAsString);
 	const [walkthrough, setWalkthrough] = useState<{ open: boolean; step: number }>({ open: false, step: 0 });
 
 	function invalidateChannel() {

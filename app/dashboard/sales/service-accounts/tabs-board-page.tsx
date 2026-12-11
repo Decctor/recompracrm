@@ -48,12 +48,12 @@ import { type TBoardTab, compareBoardTabs, toBoardTab, useTickingNow } from "./_
 // Board operacional de contas (tabs). Duas leituras do mesmo estado: "Por conta"
 // (o que esta consumindo, com filtros de urgencia) e "Por mesa" (mapa de salao,
 // livres inclusive). Clicar numa conta abre o painel lateral ao lado do board —
-// a conta selecionada vive em ?conta=<id>, entao o link e compartilhavel e o
+// a conta selecionada vive em ?tabId=<id>, entao o link e compartilhavel e o
 // voltar do celular fecha o painel. O consumo em aberto e metrica derivada da
 // venda rascunho — nao ha recebiveis antes do fechamento.
 // ============================================================================
 
-const SELECTED_PARAM = "conta";
+const SELECTED_PARAM = "tabId";
 
 type TActiveModal =
 	| { type: "nova-conta"; servicePointId?: string | null; codigo?: string | null }

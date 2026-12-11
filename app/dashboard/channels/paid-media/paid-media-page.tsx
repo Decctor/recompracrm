@@ -73,11 +73,11 @@ export default function PaidMediaPage({ canManageIntegrations }: PaidMediaPagePr
 	const queryClient = useQueryClient();
 	const { data: integrations, isLoading, isError, error, queryKey } = useIntegrations({ tipo: "META_ADS" });
 	const defaults = useMemo(defaultRanges, []);
-	const [accountParam, setAccountParam] = useQueryState("conta", parseAsString);
-	const [since, setSince] = useQueryState("de", parseAsString.withDefault(defaults.period.since));
-	const [until, setUntil] = useQueryState("ate", parseAsString.withDefault(defaults.period.until));
-	const [comparingSince, setComparingSince] = useQueryState("comparacaoDe", parseAsString.withDefault(defaults.comparing.since));
-	const [comparingUntil, setComparingUntil] = useQueryState("comparacaoAte", parseAsString.withDefault(defaults.comparing.until));
+	const [accountParam, setAccountParam] = useQueryState("accountId", parseAsString);
+	const [since, setSince] = useQueryState("since", parseAsString.withDefault(defaults.period.since));
+	const [until, setUntil] = useQueryState("until", parseAsString.withDefault(defaults.period.until));
+	const [comparingSince, setComparingSince] = useQueryState("compareSince", parseAsString.withDefault(defaults.comparing.since));
+	const [comparingUntil, setComparingUntil] = useQueryState("compareUntil", parseAsString.withDefault(defaults.comparing.until));
 	const [capiModalOpen, setCapiModalOpen] = useState(false);
 
 	const accounts = (integrations ?? []).filter((integration) => integration.configuracao?.tipo === "META_ADS");

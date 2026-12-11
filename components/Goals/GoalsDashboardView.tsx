@@ -96,7 +96,7 @@ function SellerPaceRow({ vendedor, ritmo, unit }: SellerPaceRowProps) {
 export default function GoalsDashboardView() {
 	const { colors } = useOrgColors();
 	const { data, isLoading } = useGoalsStats();
-	const [unit, setUnit] = useQueryState("unidade", parseAsStringEnum<TGoalPaceUnit>(["DIA", "SEMANA", "MES"]).withDefault("DIA"));
+	const [unit, setUnit] = useQueryState("unit", parseAsStringEnum<TGoalPaceUnit>(["DIA", "SEMANA", "MES"]).withDefault("DIA"));
 	const [detailsAreOpen, setDetailsAreOpen] = useState(false);
 
 	if (isLoading) {

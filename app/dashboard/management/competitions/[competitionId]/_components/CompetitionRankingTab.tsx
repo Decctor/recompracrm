@@ -14,7 +14,7 @@ import { toast } from "sonner";
 
 /** O placar ao vivo da competição, rodada por rodada; "apurar agora" quando a rodada já terminou e a rotina ainda não passou. */
 export function CompetitionRankingTab({ competitionId, canSettle, onSettled }: { competitionId: string; canSettle: boolean; onSettled: () => Promise<void> }) {
-	const [periodId, setPeriodId] = useQueryState("rodada", parseAsString);
+	const [periodId, setPeriodId] = useQueryState("periodId", parseAsString);
 	const { data: board, isLoading, isError, error } = useSellerCompetitionStandings({ competitionId, periodId });
 
 	const { mutate: settle, isPending: isSettling } = useMutation({

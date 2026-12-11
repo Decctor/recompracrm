@@ -100,7 +100,7 @@ lines or OBO, and `health_status` does not list payment errors. The real signal 
   `empresa.visualizar`): one page, no tabs. With no number, an empty state that walks through where the
   number is, what to have ready and the Meta window screen by screen (`MetaSignupWalkthrough`, replicas
   of Embedded Signup with the store's name). With numbers, a table when there is more than one
-  (`?numero=` picks the one below), then the selected number: identity and status, the five steps
+  (`?phoneId=` picks the one below), then the selected number: identity and status, the five steps
   until ready, quality / limit / payment / 30-day sends, the business profile, templates, contact and
   history sync (inside Meta's 24h window, Hub only) and access (Meta account, AI agent, deactivate,
   disconnect). Settings → WhatsApp only redirects here.

@@ -20,7 +20,7 @@ type AiAgentPageProps = {
  */
 export default function AiAgentPage({ canEdit, isPlatformAdmin, canViewResults }: AiAgentPageProps) {
 	// Na URL para o link "testar o agente" poder ser mandado para a equipe.
-	const [testing, setTesting] = useQueryState("testar", parseAsBoolean.withDefault(false));
+	const [testing, setTesting] = useQueryState("testing", parseAsBoolean.withDefault(false));
 
 	return (
 		<div className="flex w-full flex-col gap-6">

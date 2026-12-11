@@ -354,7 +354,7 @@ vendedor em R$ e, conforme a competição, os nomes e valores dos colegas
   ou já publica.
 - `/dashboard/management/competitions/[id]`: cabeçalho com situação e regras, PUBLICAR e o menu de
   cancelar/excluir (com confirmação que diz o que acontece depois), e três abas:
-  - **Ranking:** placar da rodada (`?rodada=`), navegação entre rodadas, "apurar agora".
+  - **Ranking:** placar da rodada (`?periodId=`), navegação entre rodadas, "apurar agora".
   - **Rodadas e prêmios:** rodadas apuradas e a entrega de cada prêmio (marcar entregue / pagar).
   - **Cadastro:** editável por seção, com barra de aplicar (o idioma do cadastro de cupom). Cada
     seção envia o rascunho dela por cima do que está gravado (`mergeSellerCompetitionSection`).

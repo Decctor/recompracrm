@@ -26,7 +26,7 @@ export default function SettingsAiAgent({ membership }: SettingsAiAgentProps) {
 		const tab = searchParams.get("tab");
 		const target =
 			tab === "playground"
-				? `${appRoutes.channels.aiAgent()}?testar=true`
+				? `${appRoutes.channels.aiAgent()}?testing=true`
 				: tab === "execucoes"
 					? `${appRoutes.channels.aiAgent()}#execucoes`
 					: appRoutes.channels.aiAgent();

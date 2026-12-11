@@ -30,7 +30,7 @@ const chatsStatsParsers = {
 	startDate: parseAsIsoDateTime,
 	endDate: parseAsIsoDateTime,
 	/** Id do telefone da conexão, a mesma chave da página do canal. */
-	numero: parseAsString,
+	phoneId: parseAsString,
 };
 
 /**
@@ -47,8 +47,8 @@ export default function ChatsStatsSection({ whatsappConnections, canManageAttend
 				: { startDate: dayjs(dayKey).startOf("month").toDate(), endDate: dayjs(dayKey).endOf("day").toDate() },
 		[urlState.startDate, urlState.endDate, dayKey],
 	);
-	const phoneId = urlState.numero;
-	const setPhoneId = (numero: string | null) => void setUrlState({ numero });
+	const phoneId = urlState.phoneId;
+	const setPhoneId = (next: string | null) => void setUrlState({ phoneId: next });
 	// O calendário devolve a meia-noite dos extremos e as rotas usam o fim como chega: sem fechar o
 	// dia, o último dia escolhido ficava de fora, e um dia só virava um intervalo vazio.
 	const setPeriod = (next: { startDate: Date; endDate: Date }) =>

@@ -29,7 +29,7 @@ export default function CompetitionsPage({ goalPermissions, isSellerView }: Comp
 
 /** O vendedor vê o placar da competição vigente, com o anonimato dela aplicado no servidor. */
 function SellerCompetitionView() {
-	const [periodId, setPeriodId] = useQueryState("rodada", parseAsString);
+	const [periodId, setPeriodId] = useQueryState("periodId", parseAsString);
 	const { data: board, isLoading, isError, error } = useSellerCompetitionStandings({ competitionId: null, periodId });
 
 	if (isLoading) return <LoadingComponent />;

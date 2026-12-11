@@ -70,7 +70,7 @@ function ConnectionPill({ connection }: ConnectionPillProps) {
 			<TooltipTrigger
 				render={
 					<Link
-						href={`${appRoutes.channels.whatsapp()}?numero=${connection.phoneId}`}
+						href={`${appRoutes.channels.whatsapp()}?phoneId=${connection.phoneId}`}
 						aria-label={`${connection.phoneName} · ${formattedPhone}`}
 						className="flex max-w-full shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2 py-1.5 transition-colors hover:bg-secondary/80 sm:max-w-none"
 					>
