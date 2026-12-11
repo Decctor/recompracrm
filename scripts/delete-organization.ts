@@ -1,5 +1,6 @@
 import "@/utils/scripts/load-next-env";
 
+import { markControlOrganizationLostSafely } from "@/lib/control/sync";
 import {
 	ORGANIZATION_DELETION_STEPS,
 	deleteAllOrganizationData,
@@ -29,7 +30,8 @@ import { count, eq, getTableName, or, sql } from "drizzle-orm";
  *
  * Executa como a rota: desconecta as sessões do gateway WhatsApp (best-effort), apaga tudo numa
  * única transação (Ctrl+C antes do commit desfaz tudo) e, depois do commit, remove os bytes dos
- * arquivos no armazenamento (best-effort; falha vira objeto órfão, logado).
+ * arquivos no armazenamento (best-effort; falha vira objeto órfão, logado) e marca a oportunidade
+ * da organização no Syncroniza Control como perdida.
  *
  * Uso:
  *   npx tsx --conditions=react-server ./scripts/delete-organization.ts --org=<id|slug>
@@ -379,6 +381,10 @@ async function main() {
 		if (failed > 0) console.log(`${LOG} ${failed} arquivo(s) ficaram órfãos no armazenamento (ver erros acima).`);
 	}
 
+	// Mesmo passo da rota: o cartão no Control vira perdido (nunca lança; sem CONTROL_API_KEY, nada).
+	const lost = await markControlOrganizationLostSafely({ organizationId: organization.id, organizationName: organization.nome });
+	if (lost) console.log(`${LOG} Oportunidade no Control marcada como perdida.`);
+
 	console.log(`${LOG} Concluído: ${organization.nome} (${organization.id}) excluída em ${formatDuration(performance.now() - startedAt)}.`);
 }
 
@@ -386,7 +392,10 @@ main()
 	.catch((error) => {
 		console.error(`${LOG} Falha:`, error instanceof Error ? error.message : error);
 		// O DrizzleQueryError traz só a consulta; o motivo do Postgres está em `cause`.
-		const cause = error instanceof Error ? (error.cause as { message?: string; detail?: string; constraint_name?: string; table_name?: string } | undefined) : undefined;
+		const cause =
+			error instanceof Error
+				? (error.cause as { message?: string; detail?: string; constraint_name?: string; table_name?: string } | undefined)
+				: undefined;
 		if (cause?.message) console.error(`${LOG} Causa: ${cause.message}${cause.detail ? ` — ${cause.detail}` : ""}`);
 		if (cause?.constraint_name) console.error(`${LOG} Restrição: ${cause.constraint_name}${cause.table_name ? ` (${cause.table_name})` : ""}`);
 		console.error(`${LOG} Nada foi apagado: a transação foi desfeita.`);

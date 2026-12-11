@@ -4,8 +4,8 @@ import { canConfigureCashback } from "@/lib/permissions/cashback";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { CashbackProgramSchema } from "@/schemas/cashback-programs";
 import { db } from "@/services/drizzle";
-import { cashbackProgramBalances, cashbackPrograms } from "@/services/drizzle/schema";
-import { and, eq } from "drizzle-orm";
+import { cashbackProgramBalances, cashbackPrograms, clients } from "@/services/drizzle/schema";
+import { and, eq, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
@@ -44,16 +44,15 @@ async function upsertOnboardingCashback({ input, session }: { input: TUpsertOnbo
 		const programId = inserted[0]?.id;
 		if (!programId) throw new createHttpError.InternalServerError("Oops, houve um erro desconhecido ao criar programa de cashback.");
 
-		// Initialize empty balances for existing clients (mirrors the standard create flow).
-		const clients = await tx.query.clients.findMany({
-			where: (fields, { eq }) => eq(fields.organizacaoId, organizacaoId),
-			columns: { id: true },
-		});
-		const BATCH_SIZE = 100;
-		for (let i = 0; i < clients.length; i += BATCH_SIZE) {
-			const batch = clients.slice(i, i + BATCH_SIZE).map((client) => ({ organizacaoId, clienteId: client.id, programaId: programId }));
-			if (batch.length > 0) await tx.insert(cashbackProgramBalances).values(batch);
-		}
+		// Saldos vazios para os clientes que já existem (como na criação padrão), num único INSERT … SELECT:
+		// numa base importada grande, os lotes de 100 eram centenas de idas ao banco dentro do request.
+		await tx.execute(sql`
+			insert into ${cashbackProgramBalances} (id, organizacao_id, cliente_id, programa_id, data_atualizacao)
+			select gen_random_uuid()::varchar, ${organizacaoId}::varchar, ${clients.id}, ${programId}::varchar, now()::timestamp
+			from ${clients}
+			where ${clients.organizacaoId} = ${organizacaoId}
+			on conflict do nothing
+		`);
 		return programId;
 	});
 
@@ -64,7 +63,8 @@ export type TUpsertOnboardingCashbackOutput = Awaited<ReturnType<typeof upsertOn
 async function upsertOnboardingCashbackRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
-	if (!canConfigureCashback(session.membership?.permissoes)) throw new createHttpError.Forbidden("Você não possui permissão para configurar o programa de cashback.");
+	if (!canConfigureCashback(session.membership?.permissoes))
+		throw new createHttpError.Forbidden("Você não possui permissão para configurar o programa de cashback.");
 	const input = UpsertOnboardingCashbackInputSchema.parse(await request.json());
 	const result = await upsertOnboardingCashback({ input, session });
 	if (session.membership) await reconcileOnboardingCampaigns({ executor: db, organizationId: session.membership.organizacao.id });

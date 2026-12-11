@@ -9,7 +9,7 @@ import { getOnboardingReadiness, type TOnboardingReadiness } from "./readiness";
 const IMPORT_RUNNING_STATES = new Set(["AGUARDANDO", "EM_ANDAMENTO", "PAUSADO_LIMITE"]);
 
 /** Composição dos fatos: a prontidão (configuração) mais a atividade (o que de fato aconteceu). */
-function composeActivationFacts({
+export function composeActivationFacts({
 	readiness,
 	activity,
 	organization,

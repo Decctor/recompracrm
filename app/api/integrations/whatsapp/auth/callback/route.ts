@@ -1,6 +1,7 @@
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { notifyControlWhatsappConnectFailure } from "@/lib/control/notices";
+import { syncControlLifecycleSafely } from "@/lib/control/sync";
 import {
 	applyWhatsappSubmissionResultToMetadata,
 	buildWhatsappSubmissionPhoneMetadata,
@@ -301,6 +302,9 @@ async function getWhatsappAuthCallbackRoute(req: NextRequest) {
 		for (const whatsappBusinessAccountId of accounts) {
 			await runWhatsappConnectionsHealthCheck({ whatsappBusinessAccountId }).catch((error) => console.error(`${LOG} Checagem de saúde falhou:`, error));
 		}
+		// Depois da checagem de saúde, que é quem diz "conectado": o Control recebe o marco agora,
+		// não na próxima passada do cron, e o workflow de WhatsApp conectado sai enquanto a loja está na tela.
+		await syncControlLifecycleSafely(organizationId);
 		for (const phone of phonesToSync) {
 			await submitWhatsappConnectionTestTemplate({ organizationId, phoneId: phone.id }).catch((error) =>
 				console.error(`${LOG} Template de teste de conexão falhou para o telefone ${phone.id}:`, error),

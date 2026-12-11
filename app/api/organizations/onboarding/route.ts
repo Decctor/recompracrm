@@ -1,7 +1,5 @@
 import { syncControlLifecycleSafely } from "@/lib/control/sync";
 import { waitUntil } from "@vercel/functions";
-import { notifyInternalsOnNewOrganization } from "@/config/internal-coms";
-import { welcomeOrganizationOwnerOnOnboarding } from "@/config/onboarding";
 import { captureServerEvent } from "@/lib/analytics/posthog-server";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
@@ -70,7 +68,7 @@ async function completeOnboarding({ input, session }: { input: TCompleteOnboardi
 	});
 	if (!organization) throw new createHttpError.NotFound("Organização não encontrada.");
 
-	const { firstConclusion, alreadyConcluded } = await db.transaction(async (tx) => {
+	const { alreadyConcluded } = await db.transaction(async (tx) => {
 		await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, organizacaoId)).for("update");
 		if (input.produto === "ERP") {
 			const ready = await getOnboardingReadiness({ executor: tx, organizationId: organizacaoId });
@@ -91,27 +89,13 @@ async function completeOnboarding({ input, session }: { input: TCompleteOnboardi
 		return { data: { redirectTo: "/dashboard", pendencias }, message: "Onboarding já concluído." };
 	}
 
-	if (firstConclusion) {
-		void notifyInternalsOnNewOrganization({
-			organization: {
-				nome: organization.nome,
-				cnpj: organization.cnpj,
-				email: organization.email ?? session.user.email,
-				telefone: organization.telefone ?? "NÃO INFORMADO",
-				atuacaoNicho: organization.atuacaoNicho ?? "NÃO INFORMADO",
-				tamanhoBaseClientes: organization.tamanhoBaseClientes ?? null,
-				plataformasUtilizadas: organization.plataformasUtilizadas ?? "NÃO INFORMADO",
-			},
-			subscription: organization.assinaturaPlano ?? "FREE-TRIAL",
-		}).catch((err) => console.error("[WARN] [COMPLETE_ONBOARDING] Falha ao notificar fundadores:", err));
-
-		void welcomeOrganizationOwnerOnOnboarding({ orgOwner: session.user }).catch((err) =>
-			console.error("[WARN] [COMPLETE_ONBOARDING] Falha ao enviar boas-vindas ao dono da organização:", err),
-		);
-	}
-
 	try {
-		if (input.produto === "ERP") await captureServerEvent({ distinctId: session.user.id, event: "erp_channel_launched", properties: { organization_id: organizacaoId, canal: readiness.erp.canal } });
+		if (input.produto === "ERP")
+			await captureServerEvent({
+				distinctId: session.user.id,
+				event: "erp_channel_launched",
+				properties: { organization_id: organizacaoId, canal: readiness.erp.canal },
+			});
 		await captureServerEvent({
 			distinctId: session.user.id,
 			event: "onboarding_concluded",

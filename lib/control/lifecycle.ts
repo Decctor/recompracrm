@@ -1,3 +1,5 @@
+import type { TActivationRegression, TActivationSegment } from "@/lib/onboarding/activation";
+
 /**
  * Mapeamento do ciclo de vida de uma organização para os quadros do Syncroniza Control.
  *
@@ -18,8 +20,16 @@ export function controlOrganizationReference(organizationId: string) {
 	return `${CONTROL_REFERENCE_PREFIX}${organizationId}`;
 }
 
+/**
+ * Motivo de perda (catálogo do Control) da oportunidade de uma organização excluída aqui. Achado pelo
+ * título, como os quadros: o id é do Control. Sem ele no catálogo, a exclusão segue e o cartão fica.
+ */
+export const CONTROL_DELETED_ORGANIZATION_LOSS_REASON = "Conta excluída no RecompraCRM";
+
 export const CONTROL_COMMERCIAL_BOARD_NAME = "Funil Comercial RecompraCRM";
 export const CONTROL_COMMERCIAL_TRIAL_STAGE_NAME = "Teste grátis";
+export const CONTROL_COMMERCIAL_CLOSED_STAGE_NAME = "Fechado";
+export const CONTROL_COMMERCIAL_NURTURE_STAGE_NAME = "Nutrição";
 export const CONTROL_SUCCESS_BOARD_NAME = "SUCESSO DO CLIENTE";
 
 export type TControlLifecycleSnapshot = {
@@ -35,7 +45,17 @@ export type TControlLifecycleSnapshot = {
 	primeiroEnvioCampanhaEm: Date | null;
 	primeiroResgateEm: Date | null;
 	enviosCampanhaUltimos14Dias: number;
+	/** A leitura de ativação do hub (lib/onboarding/activation.ts), quando calculada. */
+	ativacao: TControlActivationState | null;
 	now: Date;
+};
+
+/** O pedaço da ativação que o Control usa: segmento, se ativou, regressão e a próxima ação. */
+export type TControlActivationState = {
+	segmento: TActivationSegment;
+	ativado: boolean;
+	regressao: TActivationRegression | null;
+	proximaAcao: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -254,6 +274,11 @@ type TAccountStandingInput = {
 	 * manual paga, isenção ou cortesia (`hasAccessBeyondTrial`, em @/config).
 	 */
 	accessBeyondTrial?: boolean;
+	/**
+	 * A decisão de acesso diz que a loja ainda entra (`resolveOrganizationSubscriptionAccess().active`),
+	 * o que inclui os 15 dias de carência depois do teste. Quem ainda entra ainda pode ativar e assinar.
+	 */
+	accessActive?: boolean;
 };
 
 function isPayingOrGranted({ stripeSubscriptionStatus, accessBeyondTrial }: TAccountStandingInput) {
@@ -294,19 +319,21 @@ const SELLING_WITHOUT_CAMPAIGN_AFTER_DAYS = 5;
 export type TControlStuckNotice = { chave: string; evento: "whatsapp_pendente" | "vendendo_sem_campanha" };
 
 /**
- * Conta viva: em teste, com assinatura pagante (Stripe ou cobrança manual) ou com acesso concedido.
- * Uma conta com o teste vencido há semanas não recebe empurrão.
+ * Conta viva: em teste (ou na carência dele), com assinatura pagante (Stripe ou cobrança manual) ou
+ * com acesso concedido. Uma conta bloqueada não recebe empurrão.
  */
 export function isAccountLive({
 	periodoTesteFim,
 	stripeSubscriptionStatus,
 	accessBeyondTrial,
+	accessActive,
 	now,
 }: TAccountStandingInput & {
 	periodoTesteFim: Date | null;
 	now: Date;
 }) {
 	if (isPayingOrGranted({ stripeSubscriptionStatus, accessBeyondTrial })) return true;
+	if (accessActive) return true;
 	return periodoTesteFim !== null && periodoTesteFim.getTime() > now.getTime();
 }
 
@@ -326,12 +353,13 @@ export function resolveStuckNotices({
 	periodoTesteFim,
 	stripeSubscriptionStatus,
 	accessBeyondTrial,
+	accessActive,
 }: TAccountStandingInput & {
 	snapshot: TControlLifecycleSnapshot;
 	periodoTesteFim: Date | null;
 }): TControlStuckNotice[] {
 	const { now } = snapshot;
-	if (!isAccountLive({ periodoTesteFim, stripeSubscriptionStatus, accessBeyondTrial, now })) return [];
+	if (!isAccountLive({ periodoTesteFim, stripeSubscriptionStatus, accessBeyondTrial, accessActive, now })) return [];
 	const notices: TControlStuckNotice[] = [];
 	const daysSince = (date: Date) => (now.getTime() - date.getTime()) / DAY_MS;
 	if (
@@ -352,6 +380,201 @@ export function resolveStuckNotices({
 		daysSince(snapshot.primeiraVendaEm) >= SELLING_WITHOUT_CAMPAIGN_AFTER_DAYS
 	) {
 		notices.push({ chave: "aviso:vendendo_sem_campanha", evento: "vendendo_sem_campanha" });
+	}
+	return notices;
+}
+
+// ------------------------------------------------------------------ avisos por episódio
+
+const ONBOARDING_STALLED_AFTER_DAYS = 1;
+const PAYING_WITHOUT_USE_AFTER_DAYS = 14;
+
+export type TControlEpisodeEvent = "onboarding_parado" | "canal_whatsapp_perdido" | "campanhas_pararam" | "erp_sem_venda" | "pagante_sem_uso";
+
+export type TControlEpisodeNotice = {
+	/** `aviso:<evento>` para o que acontece uma vez; `aviso:<evento>:<desde>` para cada episódio de regressão. */
+	chave: string;
+	evento: TControlEpisodeEvent;
+	/** Início do episódio (última entrega ou venda antes da parada), quando houver. */
+	desde: Date | null;
+};
+
+const REGRESSION_EVENT: Record<TActivationRegression["motivo"], TControlEpisodeEvent> = {
+	CANAL_PERDIDO: "canal_whatsapp_perdido",
+	SEM_ENVIO: "campanhas_pararam",
+	SEM_VENDA: "erp_sem_venda",
+};
+
+/**
+ * Avisos que o Control precisa para conversar no momento certo, lidos do estado de agora:
+ *
+ * - `onboarding_parado`: a organização existe há 1 dia ou mais e o onboarding não foi concluído.
+ *   Uma vez por organização. Substitui o "retomar" de 24h dentro do workflow de boas-vindas, que
+ *   mandava a mensagem também para quem já tinha concluído.
+ * - Regressão (`canal_whatsapp_perdido`, `campanhas_pararam`, `erp_sem_venda`): a mesma leitura do
+ *   hub (`resolveActivation().regressao`). Um aviso por episódio: a chave leva a data em que o uso
+ *   parou, então voltar a usar e parar de novo gera outro.
+ * - `pagante_sem_uso`: paga (não isenta) há 14 dias ou mais do cadastro e não ativou. Uma vez.
+ *
+ * Só para conta viva — uma conta bloqueada não tem o que retomar. Não movem o cartão.
+ */
+export function resolveEpisodeNotices({
+	snapshot,
+	accountLive,
+	situacaoComercial,
+	isento,
+}: {
+	snapshot: TControlLifecycleSnapshot;
+	accountLive: boolean;
+	situacaoComercial: TCommercialStanding;
+	isento: boolean;
+}): TControlEpisodeNotice[] {
+	if (!accountLive) return [];
+	const { now, ativacao } = snapshot;
+	const ageDays = (now.getTime() - snapshot.organizacaoCriadaEm.getTime()) / DAY_MS;
+	const notices: TControlEpisodeNotice[] = [];
+
+	if (snapshot.onboardingConcluidoEm === null && ageDays >= ONBOARDING_STALLED_AFTER_DAYS) {
+		notices.push({ chave: "aviso:onboarding_parado", evento: "onboarding_parado", desde: snapshot.organizacaoCriadaEm });
+	}
+
+	if (ativacao?.regressao) {
+		const { motivo, desde } = ativacao.regressao;
+		const evento = REGRESSION_EVENT[motivo];
+		notices.push({ chave: `aviso:${evento}:${desde ? desde.toISOString().slice(0, 10) : "sem-data"}`, evento, desde });
+	}
+
+	if (situacaoComercial === "FECHADO" && !isento && ativacao && !ativacao.ativado && ageDays >= PAYING_WITHOUT_USE_AFTER_DAYS) {
+		notices.push({ chave: "aviso:pagante_sem_uso", evento: "pagante_sem_uso", desde: null });
+	}
+
+	return notices;
+}
+
+// ------------------------------------------------------------------ funil comercial
+
+/**
+ * Onde a organização está na venda, pela decisão de acesso:
+ * - `FECHADO`: paga (Stripe, cobrança manual em dia ou na carência, past_due na carência) ou isenta.
+ *   Cobrança manual é negócio fechado mesmo durante uma cortesia: o boleto foi combinado com o time.
+ * - `EXPIRADO`: sem acesso — teste e carência vencidos, sem assinatura.
+ * - `EM_TESTE`: o resto com acesso (teste, carência do teste, cortesia, cobrança provisória).
+ */
+export type TCommercialStanding = "FECHADO" | "EM_TESTE" | "EXPIRADO";
+
+export type TCommercialAccessReason =
+	| "ISENTO"
+	| "PAGO"
+	| "CORTESIA"
+	| "PROVISORIO"
+	| "GRACE_PAST_DUE"
+	| "GRACE_COBRANCA_MANUAL"
+	| "TRIAL"
+	| "TRIAL_GRACE"
+	| "BLOQUEADO";
+
+const CLOSED_ACCESS_REASONS = new Set<TCommercialAccessReason>(["ISENTO", "PAGO", "GRACE_PAST_DUE", "GRACE_COBRANCA_MANUAL"]);
+
+export function resolveCommercialStanding({
+	accessActive,
+	accessReason,
+	cobrancaManual,
+}: {
+	accessActive: boolean;
+	accessReason: TCommercialAccessReason;
+	cobrancaManual: boolean;
+}): TCommercialStanding {
+	if (!accessActive) return "EXPIRADO";
+	if (CLOSED_ACCESS_REASONS.has(accessReason) || cobrancaManual) return "FECHADO";
+	return "EM_TESTE";
+}
+
+/** Chave em `marcosEnviados` que guarda a última situação comercial já levada ao Control. */
+export const COMMERCIAL_STANDING_KEY_PREFIX = "comercial:";
+
+export function commercialStandingKey(standing: TCommercialStanding) {
+	return `${COMMERCIAL_STANDING_KEY_PREFIX}${standing}`;
+}
+
+/**
+ * Para onde mover o cartão no "Funil Comercial RecompraCRM", a partir do estágio atual (null = fora
+ * do quadro, não mexe). O funil é do time comercial, então a automação só faz as passagens óbvias:
+ *
+ * - Pagou: vai para "Fechado", de qualquer estágio. De "Fechado" nunca sai — cancelamento é
+ *   conversa do time, não movimento automático.
+ * - Teste e carência vencidos sem assinatura: "Teste grátis" → "Nutrição". Um cartão em
+ *   "Negociação" (ou qualquer estágio que o time escolheu) fica onde está.
+ * - Voltou a ter teste (prorrogação, cortesia): "Nutrição" → "Teste grátis".
+ */
+export function resolveCommercialStageMove({
+	situacao,
+	estagioAtual,
+}: {
+	situacao: TCommercialStanding;
+	estagioAtual: string | null;
+}): string | null {
+	if (estagioAtual === null) return null;
+	const current = normalizeStageName(estagioAtual);
+	const is = (name: string) => current === normalizeStageName(name);
+	if (is(CONTROL_COMMERCIAL_CLOSED_STAGE_NAME)) return null;
+	if (situacao === "FECHADO") return CONTROL_COMMERCIAL_CLOSED_STAGE_NAME;
+	if (situacao === "EXPIRADO" && is(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME)) return CONTROL_COMMERCIAL_NURTURE_STAGE_NAME;
+	if (situacao === "EM_TESTE" && is(CONTROL_COMMERCIAL_NURTURE_STAGE_NAME)) return CONTROL_COMMERCIAL_TRIAL_STAGE_NAME;
+	return null;
+}
+
+/** A última situação comercial levada ao Control, lida de `marcosEnviados` (null antes da primeira). */
+export function previousCommercialStanding(marcosEnviados: Iterable<string>): TCommercialStanding | null {
+	for (const key of marcosEnviados) {
+		if (!key.startsWith(COMMERCIAL_STANDING_KEY_PREFIX)) continue;
+		const standing = key.slice(COMMERCIAL_STANDING_KEY_PREFIX.length);
+		if (standing === "FECHADO" || standing === "EM_TESTE" || standing === "EXPIRADO") return standing;
+	}
+	return null;
+}
+
+export type TControlSubscriptionNotice = {
+	chave: string;
+	evento: "pagamento_falhando" | "assinatura_cancelada";
+	/** Início da carência (pagamento falhando) ou a situação que a conta deixou para trás (cancelada). */
+	desde: Date | null;
+};
+
+/**
+ * Avisos de retenção, para o Control abrir a tarefa de CS enquanto ainda dá para salvar a conta:
+ *
+ * - `pagamento_falhando`: a conta está na carência de uma cobrança que falhou — `past_due` no
+ *   Stripe (desde a mudança de status) ou cobrança manual vencida (desde o fim do período pago).
+ *   Uma vez por episódio: a chave leva a data em que a carência começou, então pagar e falhar de
+ *   novo é outro aviso.
+ * - `assinatura_cancelada`: a conta era pagante (última situação levada ao Control = FECHADO) e
+ *   deixou de ser — cancelou, ou a carência acabou sem pagamento. Depende da situação anterior, por
+ *   isso nunca dispara na primeira sincronização; a chave leva o dia, e pagar e sair de novo é outro.
+ */
+export function resolveSubscriptionNotices({
+	accessReason,
+	situacaoAnterior,
+	situacaoComercial,
+	stripeSubscriptionStatusUltimaAlteracao,
+	assinaturaManualPagoFim,
+	now,
+}: {
+	accessReason: TCommercialAccessReason;
+	situacaoAnterior: TCommercialStanding | null;
+	situacaoComercial: TCommercialStanding;
+	stripeSubscriptionStatusUltimaAlteracao: Date | null;
+	assinaturaManualPagoFim: Date | null;
+	now: Date;
+}): TControlSubscriptionNotice[] {
+	const notices: TControlSubscriptionNotice[] = [];
+	const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : "sem-data");
+
+	if (accessReason === "GRACE_PAST_DUE" || accessReason === "GRACE_COBRANCA_MANUAL") {
+		const desde = accessReason === "GRACE_PAST_DUE" ? stripeSubscriptionStatusUltimaAlteracao : assinaturaManualPagoFim;
+		notices.push({ chave: `aviso:pagamento_falhando:${day(desde)}`, evento: "pagamento_falhando", desde });
+	}
+	if (situacaoAnterior === "FECHADO" && situacaoComercial !== "FECHADO") {
+		notices.push({ chave: `aviso:assinatura_cancelada:${day(now)}`, evento: "assinatura_cancelada", desde: null });
 	}
 	return notices;
 }
