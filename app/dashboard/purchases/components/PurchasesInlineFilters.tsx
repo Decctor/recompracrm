@@ -1,5 +1,6 @@
 "use client";
 
+import { toFullDayRange } from "@/lib/period-presets";
 import type { TGetPurchasesDefaultInput } from "@/app/api/purchases/route";
 import { InteractiveFilter, type InteractiveFilterOption, type InteractiveFilterSortValue } from "@/components/ui/interactive-filter";
 import {
@@ -12,7 +13,6 @@ import {
 import { useSupplierOptions } from "@/lib/queries/suppliers";
 import { cn } from "@/lib/utils";
 import type { TPurchaseOriginEnum, TPurchaseStatusEnum } from "@/schemas/enums";
-import dayjs from "dayjs";
 import { ArrowDownUp, Building2, Calendar, CircleDashed, FileText, ListFilter, Wallet, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { PURCHASE_STATUS_META, PURCHASE_STATUS_ORDER } from "./purchase-status-meta";
@@ -53,14 +53,6 @@ const ORDER_FIELD_OPTIONS = [
 ] satisfies InteractiveFilterOption<TOrderField>[];
 
 const DEFAULT_SORT = { field: "dataInsercao", direction: "desc" } satisfies InteractiveFilterSortValue<TOrderField>;
-
-/** O calendário devolve o último dia à meia-noite; o filtro precisa do dia inteiro. */
-export function normalizeDateRange(period: { from?: Date; to?: Date }) {
-	return {
-		after: period.from ? dayjs(period.from).startOf("day").toDate() : null,
-		before: period.to ? dayjs(period.to).endOf("day").toDate() : period.from ? dayjs(period.from).endOf("day").toDate() : null,
-	};
-}
 
 export default function PurchasesInlineFilters({ filters, updateFilters }: PurchasesInlineFiltersProps) {
 	const { data: supplierOptionsResult } = useSupplierOptions();
@@ -250,8 +242,8 @@ export function PeriodFilter({
 				<InteractiveFilter.DateRangeContent
 					value={{ from: after ?? undefined, to: before ?? undefined }}
 					onChange={(period) => {
-						const normalized = normalizeDateRange(period);
-						onChange(normalized.after, normalized.before);
+						const normalized = toFullDayRange(period);
+						onChange(normalized.from ?? null, normalized.to ?? null);
 					}}
 				/>
 			</InteractiveFilter.Content>

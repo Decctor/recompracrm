@@ -129,8 +129,8 @@ export default function StoreCreditPage({ organizationId, canReceive }: { organi
 							value={{ from: params.periodAfter, to: params.periodBefore }}
 							onChange={(nextPeriod) =>
 								updateParams({
-									periodAfter: nextPeriod.from ?? params.periodAfter,
-									periodBefore: nextPeriod.to ?? params.periodBefore,
+									periodAfter: nextPeriod.from ? dayjs(nextPeriod.from).startOf("day").toDate() : params.periodAfter,
+									periodBefore: nextPeriod.to ? dayjs(nextPeriod.to).endOf("day").toDate() : params.periodBefore,
 								})
 							}
 						/>

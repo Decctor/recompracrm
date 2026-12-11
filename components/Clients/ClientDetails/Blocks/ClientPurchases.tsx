@@ -1,4 +1,5 @@
 ﻿import ErrorComponent from "@/components/Layouts/ErrorComponent";
+import { toFullDayRange } from "@/lib/period-presets";
 import { buildSalesIntegrationFilterOptions } from "@/components/Sales/sales-integration-filter-options";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import { Button } from "@/components/ui/button";
@@ -131,7 +132,9 @@ function ClientPurchasesInlineFilters({ filters, updateFilters }: ClientPurchase
 							from: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
 							to: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
 						}}
-						onChange={(period) => updateFilters({ periodAfter: period.from ?? null, periodBefore: period.to ?? null, page: 1 })}
+						onChange={(period) =>
+							updateFilters({ periodAfter: toFullDayRange(period).from ?? null, periodBefore: toFullDayRange(period).to ?? null, page: 1 })
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>

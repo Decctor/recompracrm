@@ -1,4 +1,5 @@
 "use client";
+import { toFullDayRange } from "@/lib/period-presets";
 import { buildSalesIntegrationFilterOptions } from "@/components/Sales/sales-integration-filter-options";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
@@ -940,8 +941,8 @@ function SalesInlineFilters({ filters, updateFilters, orgHasERPAccess }: SalesIn
 						}}
 						onChange={(period) =>
 							updateFilters({
-								periodAfter: period.from ?? null,
-								periodBefore: period.to ?? null,
+								periodAfter: toFullDayRange(period).from ?? null,
+								periodBefore: toFullDayRange(period).to ?? null,
 								page: 1,
 							})
 						}

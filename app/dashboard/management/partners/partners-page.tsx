@@ -1,4 +1,5 @@
 ﻿"use client";
+import { toFullDayRange } from "@/lib/period-presets";
 import type { TGetPartnersInput, TGetPartnersOutputDefault } from "@/app/api/partners/route";
 import type { TGetPartnersOverallStatsInput } from "@/app/api/partners/stats/overall/route";
 import { buildSalesIntegrationFilterOptions } from "@/components/Sales/sales-integration-filter-options";
@@ -184,7 +185,9 @@ function PartnersInlineFilters({ queryParams, updateQueryParams }: PartnersInlin
 							from: queryParams.statsPeriodAfter ? new Date(queryParams.statsPeriodAfter) : undefined,
 							to: queryParams.statsPeriodBefore ? new Date(queryParams.statsPeriodBefore) : undefined,
 						}}
-						onChange={(period) => updateQueryParams({ statsPeriodAfter: period.from ?? null, statsPeriodBefore: period.to ?? null, page: 1 })}
+						onChange={(period) =>
+							updateQueryParams({ statsPeriodAfter: toFullDayRange(period).from ?? null, statsPeriodBefore: toFullDayRange(period).to ?? null, page: 1 })
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>

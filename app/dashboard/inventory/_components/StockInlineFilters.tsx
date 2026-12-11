@@ -1,5 +1,6 @@
 "use client";
 
+import { toFullDayRange } from "@/lib/period-presets";
 import { InteractiveFilter, type InteractiveFilterOption, type InteractiveFilterSortValue } from "@/components/ui/interactive-filter";
 import {
 	formatInteractiveDateRangeSummary,
@@ -144,7 +145,14 @@ export default function StockInlineFilters({ filters, updateFilters, canViewCost
 		onClear: () => void;
 		searchPlaceholder?: string;
 	}) => (
-		<InteractiveFilter.MultiContent options={options} value={value} onChange={onChange} onClear={onClear} clearLabel="TODOS" searchPlaceholder={searchPlaceholder} />
+		<InteractiveFilter.MultiContent
+			options={options}
+			value={value}
+			onChange={onChange}
+			onClear={onClear}
+			clearLabel="TODOS"
+			searchPlaceholder={searchPlaceholder}
+		/>
 	);
 	const range = ({
 		min,
@@ -185,7 +193,12 @@ export default function StockInlineFilters({ filters, updateFilters, canViewCost
 			active: filters.tracking.length > 0,
 			summary: formatInteractiveOptionSummary(TRACKING_OPTIONS, filters.tracking),
 			contentClassName: "w-72 p-0",
-			content: multi({ options: TRACKING_OPTIONS, value: filters.tracking, onChange: (tracking) => updateFilters({ tracking, page: 1 }), onClear: clearTracking }),
+			content: multi({
+				options: TRACKING_OPTIONS,
+				value: filters.tracking,
+				onChange: (tracking) => updateFilters({ tracking, page: 1 }),
+				onClear: clearTracking,
+			}),
 			onClear: clearTracking,
 		},
 		{
@@ -275,7 +288,12 @@ export default function StockInlineFilters({ filters, updateFilters, canViewCost
 			active: filters.lotStatus.length > 0,
 			summary: formatInteractiveOptionSummary(LOT_OPTIONS, filters.lotStatus),
 			contentClassName: "w-72 p-0",
-			content: multi({ options: LOT_OPTIONS, value: filters.lotStatus, onChange: (lotStatus) => updateFilters({ lotStatus, page: 1 }), onClear: clearLots }),
+			content: multi({
+				options: LOT_OPTIONS,
+				value: filters.lotStatus,
+				onChange: (lotStatus) => updateFilters({ lotStatus, page: 1 }),
+				onClear: clearLots,
+			}),
 			onClear: clearLots,
 		},
 		{
@@ -355,7 +373,9 @@ export default function StockInlineFilters({ filters, updateFilters, canViewCost
 							from: filters.statsPeriodAfter ? new Date(filters.statsPeriodAfter) : undefined,
 							to: filters.statsPeriodBefore ? new Date(filters.statsPeriodBefore) : undefined,
 						}}
-						onChange={(period) => updateFilters({ statsPeriodAfter: period.from ?? null, statsPeriodBefore: period.to ?? null, page: 1 })}
+						onChange={(period) =>
+							updateFilters({ statsPeriodAfter: toFullDayRange(period).from ?? null, statsPeriodBefore: toFullDayRange(period).to ?? null, page: 1 })
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>
@@ -384,7 +404,10 @@ export default function StockInlineFilters({ filters, updateFilters, canViewCost
 							<InteractiveFilter.Label>ORDENAR POR</InteractiveFilter.Label>
 						</InteractiveFilter.Icon>
 						<InteractiveFilter.Value>{formatInteractiveSortFieldSummary(orderFieldOptions, sortValue.field)}</InteractiveFilter.Value>
-						<InteractiveFilter.SortDirectionToggle direction={sortValue.direction} onDirectionChange={(direction) => updateSort({ ...sortValue, direction })} />
+						<InteractiveFilter.SortDirectionToggle
+							direction={sortValue.direction}
+							onDirectionChange={(direction) => updateSort({ ...sortValue, direction })}
+						/>
 						<InteractiveFilter.Clear onClear={() => updateSort(DEFAULT_SORT)} label="Limpar ordenação" />
 					</InteractiveFilter.Trigger>
 					<InteractiveFilter.Content className="w-72 p-0">

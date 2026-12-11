@@ -1,5 +1,6 @@
 "use client";
 
+import { toFullDayRange } from "@/lib/period-presets";
 import type { TGetClientStatsInput, TGetClientStatsOutput } from "@/app/api/clients/stats/by-client/route";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
@@ -92,7 +93,12 @@ export default function ClientStatsTab({ stats, filters, updateFilters, isLoadin
 								from: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
 								to: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
 							}}
-							onChange={(period) => updateFilters({ periodAfter: period.from?.toISOString() ?? null, periodBefore: period.to?.toISOString() ?? null })}
+							onChange={(period) =>
+								updateFilters({
+									periodAfter: toFullDayRange(period).from?.toISOString() ?? null,
+									periodBefore: toFullDayRange(period).to?.toISOString() ?? null,
+								})
+							}
 						/>
 					</InteractiveFilter.Content>
 				</InteractiveFilter.Root>

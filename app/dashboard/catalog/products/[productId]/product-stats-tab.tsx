@@ -1,4 +1,5 @@
 ﻿"use client";
+import { toFullDayRange } from "@/lib/period-presets";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import StatUnitCard from "@/components/Stats/StatUnitCard";
@@ -246,7 +247,12 @@ function ProductInlineFilters({ filters, updateFilters }: ProductInlineFiltersPr
 							from: filters.periodAfter ? new Date(filters.periodAfter) : undefined,
 							to: filters.periodBefore ? new Date(filters.periodBefore) : undefined,
 						}}
-						onChange={(period) => updateFilters({ periodAfter: period.from?.toISOString() ?? null, periodBefore: period.to?.toISOString() ?? null })}
+						onChange={(period) =>
+							updateFilters({
+								periodAfter: toFullDayRange(period).from?.toISOString() ?? null,
+								periodBefore: toFullDayRange(period).to?.toISOString() ?? null,
+							})
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>
@@ -1020,10 +1026,7 @@ function MarginAnalysis({ data }: { data: TMarginAnalysis }) {
 		item,
 	}: {
 		index: number;
-		item:
-			| TMarginAnalysis["porVendedor"][number]
-			| TMarginAnalysis["porCliente"][number]
-			| TMarginAnalysis["porParceiro"][number];
+		item: TMarginAnalysis["porVendedor"][number] | TMarginAnalysis["porCliente"][number] | TMarginAnalysis["porParceiro"][number];
 	}) {
 		const name =
 			"vendedorNome" in item ? item.vendedorNome : "clienteNome" in item ? item.clienteNome : "parceiroNome" in item ? item.parceiroNome : "N/A";

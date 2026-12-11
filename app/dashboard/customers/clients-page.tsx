@@ -1,4 +1,5 @@
 ﻿"use client";
+import { toFullDayRange } from "@/lib/period-presets";
 import { buildSalesIntegrationFilterOptions } from "@/components/Sales/sales-integration-filter-options";
 import ClientsGraphs from "@/components/Clients/ClientsGraphs";
 import ClientWhatsappButton from "@/components/Clients/ClientWhatsappButton";
@@ -287,7 +288,9 @@ function ClientsInlineFilters({ filters, updateFilters }: ClientsInlineFiltersPr
 							from: filters.statsPeriodAfter ? new Date(filters.statsPeriodAfter) : undefined,
 							to: filters.statsPeriodBefore ? new Date(filters.statsPeriodBefore) : undefined,
 						}}
-						onChange={(period) => updateFilters({ statsPeriodAfter: period.from ?? null, statsPeriodBefore: period.to ?? null, page: 1 })}
+						onChange={(period) =>
+							updateFilters({ statsPeriodAfter: toFullDayRange(period).from ?? null, statsPeriodBefore: toFullDayRange(period).to ?? null, page: 1 })
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>

@@ -1,5 +1,6 @@
 "use client";
 
+import { toFullDayRange } from "@/lib/period-presets";
 import { useMemo, useState } from "react";
 import { Banknote, CalendarDays, Plus } from "lucide-react";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -81,12 +82,10 @@ export default function FinanceAccountsPage({ canCreateAccounts = false, canEdit
 					<InteractiveFilter.Content className="w-auto p-0">
 						<InteractiveFilter.DateRangeContent
 							value={{ from: filters.statsPeriodAfter ?? undefined, to: filters.statsPeriodBefore ?? undefined }}
-							onChange={(nextPeriod) =>
-								updateFilters({
-									statsPeriodAfter: nextPeriod.from ?? filters.statsPeriodAfter ?? null,
-									statsPeriodBefore: nextPeriod.to ?? filters.statsPeriodBefore ?? null,
-								})
-							}
+							onChange={(nextPeriod) => {
+								const range = toFullDayRange(nextPeriod);
+								updateFilters({ statsPeriodAfter: range.from ?? null, statsPeriodBefore: range.to ?? null });
+							}}
 						/>
 					</InteractiveFilter.Content>
 				</InteractiveFilter.Root>

@@ -1,5 +1,6 @@
 "use client";
 
+import { toFullDayRange } from "@/lib/period-presets";
 import type { TGetCampaignsInput, TGetCampaignsOutputDefault } from "@/app/api/campaigns/route";
 import { canEditCampaign, useCampaignPermissions } from "@/app/dashboard/growth/campaigns/_module/shared/campaign-permissions";
 import TestCampaign from "@/app/dashboard/growth/campaigns/_module/shared/form/TestCampaign";
@@ -71,7 +72,9 @@ function CampaignsDatabaseInlineFilters({ filters, updateFilters }: CampaignsDat
 							from: filters.statsPeriodAfter ? new Date(filters.statsPeriodAfter) : undefined,
 							to: filters.statsPeriodBefore ? new Date(filters.statsPeriodBefore) : undefined,
 						}}
-						onChange={(period) => updateFilters({ statsPeriodAfter: period.from ?? null, statsPeriodBefore: period.to ?? null })}
+						onChange={(period) =>
+							updateFilters({ statsPeriodAfter: toFullDayRange(period).from ?? null, statsPeriodBefore: toFullDayRange(period).to ?? null })
+						}
 					/>
 				</InteractiveFilter.Content>
 			</InteractiveFilter.Root>
