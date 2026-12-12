@@ -25,7 +25,7 @@ import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
  * storage (e o caminho, no documento). É a única escrita que o script faz.
  *
  * Uso:
- *   npm run export:fiscal-assets -- --org=<id|slug|nome> --month=2026-10 [--asset=xml|pdf] [--out=<pasta>]
+ *   npm run export:fiscal-assets -- --org=<id|slug|nome> --month=2026-10 [--asset=xml|pdf] [--ambiente=PRODUCAO|HOMOLOGACAO] [--out=<pasta>]
  */
 
 const DOWNLOAD_CONCURRENCY = 6;
@@ -84,7 +84,7 @@ function escapeCsvCell(value: string) {
 
 /** Mesmo layout do `_RELATORIO.csv` do app (`lib/fiscal/asset-zip-export.ts`): `;` e BOM para o Excel. */
 function buildReportCsv(lines: { entry: TEntry; situacao: string }[]) {
-	const header = ["TIPO", "SÉRIE", "NÚMERO", "CHAVE DE ACESSO", "STATUS", "DATA DE EMISSÃO", "ARQUIVO NO ZIP", "SITUAÇÃO"];
+	const header = ["TIPO", "SÉRIE", "NÚMERO", "CHAVE DE ACESSO", "STATUS", "DATA DE EMISSÃO", "VALOR DA NOTA", "ARQUIVO NO ZIP", "SITUAÇÃO"];
 	const rows = lines.map(({ entry, situacao }) => [
 		FISCAL_DOCUMENT_TYPE_LABELS[entry.tipo] ?? entry.tipo,
 		entry.serie ?? "",
@@ -92,6 +92,7 @@ function buildReportCsv(lines: { entry: TEntry; situacao: string }[]) {
 		entry.chaveAcesso ?? "",
 		FISCAL_LIFECYCLE_STATUS_LABELS[entry.statusInterno] ?? entry.statusInterno,
 		formatDateTimeInOperationTimezone(entry.dataEmissao) ?? "",
+		entry.valorNota === null ? "" : entry.valorNota.toFixed(2).replace(".", ","),
 		situacao === "INCLUÍDO" ? entry.caminhoNoZip : "",
 		situacao,
 	]);
@@ -115,7 +116,9 @@ async function main() {
 	console.log(`Organização: ${organization.nome} (${organization.id})`);
 	console.log(`Período: ${periodAfter.toISOString()} → ${periodBefore.toISOString()} | arquivo: ${asset}`);
 
-	const filters = { search: null, statuses: [], types: [], environment: null, periodAfter, periodBefore };
+	// Como o modal do app: sem ambiente escolhido, só produção — nota de homologação no ZIP do contador é erro.
+	const ambiente = (arg("ambiente") ?? "PRODUCAO") as "PRODUCAO" | "HOMOLOGACAO";
+	const filters = { search: null, statuses: [], types: [], environment: ambiente, periodAfter, periodBefore };
 	const fetchPage = (page: number) => listFiscalDocumentAssetsForExport({ organizationId: organization.id, filters, asset, page });
 
 	const output = createWriteStream(zipPath);
