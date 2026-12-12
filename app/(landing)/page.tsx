@@ -1,5 +1,6 @@
 import { buildFAQPageJsonLd } from "@/components/Content/ArticleFAQ";
 import { Dock } from "@/app/_components/Dock";
+import { FloatingWhatsApp } from "@/app/_components/FloatingWhatsApp";
 import LandingAnalyticsTracker from "@/app/_components/LandingAnalyticsTracker";
 import { LandingCases } from "@/app/_components/landing/Cases";
 import { LandingCashback } from "@/app/_components/landing/Cashback";
@@ -49,6 +50,7 @@ export default function LandingPage() {
 				<LandingClosingCta />
 			</main>
 			<LandingFooter />
+			<FloatingWhatsApp />
 		</div>
 	);
 }

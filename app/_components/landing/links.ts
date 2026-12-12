@@ -2,7 +2,7 @@
 
 const WHATSAPP_NUMBER = "553492465388";
 
-function whatsapp(text: string) {
+export function whatsapp(text: string) {
 	return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
 }
 

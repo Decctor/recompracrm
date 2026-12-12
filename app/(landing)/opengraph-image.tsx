@@ -25,10 +25,8 @@ const ART_W = 472;
 const ART_H = 393;
 
 async function loadHeroIllustration() {
-	const svg = await fs.readFile(path.join(process.cwd(), "public", "images", "landing", "hero-illustration.svg"), "utf8");
-	// O arquivo traz um manifesto C2PA em <metadata> que só pesa no data URL.
-	const clean = svg.replace(/<metadata>[\s\S]*?<\/metadata>/, "");
-	return `data:image/svg+xml;base64,${Buffer.from(clean).toString("base64")}`;
+	const svg = await fs.readFile(path.join(process.cwd(), "public", "images", "landing", "hero-illustration.svg"));
+	return `data:image/svg+xml;base64,${svg.toString("base64")}`;
 }
 
 function formatMetric(metric: (typeof LANDING_CASES)[number]["metrics"][number]) {
@@ -48,13 +46,13 @@ function Chip({ children, top, left, right }: { children: React.ReactNode; top: 
 				...(right === undefined ? {} : { right }),
 				display: "flex",
 				alignItems: "center",
-				padding: "7px 12px",
+				padding: "6px 9px",
 				borderRadius: 10,
 				border: `1px solid ${BORDER}`,
 				backgroundColor: "#ffffff",
 				boxShadow: "0 6px 16px -8px rgba(23,23,23,0.22)",
 				color: "#262626",
-				fontSize: 15,
+				fontSize: 13,
 				fontWeight: 600,
 				whiteSpace: "nowrap",
 			}}
@@ -64,15 +62,14 @@ function Chip({ children, top, left, right }: { children: React.ReactNode; top: 
 	);
 }
 
-function ArcLabel({ children, top, color }: { children: string; top: number; color: string }) {
+function ArcLabel({ children, top }: { children: string; top: number }) {
 	return (
 		<div style={{ position: "absolute", top, left: 0, width: ART_W, display: "flex", justifyContent: "center" }}>
 			<div
 				style={{
 					display: "flex",
 					padding: "2px 10px",
-					backgroundColor: PANEL,
-					color,
+					color: BLUE,
 					fontSize: 15,
 					fontWeight: 700,
 					letterSpacing: "0.08em",
@@ -136,23 +133,19 @@ export default async function LandingOpengraphImage() {
 			<div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 28, backgroundColor: PANEL }}>
 				<div style={{ position: "relative", display: "flex", width: ART_W, height: ART_H }}>
 					<img src={illustration} width={ART_W} height={ART_H} alt="" />
-					<ArcLabel top={ART_H * 0.135 - 12} color={BLUE}>
-						Fidelização
-					</ArcLabel>
-					<ArcLabel top={ART_H * 0.915 - 12} color="#5f7fb0">
-						Recuperação
-					</ArcLabel>
-					<Chip top={ART_H * 0.46 - 16} left={-14}>
+					<ArcLabel top={ART_H * 0.08 - 12}>Fidelização</ArcLabel>
+					<ArcLabel top={ART_H * 0.92 - 12}>Recuperação</ArcLabel>
+					<Chip top={ART_H * 0.42 - 16} left={-14}>
 						Compra registrada
 					</Chip>
-					<Chip top={ART_H * 0.43 - 16} right={-14}>
+					<Chip top={ART_H * 0.42 - 16} right={-14}>
 						<span style={{ color: "#7a5117", marginRight: 5 }}>+ R$ 6,00</span>
 						de cashback
 					</Chip>
 					<Chip top={ART_H * 0.8 - 16} left={-4}>
 						Voltou ao balcão
 					</Chip>
-					<Chip top={ART_H + 2} right={0}>
+					<Chip top={ART_H * 0.8 - 16} right={-14}>
 						Sumiu há 60 dias · mensagem enviada
 					</Chip>
 				</div>

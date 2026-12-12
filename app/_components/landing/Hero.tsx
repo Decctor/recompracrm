@@ -1,30 +1,62 @@
 import { TrackedAnchor, TrackedLink } from "@/app/_components/ledger/TrackedLink";
+import { SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS, resolveOrganizationSubscriptionAccess } from "@/config";
+import { db } from "@/services/drizzle";
 import { ArrowRight } from "lucide-react";
+import { unstable_cache } from "next/cache";
 import Image from "next/image";
+import { FeaturedStoreLogos } from "./FeaturedStoreLogos";
 import { HERO_STRIP_ORDER, LANDING_INTEGRATIONS } from "./integrations-data";
 import { SIGNUP_HREF } from "./links";
 import { Container, PILL_BUTTON } from "./primitives";
 
 const CHIP =
-	"absolute inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e3e8ea] bg-white px-2 py-1 text-[10px] font-semibold sm:px-2.5 sm:py-1.5 text-[#262626] shadow-[0_4px_12px_-6px_rgba(23,23,23,0.15)] sm:text-[12px]";
+	"absolute -translate-y-1/2 whitespace-nowrap rounded-[10px] border border-[#dce6f3] bg-white px-[1.8cqw] py-[1.1cqw] text-[clamp(10px,2.25cqw,13px)] leading-tight font-semibold text-[#192f50] shadow-[0_7px_16px_-6px_rgba(26,61,122,0.22),0_2px_4px_rgba(26,61,122,0.04)]";
 const ARC_LABEL =
-	"absolute left-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-[#f3f6fb] px-2 py-0.5 text-[11px] font-bold tracking-[0.08em] uppercase sm:text-[12px]";
+	"absolute left-1/2 -translate-x-1/2 -translate-y-1/2 text-[clamp(10px,2.3cqw,13px)] font-bold tracking-[0.1em] text-[#24549c] uppercase";
+const PURCHASE_CHIP = `${CHIP} top-[42%] @max-[405px]:top-[42.5%] @max-[405px]:w-[28%] @max-[405px]:text-center @max-[405px]:whitespace-normal`;
 
 const stripIntegrations = HERO_STRIP_ORDER.map((slug) => LANDING_INTEGRATIONS.find((i) => i.slug === slug)).filter((i) => !!i);
 
+// Curadoria da landing: uma nova conta nunca aparece automaticamente como referência pública.
+const FEATURED_STORES = ["ampere-mais", "congelatte", "famoso-pao", "fran-farma", "belle-petit"];
+
+const getFeaturedStores = unstable_cache(
+	async () => {
+		const stores = await db.query.organizations.findMany({
+			columns: { slug: true, nome: true, logoUrl: true, ...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS },
+			where: (org, { inArray }) => inArray(org.slug, FEATURED_STORES),
+		});
+		const publicStorage = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/`;
+		return FEATURED_STORES.flatMap((slug) => {
+			const store = stores.find((org) => org.slug === slug);
+			if (!store?.logoUrl?.startsWith(publicStorage) || !resolveOrganizationSubscriptionAccess(store).active) return [];
+			return [{ nome: store.nome, logoUrl: store.logoUrl }];
+		}).slice(0, 5);
+	},
+	["landing-featured-stores", ...FEATURED_STORES],
+	{ revalidate: 3600 },
+);
+
+async function FeaturedStores() {
+	const stores = await getFeaturedStores().catch((error) => {
+		console.error("Erro ao carregar as lojas em destaque na landing.", error);
+		return [];
+	});
+	return <FeaturedStoreLogos stores={stores} />;
+}
+
 function HeroIllustration() {
-	// Desenho 2D em /public; os rótulos são texto da página por cima dele (posições em % do quadro 6:5).
 	return (
-		<div className="relative mx-auto aspect-[6/5] w-full max-w-[600px]">
-			<Image src="/images/landing/hero-illustration.svg" alt="" fill priority unoptimized className="object-contain" />
-			<span className={`${ARC_LABEL} top-[13.5%] text-[#24549c]`}>Fidelização</span>
-			<span className={`${ARC_LABEL} top-[91.5%] text-[#5f7fb0]`}>Recuperação</span>
-			<span className={`${CHIP} top-[46%] left-0`}>Compra registrada</span>
-			<span className={`${CHIP} top-[43%] right-0`}>
-				<span className="text-[#7a5117]">+ R$ 6,00</span> de cashback
+		<div className="@container relative mx-auto aspect-[6/5] w-full max-w-[600px]">
+			<Image src="/images/landing/hero-illustration.svg" alt="" fill preload unoptimized className="object-contain" />
+			<span className={`${ARC_LABEL} top-[8%]`}>Fidelização</span>
+			<span className={`${PURCHASE_CHIP} left-0`}>Compra registrada</span>
+			<span className={`${PURCHASE_CHIP} right-0`}>
+				<span className="text-[#7a5117] @max-[405px]:block">+ R$ 6,00</span> de cashback
 			</span>
-			<span className={`${CHIP} top-[80%] left-[2%]`}>Voltou ao balcão</span>
-			<span className={`${CHIP} top-[86%] right-0`}>Sumiu há 60 dias · mensagem enviada</span>
+			<span className={`${ARC_LABEL} top-[92%]`}>Recuperação</span>
+			<span className={`${CHIP} top-[80%] right-0 @max-[360px]:-right-2`}>Sumiu há 60 dias · mensagem enviada</span>
+			<span className={`${CHIP} top-[80%] left-[16%] -translate-x-1/2`}>Voltou ao balcão</span>
 		</div>
 	);
 }
@@ -34,13 +66,10 @@ export function LandingHero() {
 		<section id="top" className="bg-white pt-[136px] pb-20 sm:pt-[168px] sm:pb-[104px]">
 			<Container className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-center gap-14">
 				<div className="max-w-[560px]">
-					<span className="mb-7 inline-flex h-[30px] items-center gap-2 rounded-full border border-[#e3e8ea] pr-3 pl-1.5 text-[13px] font-medium whitespace-nowrap text-[#4b585d]">
-						<span className="inline-flex h-5 items-center rounded-full bg-[#eef2f6] px-2 text-[11px] font-bold tracking-[0.04em] text-[#24549c]">CRM</span>
-						Recompra para o varejo
-					</span>
 					<h1 className="text-[44px] font-semibold leading-[1.02] tracking-[-0.04em] text-balance sm:text-[64px]">
 						Fidelize quem compra. Recupere quem parou de comprar.
 					</h1>
+					<FeaturedStores />
 					<p className="mt-6 text-[17px] leading-[1.55] text-pretty text-[#5b6a70] sm:text-[18px]">
 						O RecompraCRM lê as vendas da sua loja e trabalha em duas frentes: um programa de cashback que dá motivo para o cliente voltar, e campanhas no
 						WhatsApp da loja para quem sumiu. Use as duas ou comece só pela recuperação.

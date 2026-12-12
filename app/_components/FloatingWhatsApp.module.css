@@ -1,0 +1,18 @@
+.corner {
+	position: fixed;
+	z-index: 30;
+	right: calc(clamp(16px, 2vw, 28px) + env(safe-area-inset-right, 0px));
+	bottom: calc(clamp(16px, 2vw, 28px) + env(safe-area-inset-bottom, 0px));
+}
+
+.corner[data-blocked="true"],
+:global(body:has(nav button[aria-expanded="true"], dialog[open], [role="dialog"], [role="alertdialog"], [data-sonner-toast])) .corner,
+:global(body:has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus)) .corner {
+	visibility: hidden;
+}
+
+@media print {
+	.corner {
+		display: none;
+	}
+}
