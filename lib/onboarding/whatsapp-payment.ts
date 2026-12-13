@@ -3,7 +3,12 @@ import { db } from "@/services/drizzle";
 import { campaigns, whatsappConnectionPhones } from "@/services/drizzle/schema";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { reconcileOnboardingCampaigns } from "./reconcile";
-import { UNCHANGED_PAYMENT_RECONCILE_INTERVAL_MS, resolvePaymentObservation, shouldReconcileAfterPaymentObservation } from "./payment-observation";
+import {
+	UNCHANGED_PAYMENT_RECONCILE_INTERVAL_MS,
+	resolvePaymentObservation,
+	shouldReconcileAfterPaymentObservation,
+	shouldWritePaymentObservation,
+} from "./payment-observation";
 
 // Primeiro filtro, sem banco: cada instância olha cada organização no máximo uma vez por janela.
 // A trava durável (`acquireUnchangedPaymentReconcileLease`) decide entre as instâncias.
@@ -30,19 +35,27 @@ export async function observeWhatsappPayment({
 	if (!phone || phone.conexao.tipoConexao !== "META_CLOUD_API") return;
 	const updatedAt = new Date(timestamp).toISOString();
 	const metadata = JSON.stringify({ status: payment, atualizadoEm: updatedAt, ...(payment === "PENDENTE" ? { ultimoErroCodigo: "131042" } : {}) });
-	// A gravação segue a cada observação: a guarda de `atualizadoEm` depende dela para um PENDENTE
-	// atrasado não sobrescrever um VERIFICADO mais novo.
-	await db
-		.update(whatsappConnectionPhones)
-		.set({
-			metadados: sql`jsonb_set(coalesce(${whatsappConnectionPhones.metadados}, '{}'::jsonb), '{pagamento}', ${metadata}::jsonb, true)`,
-		})
-		.where(
-			and(
-				eq(whatsappConnectionPhones.id, phone.id),
-				sql`coalesce(${whatsappConnectionPhones.metadados}->'pagamento'->>'atualizadoEm', '') <= ${updatedAt}`,
-			),
-		);
+	// A guarda de `atualizadoEm` impede um PENDENTE atrasado de sobrescrever um VERIFICADO mais
+	// novo; com o status inalterado, basta avançá-la uma vez por janela (payment-observation.ts).
+	const shouldWrite = shouldWritePaymentObservation({
+		previousStatus: phone.metadados?.pagamento?.status,
+		previousUpdatedAt: phone.metadados?.pagamento?.atualizadoEm,
+		payment,
+		observedAt: timestamp,
+	});
+	if (shouldWrite) {
+		await db
+			.update(whatsappConnectionPhones)
+			.set({
+				metadados: sql`jsonb_set(coalesce(${whatsappConnectionPhones.metadados}, '{}'::jsonb), '{pagamento}', ${metadata}::jsonb, true)`,
+			})
+			.where(
+				and(
+					eq(whatsappConnectionPhones.id, phone.id),
+					sql`coalesce(${whatsappConnectionPhones.metadados}->'pagamento'->>'atualizadoEm', '') <= ${updatedAt}`,
+				),
+			);
+	}
 
 	const organizationId = phone.conexao.organizacaoId;
 	const now = Date.now();

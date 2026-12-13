@@ -1,5 +1,5 @@
 import { ensureOrganizationAgent } from "@/lib/ai/agent/provisioning";
-import { settleAll } from "@/lib/async/settle-all";
+import { settleAll, settleAllInSequence } from "@/lib/async/settle-all";
 import { handleWhatsappDeliveryConfirmed, handleWhatsappStatusFailure } from "@/lib/campaigns/dispatch/interruption";
 import { captureSurveyReplySafely } from "@/lib/campaigns/surveys/capture";
 import { resolveAgentInactivityHours, resolveAiResponseDelayMs } from "@/lib/chats/ai-trigger";
@@ -366,27 +366,31 @@ async function handleStatusUpdates(body: TMetaWebhookBody): Promise<void> {
 async function handleStatusUpdate(statusUpdate: ReturnType<typeof parseWebhookStatusUpdates>[number]): Promise<void> {
 	const statusEntrega = mapProviderStatusToDeliveryStatus(statusUpdate.status);
 
-	// As três gravações são independentes (telefone/onboarding, mensagem do chat, interação de
-	// campanha) e cada uma é idempotente por conta própria — guarda de timestamp, de rank e FOR
-	// UPDATE com rank —, então rodam juntas. `settleAll` espera as três antes de seguir: a
-	// avaliação de interrupção abaixo continua vendo todas aplicadas.
-	const [, , interactionUpdate] = await settleAll([
-		observeWhatsappPayment(statusUpdate),
+	// As gravações são independentes (telefone/onboarding, mensagem do chat, interação de campanha,
+	// teste de conexão) e cada uma é idempotente por conta própria — guarda de timestamp, de rank e
+	// FOR UPDATE com rank. Rodam uma de cada vez: em paralelo, cada status abria até quatro
+	// conexões, e numa rajada de campanha as instâncias do webhook somavam o limite do Supavisor
+	// (incidente de 11/12/2026). Todas rodam antes de seguir: a avaliação de interrupção abaixo
+	// continua vendo todas aplicadas.
+	const [, , interactionUpdate] = await settleAllInSequence([
+		() => observeWhatsappPayment(statusUpdate),
 		// Sem regressão: a Meta entrega eventos fora de ordem, e um "sent" atrasado não
 		// pode rebaixar uma mensagem já marcada como lida.
-		statusEntrega ? applyProviderDeliveryStatus({ statusEntrega, whatsappMessageId: statusUpdate.whatsappMessageId }) : Promise.resolve(),
+		() =>
+			statusEntrega ? applyProviderDeliveryStatus({ statusEntrega, whatsappMessageId: statusUpdate.whatsappMessageId }) : Promise.resolve(),
 		// Interações de campanha: mesmo ponto de aplicação do gateway interno (quota inclusa).
-		applyProviderStatusUpdate({
-			whatsappMessageId: statusUpdate.whatsappMessageId,
-			status: statusUpdate.status,
-			errorMessage: statusUpdate.errorMessage,
-			metadataPatch: {
-				...(statusUpdate.errors && statusUpdate.errors.length > 0 ? { whatsappErrors: statusUpdate.errors } : {}),
-				...(statusUpdate.pricing ? { cobrancaWhatsapp: { ...statusUpdate.pricing, atualizadoEm: new Date(statusUpdate.timestamp).toISOString() } } : {}),
-			},
-		}),
+		() =>
+			applyProviderStatusUpdate({
+				whatsappMessageId: statusUpdate.whatsappMessageId,
+				status: statusUpdate.status,
+				errorMessage: statusUpdate.errorMessage,
+				metadataPatch: {
+					...(statusUpdate.errors && statusUpdate.errors.length > 0 ? { whatsappErrors: statusUpdate.errors } : {}),
+					...(statusUpdate.pricing ? { cobrancaWhatsapp: { ...statusUpdate.pricing, atualizadoEm: new Date(statusUpdate.timestamp).toISOString() } } : {}),
+				},
+			}),
 		// Mensagem de teste da conexão (verifica o pagamento na Meta antes da primeira campanha).
-		observeWhatsappConnectionTest(statusUpdate),
+		() => observeWhatsappConnectionTest(statusUpdate),
 	]);
 
 	// Interrupção de disparos: erro que se repetiria para todos bloqueia o número/interrompe o

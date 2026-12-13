@@ -1,3 +1,5 @@
+// Primeiro import, de propósito: pool compacto neste consumer (ver services/drizzle/pool-profile.ts).
+import "@/services/drizzle/compact-pool";
 import {
 	CampaignDispatchSendMessageSchema,
 	publishCampaignDispatchSendBatches,

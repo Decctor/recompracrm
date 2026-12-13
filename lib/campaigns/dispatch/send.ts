@@ -37,6 +37,12 @@ import {
 	type TCampaignDispatchInterruptionInput,
 } from "./interruption";
 import { classifyWhatsappSendErrorCode } from "./interruption-policy";
+import {
+	CAMPAIGN_DISPATCH_MAX_ACTIVE_BULK,
+	admitBulkCampaignDispatch,
+	isBulkCampaignDispatch,
+	resolveCampaignDispatchDeferDelaySeconds,
+} from "./admission";
 import { createCampaignEventSendGuard } from "@/lib/campaigns/events/send-guard";
 import type { TCampaignEventRecipientClient } from "@/lib/campaigns/events/types";
 import { skipRemainingRecipients, touchDispatch } from "./progress";
@@ -68,6 +74,8 @@ export type TCampaignDispatchSendSummary = {
 	failed: number;
 	skipped: number;
 	stoppedByTimeBudget: boolean;
+	// Teto de disparos simultâneos cheio: a mensagem foi republicada com atraso (./admission.ts).
+	deferred: boolean;
 	interrupted: boolean;
 	finalized: boolean;
 };
@@ -507,6 +515,7 @@ export async function runCampaignDispatchSend({
 		failed: 0,
 		skipped: 0,
 		stoppedByTimeBudget: false,
+		deferred: false,
 		interrupted: false,
 		finalized: false,
 	};
@@ -545,9 +554,19 @@ export async function runCampaignDispatchSend({
 		return { ...summary, finalized: true };
 	}
 
+	// Disparo em massa só envia com vaga no teto global; a admissão já o marca como ENVIANDO.
+	const isBulk = isBulkCampaignDispatch(dispatch);
+	if (isBulk && !(await admitBulkCampaignDispatch({ dispatchId }))) {
+		const delaySeconds = resolveCampaignDispatchDeferDelaySeconds();
+		// Uma mensagem por worker que esperou: o leque do disparo se mantém quando ele entrar.
+		await publishCampaignDispatchSend({ dispatchId, generation: `espera-${worker}-${Date.now()}`, delaySeconds });
+		console.log(`${logPrefix} Teto de ${CAMPAIGN_DISPATCH_MAX_ACTIVE_BULK} disparos simultâneos atingido; nova tentativa em ${delaySeconds}s.`);
+		return { ...summary, deferred: true };
+	}
+
 	// The ENVIANDO write only has to land before the first claim; the per-run reads go with it.
 	const [, limits, program, hasHubAccess] = await Promise.all([
-		touchDispatch(db, dispatchId, { status: "ENVIANDO" }),
+		isBulk ? Promise.resolve() : touchDispatch(db, dispatchId, { status: "ENVIANDO" }),
 		resolveSendQuotaLimits({ organizationId: dispatch.organizacaoId, campaignId: dispatch.campanhaId }),
 		loadOrganizationCashbackProgramForSend(dispatch.organizacaoId),
 		resolveOrganizationHubAccess(dispatch.organizacaoId),
