@@ -20,7 +20,7 @@ import {
 } from "@/lib/queries/chats";
 import { useChatTemplates } from "@/lib/queries/chat-templates";
 import { cn } from "@/lib/utils";
-import { createRealtimeChannel, supabaseClient } from "@/services/supabase";
+import { createRealtimeChannel, removeRealtimeChannel, subscribeRealtimeChannel } from "@/services/supabase";
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, Loader2, PanelRightClose, PanelRightOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -318,65 +318,66 @@ export function ChatThread({ chatId, organizationId, currentUser, quotePermissio
 		setRealtimeDown(false);
 		// Nome único por inscrição: ver `createRealtimeChannel`. Com o nome fixo, remontar a thread
 		// dentro da janela de saída do canal anterior deixava a conversa aberta sem realtime.
-		const channel = createRealtimeChannel(`chat-thread-${chatId}`)
-			.on("postgres_changes", { event: "INSERT", schema: "public", table: "ampmais_chat_messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
-				const currentUser = currentUserRef.current;
-				const message = mapRealtimeMessageRow(payload.new as TRealtimeChatMessageRow, currentUser);
-				if (message.clienteMensagemId) {
-					setOptimisticMessages((current) => current.filter((item) => item.clienteMensagemId !== message.clienteMensagemId));
-				}
-				queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) => insertMessageIntoCache(current, message));
-				// O realtime não traz o join de autor: para mensagens de terceiros o nome só
-				// aparece depois de um refetch.
-				if (message.autorTipo !== "CLIENTE" && message.autorUsuario?.id !== currentUser.id) void refetchRef.current();
-				// Um orçamento criado pelo agente sempre vem acompanhado de mensagem, então a própria
-				// thread serve de sinal — sem abrir um canal de realtime em `sales`. Invalidação por
-				// prefixo: só uma conversa está aberta por vez, e assim o `clienteId` não precisa
-				// entrar nas dependências desta inscrição.
-				if (message.autorTipo !== "CLIENTE") void queryClient.invalidateQueries({ queryKey: ["client-open-quotes"] });
-				// A leitura de mensagem do cliente sai do efeito sobre o id mais recente persistido, que
-				// respeita aba visível e thread em tela.
-			})
-			.on("postgres_changes", { event: "UPDATE", schema: "public", table: "ampmais_chat_messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
-				const row = payload.new as TRealtimeChatMessageRow;
-				queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) =>
-					patchMessageInCache(current, row.id, {
-						statusEntrega: row.status_entrega,
-						whatsappMessageId: row.whatsapp_message_id,
-						conteudoMidiaTextoProcessado: row.conteudo_midia_texto_processado,
-						// Reações anexam na mensagem-alvo via UPDATE de metadados: sem este campo
-						// no patch, o emoji só apareceria num refetch.
-						metadados: row.metadados ?? null,
-					}),
-				);
-			})
-			.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `chat_id=eq.${chatId}` }, () => {
-				void refetchRef.current();
-			})
-			.on("postgres_changes", { event: "UPDATE", schema: "public", table: "ampmais_chats", filter: `id=eq.${chatId}` }, () => {
-				void refetchRef.current();
-			})
-			// Presença da IA: a linha da run traz status, erro e datas — tudo que `resolveAiPresence`
-			// precisa — então é patch no cache, sem refetch. O histórico no painel é invalidado.
-			.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_ai_agent_runs", filter: `chat_id=eq.${chatId}` }, (payload) => {
-				const row = payload.new as TRealtimeAiRunRow | undefined;
-				if (!row?.id) return;
-				void queryClient.invalidateQueries({ queryKey: [AI_AGENT_RUNS_QUERY_KEY_ROOT] });
-				// Assistência é a IA ajudando quem atende, não a IA respondendo: não entra na presença.
-				if (row.gatilho === "SUGESTAO_HUB") return;
-				const aiRun = mapRealtimeAiRunRow(row);
-				queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) => {
-					// Só a run mais recente importa; uma atualização tardia de run antiga não regride o estado.
-					const atual = current?.pages[0]?.chat.aiRun;
-					if (atual && atual.id !== aiRun.id && new Date(atual.dataInsercao) > aiRun.dataInsercao) return current;
-					return patchChatInCache(current, { aiRun });
-				});
-			})
-			// Retomada agendada/cancelada: a faixa acima do composer precisa refletir na hora.
-			.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_ai_agent_follow_ups", filter: `chat_id=eq.${chatId}` }, () => {
-				void refetchRef.current();
-			})
-			.subscribe((status) => {
+		const channel = subscribeRealtimeChannel(
+			createRealtimeChannel(`chat-thread-${chatId}`)
+				.on("postgres_changes", { event: "INSERT", schema: "public", table: "ampmais_chat_messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
+					const currentUser = currentUserRef.current;
+					const message = mapRealtimeMessageRow(payload.new as TRealtimeChatMessageRow, currentUser);
+					if (message.clienteMensagemId) {
+						setOptimisticMessages((current) => current.filter((item) => item.clienteMensagemId !== message.clienteMensagemId));
+					}
+					queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) => insertMessageIntoCache(current, message));
+					// O realtime não traz o join de autor: para mensagens de terceiros o nome só
+					// aparece depois de um refetch.
+					if (message.autorTipo !== "CLIENTE" && message.autorUsuario?.id !== currentUser.id) void refetchRef.current();
+					// Um orçamento criado pelo agente sempre vem acompanhado de mensagem, então a própria
+					// thread serve de sinal — sem abrir um canal de realtime em `sales`. Invalidação por
+					// prefixo: só uma conversa está aberta por vez, e assim o `clienteId` não precisa
+					// entrar nas dependências desta inscrição.
+					if (message.autorTipo !== "CLIENTE") void queryClient.invalidateQueries({ queryKey: ["client-open-quotes"] });
+					// A leitura de mensagem do cliente sai do efeito sobre o id mais recente persistido, que
+					// respeita aba visível e thread em tela.
+				})
+				.on("postgres_changes", { event: "UPDATE", schema: "public", table: "ampmais_chat_messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
+					const row = payload.new as TRealtimeChatMessageRow;
+					queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) =>
+						patchMessageInCache(current, row.id, {
+							statusEntrega: row.status_entrega,
+							whatsappMessageId: row.whatsapp_message_id,
+							conteudoMidiaTextoProcessado: row.conteudo_midia_texto_processado,
+							// Reações anexam na mensagem-alvo via UPDATE de metadados: sem este campo
+							// no patch, o emoji só apareceria num refetch.
+							metadados: row.metadados ?? null,
+						}),
+					);
+				})
+				.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `chat_id=eq.${chatId}` }, () => {
+					void refetchRef.current();
+				})
+				.on("postgres_changes", { event: "UPDATE", schema: "public", table: "ampmais_chats", filter: `id=eq.${chatId}` }, () => {
+					void refetchRef.current();
+				})
+				// Presença da IA: a linha da run traz status, erro e datas — tudo que `resolveAiPresence`
+				// precisa — então é patch no cache, sem refetch. O histórico no painel é invalidado.
+				.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_ai_agent_runs", filter: `chat_id=eq.${chatId}` }, (payload) => {
+					const row = payload.new as TRealtimeAiRunRow | undefined;
+					if (!row?.id) return;
+					void queryClient.invalidateQueries({ queryKey: [AI_AGENT_RUNS_QUERY_KEY_ROOT] });
+					// Assistência é a IA ajudando quem atende, não a IA respondendo: não entra na presença.
+					if (row.gatilho === "SUGESTAO_HUB") return;
+					const aiRun = mapRealtimeAiRunRow(row);
+					queryClient.setQueryData<InfiniteData<TChatMessagesPage>>(queryKey, (current) => {
+						// Só a run mais recente importa; uma atualização tardia de run antiga não regride o estado.
+						const atual = current?.pages[0]?.chat.aiRun;
+						if (atual && atual.id !== aiRun.id && new Date(atual.dataInsercao) > aiRun.dataInsercao) return current;
+						return patchChatInCache(current, { aiRun });
+					});
+				})
+				// Retomada agendada/cancelada: a faixa acima do composer precisa refletir na hora.
+				.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_ai_agent_follow_ups", filter: `chat_id=eq.${chatId}` }, () => {
+					void refetchRef.current();
+				}),
+			(status) => {
 				// `removeChannel` dispara CLOSED na própria limpeza; isso não é queda.
 				if (disposed) return;
 				if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
@@ -395,12 +396,13 @@ export function ChatThread({ chatId, organizationId, currentUser, quotePermissio
 				initialSubscriptionCompleteRef.current = true;
 				wasDown = false;
 				void refetchRef.current();
-			});
+			},
+		);
 
 		return () => {
 			disposed = true;
 			initialSubscriptionCompleteRef.current = false;
-			void supabaseClient.removeChannel(channel);
+			void removeRealtimeChannel(channel);
 		};
 	}, [chatId, queryClient, queryKey]);
 

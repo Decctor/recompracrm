@@ -318,6 +318,14 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - "Today" comes from `useDayKey()` plus `resolveTodayRange()`, never from module-level date constants: the page stays open all day on a counter tablet.
 - The band paints the organization's own primary, darkened until white text passes 4.5:1 (`darkenUntilReadableWithWhite`). Org colors come from the database with no contrast guarantee and the band's caption line is 13px — without the adjustment a light brand color makes it unreadable.
 
+## Supabase Realtime Conventions
+
+**Location**: `services/supabase/index.ts` (`realtimeClient`, `subscribeRealtimeChannel`, `removeRealtimeChannel`), `lib/realtime/token.ts` (pure, tested by `npm run test:realtime-token`), `app/api/realtime/token/route.ts`, `drizzle/0184_chats_realtime_rls.sql`.
+
+- **The anon key reads nothing.** Every `ampmais_` table has RLS, and anon has no SELECT. The browser joins `postgres_changes` with a token from `GET /api/realtime/token`: HS256, signed with `SUPABASE_JWT_SECRET`, role `authenticated`, 1 hour, carrying `organizacao_id` and `atendimentos` (Hub + `atendimentos.visualizar`, the rule of `assertChatAccess`). Policies read those claims.
+- **Channels go through the helpers.** `createRealtimeChannel` → `subscribeRealtimeChannel(channel, callback)` → `removeRealtimeChannel` in the cleanup. The helper subscribes only after the token is set (a join with the anon key gets no events and no error) and reports `CHANNEL_ERROR` when there is no token, so the screen falls back to polling. Never call `channel.subscribe()` directly or use `supabaseClient` for channels; `supabaseClient` stays anon for storage.
+- **A table added to the `supabase_realtime` publication needs a SELECT policy for `authenticated`** keyed on `organizacao_id = (select auth.jwt() ->> 'organizacao_id')`, plus a claim if the module has its own permission. Without it the channel is silent. Never grant anon to make it work.
+
 ## Spreadsheet Export Conventions
 
 **Location**: `lib/exportations/` (generic), `lib/products/export-{fields,data,metrics,sheets}.ts` + `app/api/products/export/route.ts` (reference implementation, tested by `npm run test:product-export`), `components/Modals/Exportation/ExportFieldPicker.tsx`.

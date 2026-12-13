@@ -1,6 +1,6 @@
 "use client";
 
-import { createRealtimeChannel, supabaseClient } from "@/services/supabase";
+import { createRealtimeChannel, realtimeClient, removeRealtimeChannel, subscribeRealtimeChannel } from "@/services/supabase";
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -56,7 +56,7 @@ export function useSupabaseRealtime<T extends Record<string, unknown>>({
 	invalidateQueries,
 }: UseSupabaseRealtimeOptions<T>) {
 	const queryClient = useQueryClient();
-	const channelRef = useRef<ReturnType<typeof supabaseClient.channel> | null>(null);
+	const channelRef = useRef<ReturnType<typeof realtimeClient.channel> | null>(null);
 
 	// Use refs to store the latest callbacks and queries to avoid recreating the subscription
 	const handlersRef = useRef({ onInsert, onUpdate, onDelete, invalidateQueries, queryClient });
@@ -120,7 +120,7 @@ export function useSupabaseRealtime<T extends Record<string, unknown>>({
 		if (!enabled) {
 			// Cleanup if disabled
 			if (channelRef.current) {
-				supabaseClient.removeChannel(channelRef.current);
+				void removeRealtimeChannel(channelRef.current);
 				channelRef.current = null;
 			}
 			return;
@@ -144,7 +144,7 @@ export function useSupabaseRealtime<T extends Record<string, unknown>>({
 			handleChangeRef.current,
 		);
 
-		channel.subscribe((status: string) => {
+		subscribeRealtimeChannel(channel, (status: string) => {
 			// Only log errors or important status changes
 			if (status === "SUBSCRIBED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
 				console.log("[REALTIME] Subscription status:", status, channelName);
@@ -156,7 +156,7 @@ export function useSupabaseRealtime<T extends Record<string, unknown>>({
 		// Cleanup
 		return () => {
 			if (channelRef.current) {
-				supabaseClient.removeChannel(channelRef.current);
+				void removeRealtimeChannel(channelRef.current);
 				channelRef.current = null;
 			}
 		};
@@ -166,7 +166,7 @@ export function useSupabaseRealtime<T extends Record<string, unknown>>({
 	return {
 		unsubscribe: () => {
 			if (channelRef.current) {
-				supabaseClient.removeChannel(channelRef.current);
+				void removeRealtimeChannel(channelRef.current);
 				channelRef.current = null;
 			}
 		},
