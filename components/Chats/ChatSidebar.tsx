@@ -24,7 +24,7 @@ import {
 	type TChatInboxQuickFilter,
 	type TChatInboxView,
 } from "@/schemas/enums";
-import { createRealtimeChannel, supabaseClient } from "@/services/supabase";
+import { createRealtimeChannel, removeRealtimeChannel, subscribeRealtimeChannel } from "@/services/supabase";
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import {
 	Check,
@@ -297,75 +297,80 @@ function ChatSidebarContent({
 		};
 
 		// Nome único por inscrição: ver `createRealtimeChannel`.
-		const channel = createRealtimeChannel(`chats-sidebar-${organizationId}`)
-			.on(
-				"postgres_changes",
-				{ event: "UPDATE", schema: "public", table: "ampmais_chats", filter: `organizacao_id=eq.${organizationId}` },
-				(payload) => {
-					const row = payload.new as TRealtimeChatRow;
-					const patch = mapRealtimeChatRow(row);
-					let precisaInvalidar = false;
+		const channel = subscribeRealtimeChannel(
+			createRealtimeChannel(`chats-sidebar-${organizationId}`)
+				.on(
+					"postgres_changes",
+					{ event: "UPDATE", schema: "public", table: "ampmais_chats", filter: `organizacao_id=eq.${organizationId}` },
+					(payload) => {
+						const row = payload.new as TRealtimeChatRow;
+						const patch = mapRealtimeChatRow(row);
+						let precisaInvalidar = false;
+						scheduleCountsRefresh();
+
+						queryClient.setQueryData<InfiniteData<TInboxPage>>(queryKeyRef.current, (current) => {
+							if (!current) return current;
+							const existente = current.pages.flatMap((page) => page.items).find((item) => item.id === row.id);
+							// Uma última mensagem nova muda o preview, que vem de um join — o patch
+							// não alcança. Comparamos com o cache em vez de usar payload.old, que só
+							// traz a PK sob REPLICA IDENTITY DEFAULT.
+							if (!existente || existente.ultimaMensagemId !== patch.ultimaMensagemId) {
+								precisaInvalidar = true;
+								return current;
+							}
+							return {
+								...current,
+								pages: current.pages.map((page) => ({
+									...page,
+									items: page.items
+										// ultimaMensagemData é NOT NULL na tabela; o mapeador a tipa como
+										// nullable porque o payload do realtime é cru. Mantemos o valor
+										// atual em vez de propagar um null que o tipo da lista não admite.
+										.map((item) => (item.id === row.id ? { ...item, ...patch, ultimaMensagemData: patch.ultimaMensagemData ?? item.ultimaMensagemData } : item))
+										.sort((a, b) => b.ultimaMensagemData.getTime() - a.ultimaMensagemData.getTime()),
+								})),
+							};
+						});
+
+						if (precisaInvalidar) scheduleListRefresh("current");
+					},
+				)
+				// Uma mudança de atribuição move o chat entre views: não dá para patchar no lugar.
+				.on(
+					"postgres_changes",
+					{ event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `organizacao_id=eq.${organizationId}` },
+					() => {
+						scheduleListRefresh("all");
+						scheduleCountsRefresh();
+					},
+				)
+				.on("postgres_changes", { event: "INSERT", schema: "public", table: "ampmais_chats", filter: `organizacao_id=eq.${organizationId}` }, () => {
+					scheduleListRefresh("current");
 					scheduleCountsRefresh();
-
-					queryClient.setQueryData<InfiniteData<TInboxPage>>(queryKeyRef.current, (current) => {
-						if (!current) return current;
-						const existente = current.pages.flatMap((page) => page.items).find((item) => item.id === row.id);
-						// Uma última mensagem nova muda o preview, que vem de um join — o patch
-						// não alcança. Comparamos com o cache em vez de usar payload.old, que só
-						// traz a PK sob REPLICA IDENTITY DEFAULT.
-						if (!existente || existente.ultimaMensagemId !== patch.ultimaMensagemId) {
-							precisaInvalidar = true;
-							return current;
-						}
-						return {
-							...current,
-							pages: current.pages.map((page) => ({
-								...page,
-								items: page.items
-									// ultimaMensagemData é NOT NULL na tabela; o mapeador a tipa como
-									// nullable porque o payload do realtime é cru. Mantemos o valor
-									// atual em vez de propagar um null que o tipo da lista não admite.
-									.map((item) => (item.id === row.id ? { ...item, ...patch, ultimaMensagemData: patch.ultimaMensagemData ?? item.ultimaMensagemData } : item))
-									.sort((a, b) => b.ultimaMensagemData.getTime() - a.ultimaMensagemData.getTime()),
-							})),
-						};
-					});
-
-					if (precisaInvalidar) scheduleListRefresh("current");
-				},
-			)
-			// Uma mudança de atribuição move o chat entre views: não dá para patchar no lugar.
-			.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `organizacao_id=eq.${organizationId}` }, () => {
-				scheduleListRefresh("all");
-				scheduleCountsRefresh();
-			})
-			.on("postgres_changes", { event: "INSERT", schema: "public", table: "ampmais_chats", filter: `organizacao_id=eq.${organizationId}` }, () => {
-				scheduleListRefresh("current");
-				scheduleCountsRefresh();
-			})
-			// "IA respondendo" na linha da conversa: patch no lugar, sem invalidar — a run diz o chat e
-			// o status, e é tudo de que a lista precisa.
-			.on(
-				"postgres_changes",
-				{ event: "*", schema: "public", table: "ampmais_ai_agent_runs", filter: `organizacao_id=eq.${organizationId}` },
-				(payload) => {
-					const row = payload.new as TRealtimeAiRunRow | undefined;
-					if (!row?.chat_id || row.gatilho === "SUGESTAO_HUB") return;
-					const aiRunAtiva = isActiveAiRunStatus(row.status);
-					queryClient.setQueryData<InfiniteData<TInboxPage>>(queryKeyRef.current, (current) =>
-						current
-							? {
-									...current,
-									pages: current.pages.map((page) => ({
-										...page,
-										items: page.items.map((item) => (item.id === row.chat_id && item.aiRunAtiva !== aiRunAtiva ? { ...item, aiRunAtiva } : item)),
-									})),
-								}
-							: current,
-					);
-				},
-			)
-			.subscribe((status) => {
+				})
+				// "IA respondendo" na linha da conversa: patch no lugar, sem invalidar — a run diz o chat e
+				// o status, e é tudo de que a lista precisa.
+				.on(
+					"postgres_changes",
+					{ event: "*", schema: "public", table: "ampmais_ai_agent_runs", filter: `organizacao_id=eq.${organizationId}` },
+					(payload) => {
+						const row = payload.new as TRealtimeAiRunRow | undefined;
+						if (!row?.chat_id || row.gatilho === "SUGESTAO_HUB") return;
+						const aiRunAtiva = isActiveAiRunStatus(row.status);
+						queryClient.setQueryData<InfiniteData<TInboxPage>>(queryKeyRef.current, (current) =>
+							current
+								? {
+										...current,
+										pages: current.pages.map((page) => ({
+											...page,
+											items: page.items.map((item) => (item.id === row.chat_id && item.aiRunAtiva !== aiRunAtiva ? { ...item, aiRunAtiva } : item)),
+										})),
+									}
+								: current,
+						);
+					},
+				),
+			(status) => {
 				// `removeChannel` dispara CLOSED na limpeza; esse não é uma falha.
 				if (disposed) return;
 				if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
@@ -386,14 +391,15 @@ function ChatSidebarContent({
 				hadFailure = false;
 				scheduleListRefresh("current");
 				scheduleCountsRefresh();
-			});
+			},
+		);
 
 		return () => {
 			disposed = true;
 			countsRefresh.cancel();
 			listRefresh.cancel();
 			initialSubscriptionCompleteRef.current = false;
-			void supabaseClient.removeChannel(channel);
+			void removeRealtimeChannel(channel);
 		};
 	}, [organizationId, queryClient]);
 

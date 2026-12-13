@@ -17,7 +17,7 @@ import { updateChatAssignment } from "@/lib/mutations/chats";
 import { useChatsBoard, type TChatBoardCard, type TChatBoardData, type TChatBoardFilters } from "@/lib/queries/chats-board";
 import { cn } from "@/lib/utils";
 import type { TChatAssignmentPriority, TChatAssignmentStatus } from "@/schemas/enums";
-import { createRealtimeChannel, supabaseClient } from "@/services/supabase";
+import { createRealtimeChannel, removeRealtimeChannel, subscribeRealtimeChannel } from "@/services/supabase";
 import {
 	closestCorners,
 	DndContext,
@@ -92,17 +92,21 @@ export default function ChatsBoard({ organizationId, whatsappConnections, onOpen
 	// posição do card depende do status e o total da coluna vem do servidor.
 	useEffect(() => {
 		// Nome único por inscrição: ver `createRealtimeChannel`.
-		const channel = createRealtimeChannel(`chats-board-${organizationId}`)
-			.on("postgres_changes", { event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `organizacao_id=eq.${organizationId}` }, () => {
-				// Enquanto há movimento em voo, o cache local é a verdade — invalidar aqui
-				// competiria com o otimismo e faria o card piscar entre as colunas.
-				if (pausedRef.current) return;
-				void queryClient.invalidateQueries({ queryKey: ["chats-board"] });
-			})
-			.subscribe();
+		const channel = subscribeRealtimeChannel(
+			createRealtimeChannel(`chats-board-${organizationId}`).on(
+				"postgres_changes",
+				{ event: "*", schema: "public", table: "ampmais_chat_assignments", filter: `organizacao_id=eq.${organizationId}` },
+				() => {
+					// Enquanto há movimento em voo, o cache local é a verdade — invalidar aqui
+					// competiria com o otimismo e faria o card piscar entre as colunas.
+					if (pausedRef.current) return;
+					void queryClient.invalidateQueries({ queryKey: ["chats-board"] });
+				},
+			),
+		);
 
 		return () => {
-			void supabaseClient.removeChannel(channel);
+			void removeRealtimeChannel(channel);
 		};
 	}, [organizationId, queryClient]);
 
