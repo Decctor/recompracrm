@@ -11,6 +11,16 @@ import type Stripe from "stripe";
  */
 
 /**
+ * Data como parâmetro de SQL cru. Dentro de `sql\`\`` o drizzle não conhece a coluna, então o
+ * `Date` chegaria cru ao postgres-js, que só aceita texto ali (ERR_INVALID_ARG_TYPE). O ISO com
+ * `Z` é o mesmo instante que o conversor do drizzle grava nestas colunas (`timestamp` sem fuso,
+ * em UTC), e o cast explícito mantém o GREATEST comparando timestamp com timestamp.
+ */
+function toSqlTimestamp(date: Date) {
+	return sql`${date.toISOString()}::timestamp`;
+}
+
+/**
  * Fim do período coberto pelo invoice: o maior `period.end` entre as linhas. Vem do invoice,
  * nunca de um cálculo local de 30/365 dias — troca de plano e proração ficam corretas de graça.
  */
@@ -42,7 +52,7 @@ export async function consolidatePaidAccess({ organizationId, invoice }: { organ
 	await db
 		.update(organizations)
 		.set({
-			assinaturaPeriodoPagoFim: sql`GREATEST(COALESCE(${organizations.assinaturaPeriodoPagoFim}, 'epoch'::timestamp), ${periodEnd})`,
+			assinaturaPeriodoPagoFim: sql`GREATEST(COALESCE(${organizations.assinaturaPeriodoPagoFim}, 'epoch'::timestamp), ${toSqlTimestamp(periodEnd)})`,
 			...(periodEnd > new Date() ? { assinaturaAcessoProvisorioFim: null } : {}),
 		})
 		.where(eq(organizations.id, organizationId));
@@ -58,7 +68,7 @@ export async function grantProvisionalAccess({ organizationId, until }: { organi
 	await db
 		.update(organizations)
 		.set({
-			assinaturaAcessoProvisorioFim: sql`GREATEST(COALESCE(${organizations.assinaturaAcessoProvisorioFim}, 'epoch'::timestamp), ${until})`,
+			assinaturaAcessoProvisorioFim: sql`GREATEST(COALESCE(${organizations.assinaturaAcessoProvisorioFim}, 'epoch'::timestamp), ${toSqlTimestamp(until)})`,
 		})
 		.where(eq(organizations.id, organizationId));
 
