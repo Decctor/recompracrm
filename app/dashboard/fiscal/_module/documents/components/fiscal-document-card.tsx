@@ -57,7 +57,8 @@ export function FiscalDocumentCard({ document, permissions, exceptionalPresenceE
 	const router = useRouter();
 	const detailsHref = appRoutes.fiscal.document(document.id);
 	const openDetails = () => router.push(detailsHref);
-	const isErrored = document.statusInterno === "ERRO" || document.statusInterno === "REJEITADO";
+	// Rascunho órfão também traz problema (ENVIO_INTERROMPIDO).
+	const isErrored = document.statusInterno === "ERRO" || document.statusInterno === "REJEITADO" || (document.problemas?.length ?? 0) > 0;
 	const subtitle = buildFiscalDocumentCardSubtitle(document);
 
 	return (

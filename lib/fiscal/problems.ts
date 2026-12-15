@@ -1,4 +1,5 @@
 import type { TFiscalValidationError } from "./engine/types";
+import { isOrphanFiscalDraft } from "./orphan-draft";
 import { getFiscalRejectionInfo, type TFiscalRejectionCategory } from "./rejections";
 
 /**
@@ -243,6 +244,16 @@ export const FISCAL_PROBLEM_SPECS = {
 		reenviavel: true,
 		resolvidoAutomaticamente: true,
 	},
+	// Rascunho órfão (ver orphan-draft.ts): o envio morreu antes de gravar resultado.
+	ENVIO_INTERROMPIDO: {
+		codigo: "ENVIO_INTERROMPIDO",
+		origem: "PROVEDOR",
+		categoria: "INFRAESTRUTURA",
+		acaoSugerida: "O envio foi interrompido antes de chegar à SEFAZ. Reenvie o documento.",
+		alvo: "NENHUM",
+		reenviavel: true,
+		resolvidoAutomaticamente: false,
+	},
 	ERRO_DESCONHECIDO: {
 		codigo: "ERRO_DESCONHECIDO",
 		origem: "PROVEDOR",
@@ -414,14 +425,22 @@ export function parseFiscalProblems(value: string | null | undefined): TFiscalPr
 
 /**
  * Leitura unica para a API: usa `problemas` persistido quando existe; senao deriva do legado
- * (`codigoRejeicao` + `mensagens`). Documentos sem falha devolvem lista vazia.
+ * (`codigoRejeicao` + `mensagens`). Documentos sem falha devolvem lista vazia; um rascunho
+ * órfão (precisa de `dataInsercao`) devolve ENVIO_INTERROMPIDO.
  */
-export function resolveFiscalDocumentProblems(document: {
-	statusInterno: string;
-	problemas?: string | null;
-	codigoRejeicao?: string | null;
-	mensagens?: unknown[] | null;
-}): TFiscalProblem[] {
+export function resolveFiscalDocumentProblems(
+	document: {
+		statusInterno: string;
+		problemas?: string | null;
+		codigoRejeicao?: string | null;
+		mensagens?: unknown[] | null;
+		dataInsercao?: Date | null;
+	},
+	now: Date = new Date(),
+): TFiscalProblem[] {
+	if (document.dataInsercao && isOrphanFiscalDraft({ statusInterno: document.statusInterno, dataInsercao: document.dataInsercao }, now)) {
+		return [buildFiscalProblem("ENVIO_INTERROMPIDO")];
+	}
 	if (document.statusInterno !== "ERRO" && document.statusInterno !== "REJEITADO") return [];
 	const stored = parseFiscalProblems(document.problemas);
 	if (stored && stored.length > 0) return stored;

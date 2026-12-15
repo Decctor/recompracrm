@@ -1,12 +1,13 @@
 import { executeScheduledAutoEmission } from "@/lib/sales/sale-processing/execute-scheduled-auto-emission";
 import { connection, db } from "@/services/drizzle";
-import { fiscalOutboundDocuments } from "@/services/drizzle/schema";
-import { eq } from "drizzle-orm";
+import { fiscalOutboundDocuments, sales } from "@/services/drizzle/schema";
+import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { getErrorMessage } from "../errors";
 import { AUTO_EMISSION_SCHEDULE_GRACE_MINUTES } from "./constants";
 import { emitFiscalDocument, syncFiscalDocument } from "./documents";
 import { isFiscalReadinessError } from "./errors";
+import { resolveOrphanDraftAutoRetryWindow } from "./orphan-draft";
 
 const MAX_ATTEMPTS = 6;
 // Backoff exponencial (minutos) por tentativa.
@@ -28,12 +29,56 @@ function nextAttemptDate(attempts: number): Date {
 
 // Reagenda (ou encerra) a proxima tentativa do documento. O lock de envio (bloqueadoEm)
 // e adquirido e liberado dentro de emitFiscalDocument, dono unico do claim.
-async function scheduleNextAttempt(documentId: string, proximaTentativaEm: Date | null) {
-	await db.update(fiscalOutboundDocuments).set({ proximaTentativaEm }).where(eq(fiscalOutboundDocuments.id, documentId));
+//
+// `countIfStillDraft`: um rascunho órfão que falhou de novo sem sair de RASCUNHO (o banco recusou
+// até a gravação do ERRO) não passou pelo envio, que é quem conta `tentativasEnvio`. Conta aqui,
+// só se ainda for rascunho, para o limite de tentativas valer também para ele.
+async function scheduleNextAttempt(documentId: string, proximaTentativaEm: Date | null, { countIfStillDraft = false } = {}) {
+	await db
+		.update(fiscalOutboundDocuments)
+		.set({
+			proximaTentativaEm,
+			...(countIfStillDraft
+				? {
+						tentativasEnvio: sql`case when ${fiscalOutboundDocuments.statusInterno} = 'RASCUNHO' then coalesce(${fiscalOutboundDocuments.tentativasEnvio}, 0) + 1 else ${fiscalOutboundDocuments.tentativasEnvio} end`,
+					}
+				: {}),
+		})
+		.where(eq(fiscalOutboundDocuments.id, documentId));
+}
+
+/**
+ * Rascunhos órfãos (ver orphan-draft.ts) que o worker reenvia sozinho: venda ainda confirmada,
+ * criados entre 15 minutos e 7 dias atrás, sem presença declarada à mão (essa decisão é do
+ * operador) e dentro do limite de tentativas. `proximaTentativaEm` só existe aqui depois de uma
+ * retentativa que falhou, e então segura o backoff.
+ */
+async function loadOrphanDraftsToRetry(now: Date, limit: number) {
+	const window = resolveOrphanDraftAutoRetryWindow(now);
+	const rows = await db
+		.select({ document: fiscalOutboundDocuments })
+		.from(fiscalOutboundDocuments)
+		.innerJoin(sales, eq(fiscalOutboundDocuments.vendaId, sales.id))
+		.where(
+			and(
+				eq(fiscalOutboundDocuments.statusInterno, "RASCUNHO"),
+				inArray(fiscalOutboundDocuments.tipo, ["NFCE", "NFE"]),
+				gte(fiscalOutboundDocuments.dataInsercao, window.oldest),
+				lte(fiscalOutboundDocuments.dataInsercao, window.newest),
+				lt(fiscalOutboundDocuments.tentativasEnvio, MAX_ATTEMPTS),
+				isNull(fiscalOutboundDocuments.presencaConsumidorDeclarada),
+				or(isNull(fiscalOutboundDocuments.proximaTentativaEm), lte(fiscalOutboundDocuments.proximaTentativaEm, now)),
+				eq(sales.statusVenda, "CONFIRMADA"),
+			),
+		)
+		.orderBy(asc(fiscalOutboundDocuments.dataInsercao))
+		.limit(limit);
+	return rows.map((row) => row.document);
 }
 
 // Processa a fila de emissao fiscal (outbox). Executado por cron.
-// 1) Envia documentos prontos / com erro retentavel cuja proxima tentativa venceu.
+// 1) Envia documentos prontos / com erro retentavel cuja proxima tentativa venceu, e recupera
+//    rascunhos órfãos (envio que morreu antes de gravar resultado).
 // 2) Sincroniza documentos em processamento / cancelamento pendente.
 // 3) Rede de seguranca do atraso da emissao automatica: executa agendamentos vencidos que a fila
 //    `fiscal-auto-emissions` nao entregou (send falhou, mensagem descartada, ambiente sem fila).
@@ -53,8 +98,13 @@ async function processFiscalQueueUnlocked({ limit = 25 }: { limit?: number } = {
 		orderBy: (fields, operators) => operators.asc(fields.proximaTentativaEm),
 		limit,
 	});
+	const orphanDrafts = await loadOrphanDraftsToRetry(now, limit);
+	if (orphanDrafts.length > 0) {
+		console.warn(`[FISCAL_WORKER] Recuperando ${orphanDrafts.length} rascunho(s) órfão(s): ${orphanDrafts.map((doc) => doc.id).join(", ")}`);
+	}
 
-	for (const doc of toSend) {
+	for (const doc of [...toSend, ...orphanDrafts]) {
+		const isOrphanDraft = doc.statusInterno === "RASCUNHO";
 		if (doc.presencaConsumidorDeclarada) {
 			await scheduleNextAttempt(doc.id, null);
 			continue;
@@ -95,7 +145,7 @@ async function processFiscalQueueUnlocked({ limit = 25 }: { limit?: number } = {
 			}
 			const attempts = (doc.tentativasEnvio ?? 0) + 1;
 			const proxima = attempts < MAX_ATTEMPTS ? nextAttemptDate(attempts) : null;
-			await scheduleNextAttempt(doc.id, proxima);
+			await scheduleNextAttempt(doc.id, proxima, { countIfStillDraft: isOrphanDraft });
 			results.falhas++;
 			console.error(`[FISCAL_WORKER] Falha ao emitir documento ${doc.id}: ${getErrorMessage(error)}`);
 		}

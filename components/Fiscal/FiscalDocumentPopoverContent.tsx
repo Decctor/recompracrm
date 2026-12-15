@@ -47,7 +47,7 @@ export function FiscalDocumentPopoverContent({ documentId, onResolved }: { docum
 		</div>
 	);
 
-	if (document.statusInterno === "ERRO" || document.statusInterno === "REJEITADO") {
+	if (document.statusInterno === "ERRO" || document.statusInterno === "REJEITADO" || (document.problemas?.length ?? 0) > 0) {
 		const primary = pickPrimaryFiscalProblem(document.problemas ?? []);
 		return (
 			<div className="flex w-72 flex-col gap-2">

@@ -1,10 +1,11 @@
 import { db } from "@/services/drizzle";
 import { fiscalOutboundDocuments, productFiscalProfiles, products, saleItems, sales } from "@/services/drizzle/schema";
 import type { TFiscalDocumentTypeEnum } from "@/schemas/enums";
-import { and, countDistinct, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, gte, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { revalidateTag, unstable_cache } from "next/cache";
 import { FISCAL_DEADLINES } from "./constants";
 import { resolveCancellationDeadline } from "./document-actions";
+import { resolveOrphanDraftCutoff } from "./orphan-draft";
 import { resolveFiscalDocumentProblems, type TFiscalProblem, type TFiscalProblemTarget } from "./problems";
 
 const FAILED_DOCUMENTS_LIMIT = 500;
@@ -115,7 +116,15 @@ export async function getFiscalPendingSummary({
 
 	const [failedDocuments, authorizedRecently, productsWithoutProfile, [salesWithoutDocument]] = await Promise.all([
 		db.query.fiscalOutboundDocuments.findMany({
-			where: and(eq(fiscalOutboundDocuments.organizacaoId, organizationId), inArray(fiscalOutboundDocuments.statusInterno, ["ERRO", "REJEITADO"])),
+			// Rascunho órfão (envio que morreu antes de gravar resultado) entra como pendência: sem isso
+			// ele fica invisível para sempre, já que nada mais volta a ele.
+			where: and(
+				eq(fiscalOutboundDocuments.organizacaoId, organizationId),
+				or(
+					inArray(fiscalOutboundDocuments.statusInterno, ["ERRO", "REJEITADO"]),
+					and(eq(fiscalOutboundDocuments.statusInterno, "RASCUNHO"), lte(fiscalOutboundDocuments.dataInsercao, resolveOrphanDraftCutoff(now))),
+				),
+			),
 			columns: {
 				id: true,
 				tipo: true,
@@ -161,7 +170,7 @@ export async function getFiscalPendingSummary({
 	const groups = new Map<string, TFiscalPendingGroup>();
 	let valorTravado = 0;
 	for (const document of failedDocuments) {
-		const problems = resolveFiscalDocumentProblems(document).filter((problem) => !problem.resolvidoAutomaticamente);
+		const problems = resolveFiscalDocumentProblems(document, now).filter((problem) => !problem.resolvidoAutomaticamente);
 		if (problems.length === 0) continue;
 		const valorVenda = document.venda?.valorTotal ?? null;
 		valorTravado += valorVenda ?? 0;

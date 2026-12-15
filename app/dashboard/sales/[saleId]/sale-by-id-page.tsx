@@ -922,7 +922,8 @@ function SaleFiscalDocumentRow({
 	const derivedStatus = mapInternalFiscalStatus(document.statusInterno);
 	const presentation = derivedStatus ? SALE_FISCAL_STATUS_PRESENTATION[derivedStatus] : null;
 	const hasAssets = FISCAL_STATUSES_WITH_ASSETS.has(document.statusInterno);
-	const isFailed = derivedStatus === "REJEITADO" || derivedStatus === "ERRO";
+	// Rascunho órfão também traz problema (ENVIO_INTERROMPIDO) e entra no mesmo bloco.
+	const isFailed = derivedStatus === "REJEITADO" || derivedStatus === "ERRO" || (document.problemas?.length ?? 0) > 0;
 	const primaryProblem = isFailed ? pickPrimaryFiscalProblem(document.problemas ?? []) : null;
 	const cancelAction = document.statusInterno === "AUTORIZADO" ? findFiscalAction(document.acoes, "CANCELAR") : null;
 	const cancelRemaining = cancelAction?.prazoLimite ? formatRemainingTime(cancelAction.prazoLimite) : null;

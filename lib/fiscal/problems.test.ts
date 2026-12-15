@@ -78,3 +78,15 @@ test("resolveFiscalDocumentProblems: persistido vence o legado; sem falha devolv
 	assert.deepEqual(resolveFiscalDocumentProblems({ statusInterno: "AUTORIZADO", mensagens: ["x"] }), []);
 	assert.equal(resolveFiscalDocumentProblems({ statusInterno: "ERRO", mensagens: [] })[0].codigo, "ERRO_DESCONHECIDO");
 });
+
+test("resolveFiscalDocumentProblems: rascunho órfão vira ENVIO_INTERROMPIDO, rascunho recente não", () => {
+	const now = new Date("2026-12-11T19:30:00.000Z");
+	const orphan = resolveFiscalDocumentProblems({ statusInterno: "RASCUNHO", dataInsercao: new Date("2026-12-11T19:02:45.000Z") }, now);
+	assert.equal(orphan.length, 1);
+	assert.equal(orphan[0].codigo, "ENVIO_INTERROMPIDO");
+	assert.equal(orphan[0].reenviavel, true);
+	assert.equal(orphan[0].resolvidoAutomaticamente, false);
+	assert.deepEqual(resolveFiscalDocumentProblems({ statusInterno: "RASCUNHO", dataInsercao: new Date("2026-12-11T19:25:00.000Z") }, now), []);
+	// Sem a data não há como saber a idade: segue como antes.
+	assert.deepEqual(resolveFiscalDocumentProblems({ statusInterno: "RASCUNHO" }, now), []);
+});

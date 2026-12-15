@@ -1,6 +1,7 @@
 import type { TFiscalDocumentLifecycleStatusEnum, TFiscalDocumentStatusEnum, TFiscalDocumentTypeEnum } from "@/schemas/enums";
 import { FISCAL_DEADLINES, type TFiscalDeadlines } from "./constants";
 import { FiscalReadinessError } from "./errors";
+import { isOrphanFiscalDraft } from "./orphan-draft";
 
 /**
  * Matriz de acoes de um documento fiscal — fonte unica para API (bloqueio) e UI (renderizacao).
@@ -117,6 +118,8 @@ export function resolveFiscalDocumentActions({
 	const isAuthorized = status === "AUTORIZADO" && document.status === "AUTORIZADA";
 	const isFailed = status === "ERRO" || status === "REJEITADO";
 	const isClosed = status === "CANCELADO" || status === "INUTILIZADO";
+	// Rascunho que o envio abandonou (orphan-draft.ts): só o reenvio o tira desse estado.
+	const isOrphanDraft = isOrphanFiscalDraft({ statusInterno: status, dataInsercao: document.dataInsercao }, now);
 	const isManualProvider = context.provider === "MANUAL";
 	const explanation = LIFECYCLE_EXPLANATION[status];
 
@@ -305,13 +308,16 @@ export function resolveFiscalDocumentActions({
 				alternativas: [],
 			};
 		}
-		if (isFailed || isClosed) {
+		if (isFailed || isClosed || isOrphanDraft) {
 			return { acao: "REENVIAR", disponivel: true, motivoIndisponivel: null, prazoLimite: null, alternativas: [] };
 		}
 		return {
 			acao: "REENVIAR",
 			disponivel: false,
-			motivoIndisponivel: `${explanation} Só documentos com erro, rejeitados ou encerrados podem ser reemitidos.`,
+			motivoIndisponivel:
+				status === "RASCUNHO"
+					? "O envio deste documento está em andamento. Se ele continuar sem retorno, o reenvio é liberado em alguns minutos."
+					: `${explanation} Só documentos com erro, rejeitados ou encerrados podem ser reemitidos.`,
 			prazoLimite: null,
 			alternativas: [],
 		};

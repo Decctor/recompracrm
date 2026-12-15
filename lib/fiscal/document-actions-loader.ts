@@ -95,7 +95,7 @@ export async function decorateFiscalDocuments<T extends DecoratableDocument>({
 				hasReturnProfile,
 			},
 		}),
-		problemas: resolveFiscalDocumentProblems(document),
+		problemas: resolveFiscalDocumentProblems(document, now),
 	}));
 }
 

@@ -173,3 +173,19 @@ test("NFS-e nunca reemite", () => {
 	const actions = actionsFor({ tipo: "NFSE", status: "PENDENTE", statusInterno: "ERRO", dataAutorizacao: null });
 	assert.equal(getFiscalDocumentAction(actions, "REENVIAR").disponivel, false);
 });
+
+test("rascunho órfão libera o reenvio; rascunho recente ainda não", () => {
+	const draft = {
+		status: "PENDENTE" as const,
+		statusInterno: "RASCUNHO" as const,
+		numero: null,
+		chaveAcesso: null,
+		provedorDocumentoId: null,
+		dataAutorizacao: null,
+	};
+	const orphan = getFiscalDocumentAction(actionsFor({ ...draft, dataInsercao: new Date(NOW.getTime() - 30 * 60_000) }), "REENVIAR");
+	assert.equal(orphan.disponivel, true);
+	const recent = getFiscalDocumentAction(actionsFor({ ...draft, dataInsercao: new Date(NOW.getTime() - 2 * 60_000) }), "REENVIAR");
+	assert.equal(recent.disponivel, false);
+	assert.match(recent.motivoIndisponivel ?? "", /em andamento/);
+});
