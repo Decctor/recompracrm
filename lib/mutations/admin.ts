@@ -14,6 +14,12 @@ import type {
 	TDeleteOrganizationManualPaymentOutput,
 } from "@/app/api/admin/organizations/manual-payments/route";
 import type {
+	TCreateSubscriptionCheckoutLinkInput,
+	TCreateSubscriptionCheckoutLinkOutput,
+	TDeleteSubscriptionCheckoutLinkInput,
+	TDeleteSubscriptionCheckoutLinkOutput,
+} from "@/app/api/admin/organizations/subscription-checkout-links/route";
+import type {
 	TUpdateOrganizationSubscriptionAccessInput,
 	TUpdateOrganizationSubscriptionAccessOutput,
 } from "@/app/api/admin/organizations/subscription-access/route";
@@ -58,5 +64,18 @@ export async function createOrganizationManualPayment(input: TCreateOrganization
 export async function deleteOrganizationManualPayment(input: TDeleteOrganizationManualPaymentInput) {
 	const searchParams = new URLSearchParams({ organizationId: input.organizationId, paymentId: input.paymentId });
 	const response = await axios.delete<TDeleteOrganizationManualPaymentOutput>(`/api/admin/organizations/manual-payments?${searchParams.toString()}`);
+	return response.data;
+}
+
+export async function createSubscriptionCheckoutLink(input: TCreateSubscriptionCheckoutLinkInput) {
+	const response = await axios.post<TCreateSubscriptionCheckoutLinkOutput>("/api/admin/organizations/subscription-checkout-links", input);
+	return response.data;
+}
+
+export async function deleteSubscriptionCheckoutLink(input: TDeleteSubscriptionCheckoutLinkInput) {
+	const searchParams = new URLSearchParams({ organizationId: input.organizationId });
+	const response = await axios.delete<TDeleteSubscriptionCheckoutLinkOutput>(
+		`/api/admin/organizations/subscription-checkout-links?${searchParams.toString()}`,
+	);
 	return response.data;
 }

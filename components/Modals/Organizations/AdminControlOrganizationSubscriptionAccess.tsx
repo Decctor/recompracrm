@@ -3,6 +3,7 @@
 import AdminOrganizationSubscriptionAccessGrantBlock from "@/components/Modals/Organizations/Blocks/SubscriptionAccessGrant";
 import AdminOrganizationSubscriptionAccessSummaryBlock from "@/components/Modals/Organizations/Blocks/SubscriptionAccessSummary";
 import AdminOrganizationSubscriptionBillingBlock from "@/components/Modals/Organizations/Blocks/SubscriptionBilling";
+import AdminOrganizationSubscriptionCheckoutLinkBlock from "@/components/Modals/Organizations/Blocks/SubscriptionCheckoutLink";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
 import { getErrorMessage } from "@/lib/errors";
 import { updateOrganizationSubscriptionAccess } from "@/lib/mutations/admin";
@@ -25,10 +26,15 @@ type AdminControlOrganizationSubscriptionAccessProps = {
 
 /**
  * Acesso e cobrança de uma organização: isenção, cortesia, cobrança fora do Stripe e os pagamentos
- * manuais (lib/subscriptions/manual-billing.ts). Isenção, cortesia e forma de cobrança são salvas
- * pelo botão do modal; cada pagamento é salvo na hora, no próprio modal de registro.
+ * manuais (lib/subscriptions/manual-billing.ts), e o link de assinatura (lib/subscriptions/checkout-links.ts).
+ * Isenção, cortesia e forma de cobrança são salvas pelo botão do modal; cada pagamento e o link são
+ * salvos na hora.
  */
-export function AdminControlOrganizationSubscriptionAccess({ organizationId, closeModal, callbacks }: AdminControlOrganizationSubscriptionAccessProps) {
+export function AdminControlOrganizationSubscriptionAccess({
+	organizationId,
+	closeModal,
+	callbacks,
+}: AdminControlOrganizationSubscriptionAccessProps) {
 	const queryClient = useQueryClient();
 	const { data, isLoading, isError, error, queryKey } = useOrganizationSubscriptionAccessById({ organizationId });
 	const { state, updateAccess, redefineState } = useInternalOrganizationSubscriptionAccessState();
@@ -97,6 +103,12 @@ export function AdminControlOrganizationSubscriptionAccess({ organizationId, clo
 						savedOrganization={data.organizacao}
 						payments={data.pagamentos}
 						onPaymentsChanged={refreshAccess}
+					/>
+					<AdminOrganizationSubscriptionCheckoutLinkBlock
+						organizationId={organizationId}
+						savedOrganization={data.organizacao}
+						link={data.linkAssinatura}
+						onLinkChanged={refreshAccess}
 					/>
 					<AdminOrganizationSubscriptionAccessGrantBlock
 						access={state.access}

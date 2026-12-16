@@ -3,6 +3,7 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { syncControlLifecycleSafely } from "@/lib/control/sync";
+import { getActiveSubscriptionCheckoutLinkSummary } from "@/lib/subscriptions/checkout-links";
 import { grantRequiresReason } from "@/lib/subscriptions/manual-billing";
 import { hasChargeableStripeSubscription } from "@/lib/subscriptions/stripe-status";
 import { OrganizationSubscriptionAccessSchema } from "@/schemas/subscription-access";
@@ -48,7 +49,7 @@ async function getOrganizationSubscriptionAccess({ input }: { input: TGetOrganiz
 	});
 	if (!organization) throw new createHttpError.NotFound("Organização não encontrada.");
 
-	const [pagamentos, concessaoAutor] = await Promise.all([
+	const [pagamentos, concessaoAutor, linkAssinatura] = await Promise.all([
 		db.query.organizationManualPayments.findMany({
 			where: (fields, { eq }) => eq(fields.organizacaoId, organization.id),
 			with: { autor: { columns: { id: true, nome: true } } },
@@ -60,6 +61,7 @@ async function getOrganizationSubscriptionAccess({ input }: { input: TGetOrganiz
 					columns: { id: true, nome: true },
 				})
 			: null,
+		getActiveSubscriptionCheckoutLinkSummary({ organizationId: organization.id }),
 	]);
 
 	const access = resolveOrganizationSubscriptionAccess(organization);
@@ -70,6 +72,8 @@ async function getOrganizationSubscriptionAccess({ input }: { input: TGetOrganiz
 			// A mesma decisão que a sessão e o paywall usam, para o admin ver o efeito do que configura.
 			acesso: { ativo: access.active, modo: access.mode, motivo: access.reason, diasRestantes: access.daysRemaining },
 			pagamentos,
+			// O link de assinatura vivo (lib/subscriptions/checkout-links.ts), para copiar ou cancelar.
+			linkAssinatura,
 		},
 		message: "Acesso e cobrança da organização obtidos com sucesso.",
 	};

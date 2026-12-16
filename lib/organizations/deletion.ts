@@ -97,6 +97,7 @@ import {
 	interactions,
 	messageTemplates,
 	organizationManualPayments,
+	subscriptionCheckoutLinks,
 	organizationMembers,
 	organizationMembershipInvitations,
 	organizations,
@@ -534,6 +535,7 @@ export const ORGANIZATION_DELETION_STEPS: TOrganizationDeletionStep[] = [
 	byOrganization("Pessoas e base da organização", shopSettings),
 	byOrganization("Pessoas e base da organização", utils),
 	byOrganization("Pessoas e base da organização", organizationManualPayments),
+	byOrganization("Pessoas e base da organização", subscriptionCheckoutLinks),
 	byOrganization("Pessoas e base da organização", organizationOnboardings),
 	byOrganization("Pessoas e base da organização", controlLifecycleSyncs),
 
