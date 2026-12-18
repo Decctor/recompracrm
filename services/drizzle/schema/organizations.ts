@@ -5,6 +5,7 @@ import type {
 	TOrganizationFiscalConfig,
 	TOrganizationPoiConfig,
 } from "@/schemas/organizations";
+import type { TOrganizationAcquisition } from "@/schemas/acquisition";
 import type { TSubscriptionAddonEnum } from "@/schemas/enums";
 import { relations } from "drizzle-orm";
 import { boolean, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
@@ -48,6 +49,9 @@ export const organizations = newTable(
 		tamanhoBaseClientes: integer("tamanho_base_clientes"),
 		plataformasUtilizadas: text("plataformas_utilizadas"), // Shopify, WooCommerce, Magento, etc (separated by comma)
 		origemLead: text("origem_lead"), // How did you hear about us? (Instagram, Google, Linkedin, etc)
+		// Primeiro toque (UTM, click IDs, referenciador, página de entrada) do navegador de quem criou a
+		// organização. Gravado só na criação self-serve, nunca editado (lib/acquisition/first-touch.ts).
+		aquisicao: jsonb("aquisicao").$type<TOrganizationAcquisition>(),
 		// Marks the moment the deep onboarding flow was concluded. Null = onboarding in progress (dashboard is gated, user is bounced back).
 		dataOnboardingConclusao: timestamp("data_onboarding_conclusao"),
 		// Stripe

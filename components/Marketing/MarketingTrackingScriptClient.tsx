@@ -1,7 +1,9 @@
 "use client";
 
+import { KNOWN_USER_STORAGE_KEY, shouldTrackPath } from "@/lib/analytics/tracking-paths";
 import Script from "next/script";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 
 type MarketingTrackingUser = {
 	id: string;
@@ -19,25 +21,19 @@ type MarketingTrackingScriptClientProps = {
 	user?: MarketingTrackingUser | null;
 };
 
-const TRACKING_DISABLED_PREFIXES = [
-	"/dashboard",
-	"/admin-dashboard",
-	"/partner-dashboard",
-	"/shop",
-	"/testing",
-	// Operational point-of-interaction surfaces: keep their pageviews/identify
-	// and view_* events out of Control so they don't pollute the evaluation.
-	"/point-of-interaction",
-	"/point-of-interaction-display",
-	"/point-of-interaction-playbook",
-];
-
-function shouldTrackPath(pathname: string) {
-	return !TRACKING_DISABLED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-}
-
 export function MarketingTrackingScriptClient({ sdkUrl, writeKey, pixelId, user }: MarketingTrackingScriptClientProps) {
 	const pathname = usePathname();
+	const userId = user?.id ?? null;
+
+	useEffect(() => {
+		if (!userId) return;
+		try {
+			window.localStorage.setItem(KNOWN_USER_STORAGE_KEY, "1");
+		} catch {
+			// Armazenamento bloqueado: o navegador só deixa de ser marcado.
+		}
+	}, [userId]);
+
 	if (!sdkUrl || !writeKey || !shouldTrackPath(pathname)) return null;
 
 	const bootstrap = user
@@ -45,14 +41,14 @@ export function MarketingTrackingScriptClient({ sdkUrl, writeKey, pixelId, user 
 window.ctrl = window.ctrl || { q: [] };
 window.ctrl.q = window.ctrl.q || [];
 window.ctrl.q.push(["identify", ${JSON.stringify(user.email)}, ${JSON.stringify({
-	id: user.id,
-	nome: user.nome,
-	email: user.email,
-	phone: user.telefone,
-	telefone: user.telefone,
-	organizacaoId: user.organizacaoId,
-	organizacaoNome: user.organizacaoNome,
-})}]);
+				id: user.id,
+				nome: user.nome,
+				email: user.email,
+				phone: user.telefone,
+				telefone: user.telefone,
+				organizacaoId: user.organizacaoId,
+				organizacaoNome: user.organizacaoNome,
+			})}]);
 `
 		: "";
 
@@ -63,13 +59,7 @@ window.ctrl.q.push(["identify", ${JSON.stringify(user.email)}, ${JSON.stringify(
 					{bootstrap}
 				</Script>
 			) : null}
-			<Script
-				id="control-sdk"
-				src={sdkUrl}
-				data-write-key={writeKey}
-				data-pixel-id={pixelId}
-				strategy="afterInteractive"
-			/>
+			<Script id="control-sdk" src={sdkUrl} data-write-key={writeKey} data-pixel-id={pixelId} strategy="afterInteractive" />
 		</>
 	);
 }

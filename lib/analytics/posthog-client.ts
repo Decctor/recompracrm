@@ -1,5 +1,6 @@
 "use client";
 
+import { KNOWN_USER_STORAGE_KEY } from "@/lib/analytics/tracking-paths";
 import posthog from "posthog-js";
 
 declare global {
@@ -18,6 +19,17 @@ type TCaptureClientEventInput = {
 	controlEvent?: string;
 };
 
+// Eventos que contam como aquisição no Control (e, por ele, na otimização de anúncios).
+const CONTROL_ACQUISITION_EVENTS = new Set(["lead"]);
+
+function isKnownUserBrowser() {
+	try {
+		return window.localStorage.getItem(KNOWN_USER_STORAGE_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+
 export function captureClientEvent({ event, properties, controlEvent }: TCaptureClientEventInput) {
 	if (typeof window === "undefined") return;
 	posthog.capture(event, properties);
@@ -27,6 +39,8 @@ export function captureClientEvent({ event, properties, controlEvent }: TCapture
 	// noise (pageviews, view_* events, scroll depth, etc.) out of Control while
 	// PostHog still receives everything.
 	if (!controlEvent) return;
+	// Quem já entrou no app (a equipe, clientes) não é lead: o clique fica só no PostHog.
+	if (CONTROL_ACQUISITION_EVENTS.has(controlEvent) && isKnownUserBrowser()) return;
 
 	if (window.ctrl?.track) {
 		window.ctrl.track(controlEvent, properties);

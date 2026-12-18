@@ -103,6 +103,7 @@ async function loadOrganization(organizationId: string) {
 			...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
 			dataInsercao: true,
 			dataOnboardingConclusao: true,
+			aquisicao: true,
 		},
 		with: { autor: { columns: { nome: true, email: true, telefone: true } } },
 	});
@@ -161,6 +162,14 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 		whatsapp: readiness.whatsapp.numero,
 		campanhas_ativas: campaignCounts?.ativas ?? 0,
 		envios_campanha_14d: activity.envios.entregas14Dias,
+		// Primeiro toque de quem criou a conta (organizations.aquisicao). Nulo nas criadas antes
+		// da captura e nas criadas pelo admin.
+		aquisicao_canal: organization.aquisicao?.canal ?? null,
+		aquisicao_origem: organization.aquisicao?.origem ?? null,
+		aquisicao_midia: organization.aquisicao?.midia ?? null,
+		aquisicao_campanha: organization.aquisicao?.campanha ?? null,
+		aquisicao_referenciador: organization.aquisicao?.referenciador ?? null,
+		aquisicao_pagina_entrada: organization.aquisicao?.paginaEntrada ?? null,
 	};
 
 	return { snapshot, customFields };
@@ -227,6 +236,8 @@ export async function syncControlLifecycle({
 		segmento: snapshot.ativacao?.segmento ?? null,
 		ativado: snapshot.ativacao?.ativado ?? false,
 		proximaAcao: snapshot.ativacao?.proximaAcao ?? null,
+		// E pelo canal que trouxe a loja (boas-vindas de quem veio de anúncio ≠ de quem veio de parceiro).
+		canalAquisicao: organization.aquisicao?.canal ?? null,
 	};
 
 	const actions: TControlPlannedAction[] = [];

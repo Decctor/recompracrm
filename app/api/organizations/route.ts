@@ -52,6 +52,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import z from "zod";
 import { getActivePlatformPartnerByCode, normalizeIndicadorCodigo } from "@/lib/platform-partnerships/attribution";
 import { PLATFORM_PARTNER_COOKIE_NAME } from "@/lib/platform-partnerships/constants";
+import { ACQUISITION_COOKIE_NAME, parseAcquisitionTouch } from "@/lib/acquisition/first-touch";
+import type { TOrganizationAcquisition } from "@/schemas/acquisition";
 
 export const CreateOrganizationInputSchema = z.object({
 	organization: OrganizationSchema.omit({
@@ -204,10 +206,13 @@ async function createOrganization({
 	input,
 	session,
 	indicadorOrigem,
+	aquisicao,
 }: {
 	input: TCreateOrganizationInputSchema;
 	session: TAuthUserSession;
 	indicadorOrigem?: "MANUAL" | "BACKEND_COOKIE";
+	// Primeiro toque do navegador de quem cria a organização (cookie `recompra_aquisicao`).
+	aquisicao?: TOrganizationAcquisition | null;
 }) {
 	const { organization, subscription } = input;
 	const sessionUser = session.user;
@@ -238,6 +243,7 @@ async function createOrganization({
 				// então o POI registra — mesmo comportamento de antes, agora como dado.
 				poiConfiguracao: organization.poiConfiguracao ?? { vendas: { registroAtivo: true } },
 				autorId: sessionUser.id,
+				aquisicao: aquisicao ?? null,
 			})
 			.returning({ id: organizations.id });
 
@@ -443,7 +449,9 @@ async function createOrganizationRoute(request: NextRequest) {
 		indicadorCodigo,
 	});
 
-	const result = await createOrganization({ input, session: session, indicadorOrigem });
+	const aquisicao = parseAcquisitionTouch(request.cookies.get(ACQUISITION_COOKIE_NAME)?.value);
+
+	const result = await createOrganization({ input, session: session, indicadorOrigem, aquisicao });
 	// A organização nasce no Control (Funil Comercial + Sucesso do Cliente) depois da resposta.
 	waitUntil(syncControlLifecycleSafely(result.data.insertedId));
 
