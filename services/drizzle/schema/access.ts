@@ -2,6 +2,7 @@
 // acessando o RecompraCRM — chamadas de ENTRADA. Não confundir com `integrations`, que
 // guarda credenciais para chamadas de SAÍDA (Meta, Bling, iFood…).
 // Modelo e decisões: docs/dev-planning/poi-mobile-react-native-plan.md §9.
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
 import { relations, sql } from "drizzle-orm";
 import { type AnyPgColumn, boolean, index, integer, jsonb, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { newTable } from "./common";
@@ -50,6 +51,10 @@ export const accessPrincipals = newTable(
 		// Humano que assume a responsabilidade pelas mutações feitas por esta conexão MCP. O
 		// principal continua sendo o ator real na auditoria.
 		responsavelUsuarioId: varchar("responsavel_usuario_id", { length: 255 }).references(() => users.id, { onDelete: "set null" }),
+		// Política de autonomia operacional por conexão MCP de organização (CONTA_SERVICO).
+		// Nulo significa supervisionado (EXIGIR_APROVACAO) em todas as operações. CONTA_PLATAFORMA
+		// mantém nulo por constraint (sem autonomia cruzada entre organizações).
+		politicaAutonomia: jsonb("politica_autonomia").$type<TAgentAutonomyPolicy>(),
 		tipo: accessPrincipalTypeEnum("tipo").notNull(),
 		nome: text("nome").notNull(),
 		referenciaExterna: varchar("referencia_externa", { length: 255 }),
@@ -203,6 +208,8 @@ export const accessOauthAuthorizationCodes = newTable(
 		// Challenge S256 em base64url — único método aceito; "plain" é recusado no endpoint.
 		codeChallenge: varchar("code_challenge", { length: 255 }).notNull(),
 		scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+		// Política de autonomia escolhida no consentimento OAuth (somente organização; nulo em plataforma).
+		politicaAutonomia: jsonb("politica_autonomia").$type<TAgentAutonomyPolicy>(),
 		// RFC 8707, quando o cliente informa. Guardado para auditoria; validado contra o endpoint MCP.
 		resource: text("resource"),
 		expiraEm: timestamp("expira_em").notNull(),

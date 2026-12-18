@@ -954,6 +954,11 @@ export const AppRoutes = [
 		description: "Revisão e decisão de solicitações pendentes.",
 	},
 	{
+		path: "/dashboard/agent-approvals",
+		title: "Aprovações de agentes",
+		description: "Solicitações de agentes MCP para ativar campanhas e enviar templates à Meta.",
+	},
+	{
 		path: "/dashboard/sales/service-accounts",
 		title: "Mesas & Comandas",
 		description: "Contas abertas por mesa ou comanda, com as rodadas em andamento.",

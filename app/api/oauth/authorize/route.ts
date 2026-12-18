@@ -1,7 +1,13 @@
+import {
+	hasAnyAutomaticAutonomy,
+	validateAutonomyPolicyConfiguration,
+} from "@/lib/access/agent-autonomy";
 import { getRequestClientInfo } from "@/lib/access/events";
-import { issueOauthAuthorizationCode } from "@/lib/access/oauth";
+import { issueOauthAuthorizationCode, resolveOauthAuthorizationContext } from "@/lib/access/oauth";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
+import { AgentAutonomyPolicyPatchSchema, type TAgentAutonomyPolicy } from "@/schemas/access";
+import { AccessScopeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
 import { organizationMembers } from "@/services/drizzle/schema";
 import { and, eq } from "drizzle-orm";
@@ -30,6 +36,13 @@ const ApproveOauthAuthorizationInputSchema = z.object({
 	// Opt-in de gestão assistida, válido só no acesso geral (plataforma). A escrita continua
 	// dependendo, por chamada, de vínculo do responsável + `consultoriaAtiva` na organização alvo.
 	platformMutations: z.boolean({ invalid_type_error: "Tipo inválido para a gestão de campanhas." }).optional().default(false),
+	// Opt-in explícito de scopes de mutação no consentimento de organização (nunca concedido em silêncio).
+	selectedMutationScopes: z
+		.array(AccessScopeEnum, { invalid_type_error: "Tipo inválido para as permissões de mutação." })
+		.optional()
+		.default([]),
+	// Política de autonomia operacional escolhida para conexão de organização (recusada em plataforma).
+	politicaAutonomia: AgentAutonomyPolicyPatchSchema.optional().nullable(),
 	scope: z.string({ invalid_type_error: "Tipo inválido para scope." }).optional().nullable(),
 	state: z.string({ invalid_type_error: "Tipo inválido para state." }).optional().nullable(),
 	// Limites da RFC 7636 §4.1 aplicados ao challenge, que tem o mesmo alfabeto do verifier.
@@ -45,11 +58,13 @@ export type TApproveOauthAuthorizationInput = z.infer<typeof ApproveOauthAuthori
 async function approveOauthAuthorization({
 	input,
 	usuarioId,
+	politicaAutonomia,
 	enderecoIp,
 	userAgent,
 }: {
 	input: TApproveOauthAuthorizationInput;
 	usuarioId: string;
+	politicaAutonomia: TAgentAutonomyPolicy | null;
 	enderecoIp: string | null;
 	userAgent: string | null;
 }) {
@@ -57,6 +72,8 @@ async function approveOauthAuthorization({
 		clientId: input.clientId,
 		redirectUri: input.redirectUri,
 		scope: input.scope,
+		selectedMutationScopes: input.selectedMutationScopes,
+		politicaAutonomia,
 		codeChallenge: input.codeChallenge,
 		resource: input.resource,
 		organizacaoId: input.organizationId,
@@ -80,10 +97,17 @@ async function approveOauthAuthorizationRoute(request: NextRequest) {
 
 	const input = ApproveOauthAuthorizationInputSchema.parse(await request.json());
 
+	let resolvedAutonomyPolicy: TAgentAutonomyPolicy | null = null;
 	if (input.organizationId === null) {
 		// Acesso geral: só admin de plataforma. O teto de scopes do catálogo é a segunda rede —
 		// um cliente sem platform:* no teto falha dentro de issueOauthAuthorizationCode.
 		if (!session.user.admin) throw new createHttpError.Forbidden("Acesso de plataforma é restrito a administradores.");
+		if (input.selectedMutationScopes.length > 0) {
+			throw new createHttpError.BadRequest("Permissões de mutação por organização não se aplicam ao acesso geral (plataforma).");
+		}
+		if (hasAnyAutomaticAutonomy(input.politicaAutonomia)) {
+			throw new createHttpError.BadRequest("Conexões de plataforma exigem aprovação humana e não permitem execução automática.");
+		}
 	} else {
 		// Gestão assistida é conceito de plataforma: pedir mutação de plataforma numa conexão de
 		// organização é erro de cliente, não algo a ignorar em silêncio.
@@ -96,12 +120,30 @@ async function approveOauthAuthorizationRoute(request: NextRequest) {
 		if (!membership) throw new createHttpError.Forbidden("Você não é membro da organização escolhida.");
 		if (!membership.permissoes.empresa.editar)
 			throw new createHttpError.Forbidden("Você não possui permissão para autorizar conexões de IA nesta organização.");
+
+		if (input.politicaAutonomia) {
+			const authorization = await resolveOauthAuthorizationContext({
+				clientId: input.clientId,
+				redirectUri: input.redirectUri,
+				scope: input.scope,
+				selectedMutationScopes: input.selectedMutationScopes,
+				platform: false,
+			});
+			resolvedAutonomyPolicy = validateAutonomyPolicyConfiguration({
+				principalType: "CONTA_SERVICO",
+				organizationId: input.organizationId,
+				scopes: authorization.scopes,
+				patch: input.politicaAutonomia,
+				actorPermissions: membership.permissoes,
+			});
+		}
 	}
 
 	const { enderecoIp, userAgent } = getRequestClientInfo(request);
 	const result = await approveOauthAuthorization({
 		input,
 		usuarioId: session.user.id,
+		politicaAutonomia: resolvedAutonomyPolicy,
 		enderecoIp,
 		userAgent,
 	});

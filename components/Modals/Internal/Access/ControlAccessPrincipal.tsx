@@ -7,9 +7,10 @@ import { useAccessPrincipalById } from "@/lib/queries/access";
 import { copyToClipboard } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { Copy, Info, KeyRound, Link, LoaderCircle, Printer, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Copy, Info, KeyRound, Link, LoaderCircle, Printer, ShieldCheck, TriangleAlert, Zap } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import AgentAutonomyBlock from "./Blocks/AgentAutonomyBlock";
 import DeviceCredentialsBlock from "./Blocks/DeviceCredentialsBlock";
 import DeviceIdentityBlock from "./Blocks/DeviceIdentityBlock";
 import DevicePermissionsBlock from "./Blocks/DevicePermissionsBlock";
@@ -39,6 +40,7 @@ export function ControlAccessPrincipal({ principalId, canManage, closeModal, cal
 	const isRevoked = principal?.status === "REVOGADO" || !!principal?.dataRevogacao;
 	const readOnly = !canManage || isRevoked;
 	const hasPrinters = principal?.tipo === "AGENTE_DESKTOP";
+	const isAiConnection = principal?.tipo === "CONTA_SERVICO";
 	const { mutate: issueConnectionCode, isPending: isIssuingConnectionCode } = useMutation({
 		mutationKey: ["create-access-enrollment-challenge", "existing-desktop", principalId],
 		mutationFn: createAccessEnrollmentChallenge,
@@ -57,7 +59,7 @@ export function ControlAccessPrincipal({ principalId, canManage, closeModal, cal
 
 	return (
 		<ResponsiveMenu
-			menuTitle="DISPOSITIVO"
+			menuTitle={isAiConnection ? "CONEXÃO DE IA" : "DISPOSITIVO"}
 			menuDescription="Cada alteração vale na hora, sem precisar salvar no fim."
 			dialogVariant="md"
 			drawerVariant="lg"
@@ -82,6 +84,12 @@ export function ControlAccessPrincipal({ principalId, canManage, closeModal, cal
 							<ShieldCheck className="h-4 w-4 min-h-4 min-w-4" />
 							Permissões
 						</TabsTrigger>
+						{isAiConnection ? (
+							<TabsTrigger value="autonomia">
+								<Zap className="h-4 w-4 min-h-4 min-w-4" />
+								Autonomia
+							</TabsTrigger>
+						) : null}
 						{hasPrinters ? (
 							<TabsTrigger value="impressoras">
 								<Printer className="h-4 w-4 min-h-4 min-w-4" />
@@ -144,10 +152,17 @@ export function ControlAccessPrincipal({ principalId, canManage, closeModal, cal
 							principalId={principalId}
 							grants={principal.grants}
 							escoposPermitidos={principal.cliente.escoposPermitidos}
+							hidePlatformScopes={isAiConnection}
 							readOnly={readOnly}
 							onChanged={refetchPrincipal}
 						/>
 					</TabsContent>
+
+					{isAiConnection ? (
+						<TabsContent value="autonomia">
+							<AgentAutonomyBlock principal={principal} readOnly={readOnly} onChanged={refetchPrincipal} callbacks={callbacks} />
+						</TabsContent>
+					) : null}
 
 					{hasPrinters ? (
 						<TabsContent value="impressoras">

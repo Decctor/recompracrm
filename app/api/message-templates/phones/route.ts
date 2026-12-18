@@ -56,6 +56,11 @@ export async function createMessageTemplatePhone({ input, organizationId }: { in
 		organizationId,
 		mode: "create",
 	});
+	// Sem credenciais a submissão não acontece: gravar o vínculo aqui faria o painel e o agente
+	// mostrarem como enviado um template que a Meta nunca recebeu.
+	if (!result.success) {
+		throw new createHttpError.UnprocessableEntity(result.message ?? "Não foi possível submeter o template à Meta por este telefone.");
+	}
 	// A submissão à Meta acima abre uma janela entre a leitura do template e a gravação: mesclar apenas a
 	// chave deste telefone, sobre o valor atual da linha, evita reintroduzir telefones desconectados nesse
 	// intervalo.

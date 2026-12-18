@@ -271,3 +271,39 @@ test("tools/list marca leitura como read-only e toda escrita como destrutiva", a
 		assert.equal(tool.annotations.destructiveHint, mutating.has(tool.name), tool.name);
 	}
 });
+
+test("initialize e tools/list refletem a política de autonomia da conexão e mantêm plataforma supervisionada", async () => {
+	const mutationScopes = new Set(["agent:campaigns:activate", "agent:message-templates:submit"]);
+
+	const autoCampaignOrg = createActor({
+		scopes: mutationScopes,
+		autonomyPolicy: { ativarCampanha: "EXECUCAO_AUTOMATICA", submeterTemplate: "EXIGIR_APROVACAO" },
+	});
+	const initOrg = resultOf(
+		await handleMcpMessage({ message: { jsonrpc: "2.0", id: 19, method: "initialize" }, actor: autoCampaignOrg, request }),
+	);
+	assert.ok(String(initOrg.instructions).includes("ativação de campanha pode executar automaticamente"));
+	assert.ok(String(initOrg.instructions).includes("envio de template à Meta exige aprovação humana"));
+
+	const listOrg = resultOf(
+		await handleMcpMessage({ message: { jsonrpc: "2.0", id: 20, method: "tools/list" }, actor: autoCampaignOrg, request }),
+	).tools as Array<{ name: string; description: string; inputSchema: { properties?: Record<string, unknown> } }>;
+	const activateTool = listOrg.find((tool) => tool.name === "activate_campaign")!;
+	const submitTool = listOrg.find((tool) => tool.name === "submit_message_template_for_approval")!;
+	assert.ok(activateTool.description.includes("imediatamente"));
+	assert.ok(submitTool.description.includes("Solicita aprovação humana"));
+	assert.equal("executarAutomaticamente" in (activateTool.inputSchema.properties ?? {}), false);
+	assert.equal("autonomia" in (submitTool.inputSchema.properties ?? {}), false);
+
+	// Mesmo se um contexto de plataforma vier com política populada, plataforma permanece supervisionada.
+	const platformActor = createActor({
+		mode: "PLATAFORMA",
+		organizationId: null,
+		scopes: mutationScopes,
+		autonomyPolicy: { ativarCampanha: "EXECUCAO_AUTOMATICA", submeterTemplate: "EXECUCAO_AUTOMATICA" },
+	});
+	const initPlatform = resultOf(
+		await handleMcpMessage({ message: { jsonrpc: "2.0", id: 21, method: "initialize" }, actor: platformActor, request }),
+	);
+	assert.ok(String(initPlatform.instructions).includes("duas etapas"));
+});

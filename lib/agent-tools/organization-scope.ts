@@ -66,13 +66,13 @@ export function canReadClientPii(actor: TAgentActorContext) {
  * atravessa a base inteira. O corolário operacional é o que se quer: encerrada a consultoria, o
  * agente perde a escrita naquela conta sem ninguém mexer em credencial.
  */
-export async function resolveResponsibleUser(actor: TAgentActorContext, organizationId: string) {
+export async function resolveResponsibleUserMembership(actor: TAgentActorContext, organizationId: string) {
 	if (!actor.responsibleUserId) {
 		throw new createHttpError.PreconditionFailed("Esta conexão não possui um usuário responsável configurado.");
 	}
 	const membership = await db.query.organizationMembers.findFirst({
 		where: and(eq(organizationMembers.organizacaoId, organizationId), eq(organizationMembers.usuarioId, actor.responsibleUserId)),
-		columns: { id: true },
+		columns: { id: true, permissoes: true },
 	});
 	if (!membership) {
 		throw new createHttpError.PreconditionFailed("O usuário responsável pela conexão não pertence à organização selecionada.");
@@ -90,7 +90,12 @@ export async function resolveResponsibleUser(actor: TAgentActorContext, organiza
 		}
 	}
 
-	return actor.responsibleUserId;
+	return { userId: actor.responsibleUserId, permissoes: membership.permissoes };
+}
+
+export async function resolveResponsibleUser(actor: TAgentActorContext, organizationId: string) {
+	const { userId } = await resolveResponsibleUserMembership(actor, organizationId);
+	return userId;
 }
 
 /** Mantém os últimos dígitos para o humano reconhecer o registro sem expor o contato. */

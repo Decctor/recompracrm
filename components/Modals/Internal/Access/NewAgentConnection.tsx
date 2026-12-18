@@ -1,17 +1,24 @@
 import type { TCreateAgentConnectionInput, TCreateAgentConnectionOutput } from "@/app/api/access/agent-connections/route";
+import { AgentAutonomyPolicyControl } from "@/components/Access/AgentAutonomyPolicyControl";
 import TextInput from "@/components/Inputs/TextInput";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import ResponsiveMenu from "@/components/Utils/ResponsiveMenu";
 import ResponsiveMenuSection from "@/components/Utils/ResponsiveMenuSection";
+import {
+	DEFAULT_AGENT_AUTONOMY_POLICY,
+	sanitizeAutonomyPolicyOnScopeRevocation,
+	type TAgentAutonomyOperationKey,
+} from "@/lib/access/agent-autonomy";
 import { describeAccessScope } from "@/lib/access/scope-catalog";
 import { getErrorMessage } from "@/lib/errors";
 import { createAgentConnection } from "@/lib/mutations/access";
 import { useAgentConnectionOptions } from "@/lib/queries/access";
 import { cn, copyToClipboard } from "@/lib/utils";
-import type { TAccessScopeEnum } from "@/schemas/enums";
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
+import type { TAccessScopeEnum, TAgentAutonomyModeEnum } from "@/schemas/enums";
 import { useMutation } from "@tanstack/react-query";
-import { Bot, Copy, KeyRound, Sparkles, TriangleAlert } from "lucide-react";
+import { Bot, Copy, KeyRound, Sparkles, TriangleAlert, Zap } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -35,6 +42,7 @@ export function NewAgentConnection({ closeModal, callbacks }: NewAgentConnection
 	const [accessClientCodigo, setAccessClientCodigo] = useState<(typeof CONNECTABLE_APPS)[number]["codigo"]>("AGENT_CLAUDE");
 	const [nome, setNome] = useState("");
 	const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
+	const [autonomyPolicy, setAutonomyPolicy] = useState<TAgentAutonomyPolicy>({ ...DEFAULT_AGENT_AUTONOMY_POLICY });
 	const [created, setCreated] = useState<TCreateAgentConnectionOutput["data"] | null>(null);
 
 	// Memoizado porque entra como dependência do efeito abaixo: `?? []` cria um array novo a cada
@@ -50,7 +58,19 @@ export function NewAgentConnection({ closeModal, callbacks }: NewAgentConnection
 	useEffect(() => {
 		if (!options) return;
 		setSelectedScopes(options.escoposSugeridos.filter((scope) => availableScopes.includes(scope)));
+		setAutonomyPolicy({ ...DEFAULT_AGENT_AUTONOMY_POLICY });
 	}, [options, availableScopes]);
+
+	function handleToggleScope(scope: string, isActive: boolean) {
+		setSelectedScopes((current) => (isActive ? current.filter((item) => item !== scope) : [...current, scope]));
+		if (isActive) {
+			setAutonomyPolicy((current) => sanitizeAutonomyPolicyOnScopeRevocation(current, scope).nextPolicy);
+		}
+	}
+
+	function handleChangeAutonomy(operation: TAgentAutonomyOperationKey, mode: TAgentAutonomyModeEnum) {
+		setAutonomyPolicy((current) => ({ ...current, [operation]: mode }));
+	}
 
 	const { mutate, isPending } = useMutation({
 		mutationKey: ["create-agent-connection"],
@@ -76,7 +96,14 @@ export function NewAgentConnection({ closeModal, callbacks }: NewAgentConnection
 			menuDescription="Gere uma chave para conectar o RecompraCRM a um assistente de IA."
 			menuActionButtonText="CRIAR CONEXÃO"
 			menuCancelButtonText="CANCELAR"
-			actionFunction={() => mutate({ accessClientCodigo, nome, scopes: selectedScopes as TAccessScopeEnum[] })}
+			actionFunction={() =>
+				mutate({
+					accessClientCodigo,
+					nome,
+					scopes: selectedScopes as TAccessScopeEnum[],
+					politicaAutonomia: autonomyPolicy,
+				})
+			}
 			actionIsLoading={isPending}
 			stateIsLoading={isLoading}
 			stateError={isError ? getErrorMessage(error) : null}
@@ -130,10 +157,24 @@ export function NewAgentConnection({ closeModal, callbacks }: NewAgentConnection
 							key={scope}
 							scope={scope}
 							isActive={selectedScopes.includes(scope)}
-							onToggle={(isActive) => setSelectedScopes((current) => (isActive ? current.filter((item) => item !== scope) : [...current, scope]))}
+							onToggle={(isActive) => handleToggleScope(scope, isActive)}
 						/>
 					))}
 				</div>
+			</ResponsiveMenuSection>
+
+			<ResponsiveMenuSection title="AUTONOMIA OPERACIONAL" icon={<Zap className="h-4 w-4 min-h-4 min-w-4" />}>
+				<p className="max-w-[52ch] text-xs text-muted-foreground">
+					Escolha explicitamente, por operação, entre exigir aprovação humana ou permitir execução automática. Rascunhos permanecem como rascunhos.
+				</p>
+				<AgentAutonomyPolicyControl
+					policy={autonomyPolicy}
+					activeScopes={selectedScopes}
+					canManageByOperation={options?.permissoesAutonomia ?? { ativarCampanha: false, submeterTemplate: false }}
+					disabled={isPending}
+					compact
+					onChange={handleChangeAutonomy}
+				/>
 			</ResponsiveMenuSection>
 		</ResponsiveMenu>
 	);

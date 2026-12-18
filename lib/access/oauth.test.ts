@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isValidOauthRedirectUri, OAUTH_SUPPORTED_SCOPES, resolveAccessClientCodigoForRedirectUris, verifyPkceS256Challenge } from "./oauth";
+import { AGENT_MUTATION_ACCESS_SCOPES, AGENT_READ_ACCESS_SCOPES, NATIVE_ACCESS_CLIENTS } from "./clients-catalog";
+import {
+	getAvailableOauthOrgMutationScopes,
+	isValidOauthRedirectUri,
+	OAUTH_SUPPORTED_SCOPES,
+	resolveAccessClientCodigoForRedirectUris,
+	resolveOauthOrganizationScopes,
+	verifyPkceS256Challenge,
+} from "./oauth";
 
 test("redirect uri validation requires https except loopback and rejects fragments", () => {
 	assert.ok(isValidOauthRedirectUri("https://claude.ai/api/mcp/auth_callback"));
@@ -33,4 +41,51 @@ test("pkce s256 verification matches the RFC 7636 appendix B vector and rejects 
 test("oauth self-service never offers pii or platform scopes", () => {
 	assert.ok(OAUTH_SUPPORTED_SCOPES.length > 0);
 	assert.ok(OAUTH_SUPPORTED_SCOPES.every((scope) => scope !== "agent:clients:pii" && !scope.startsWith("platform:")));
+});
+
+test("oauth de organização nunca concede escopos de mutação silenciosamente e respeita opt-in explícito e teto do cliente", () => {
+	const claudeCeiling = NATIVE_ACCESS_CLIENTS.find((c) => c.codigo === "AGENT_CLAUDE")!.escoposPermitidos;
+	const genericCeiling = NATIVE_ACCESS_CLIENTS.find((c) => c.codigo === "AGENT_MCP")!.escoposPermitidos;
+
+	// Sem scope pedido nem opt-in: apenas leitura.
+	const defaultScopes = resolveOauthOrganizationScopes({ requestedScope: null, clientAllowedScopes: claudeCeiling });
+	assert.deepEqual(defaultScopes, AGENT_READ_ACCESS_SCOPES);
+	assert.ok(defaultScopes.every((scope) => !AGENT_MUTATION_ACCESS_SCOPES.includes(scope as never)));
+
+	// Com opt-in explícito no consentimento: adiciona apenas os scopes marcados pelo usuário.
+	const withOptIn = resolveOauthOrganizationScopes({
+		requestedScope: null,
+		selectedMutationScopes: ["agent:campaigns:write", "agent:campaigns:activate"],
+		clientAllowedScopes: claudeCeiling,
+	});
+	assert.ok(withOptIn.includes("agent:campaigns:write"));
+	assert.ok(withOptIn.includes("agent:campaigns:activate"));
+	assert.ok(!withOptIn.includes("agent:message-templates:submit"));
+	assert.ok(!withOptIn.includes("agent:clients:pii"));
+	assert.ok(!withOptIn.some((scope) => scope.startsWith("platform:")));
+
+	// Cliente desconhecido (AGENT_MCP) não oferece mutações e recusa qualquer tentativa de opt-in.
+	assert.deepEqual(getAvailableOauthOrgMutationScopes(genericCeiling), []);
+	assert.throws(
+		() =>
+			resolveOauthOrganizationScopes({
+				requestedScope: null,
+				selectedMutationScopes: ["agent:campaigns:activate"],
+				clientAllowedScopes: genericCeiling,
+			}),
+		/não suportadas/i,
+	);
+
+	// Escopos fora da lista de opt-in de organização (PII, plataforma, conciliação) são recusados.
+	for (const forbidden of ["agent:clients:pii", "platform:organizations:read", "agent:finances:reconcile"]) {
+		assert.throws(
+			() =>
+				resolveOauthOrganizationScopes({
+					requestedScope: null,
+					selectedMutationScopes: [forbidden],
+					clientAllowedScopes: claudeCeiling,
+				}),
+			/não suportadas/i,
+		);
+	}
 });

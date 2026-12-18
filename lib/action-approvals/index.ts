@@ -1,15 +1,20 @@
 import { formatToMoney } from "@/lib/formatting";
 import { resolveDiscountAuthority } from "@/lib/permissions/discounts";
 import { canGrantStoreCredit } from "@/lib/permissions/finances";
-import type { TActionApprovalPayload } from "@/schemas/action-approvals";
-import type { TActionApprovalSummary } from "@/schemas/action-approvals";
-import type { TActionApprovalTypeEnum } from "@/schemas/enums";
+import type { TActionApprovalPayload, TActionApprovalSummary } from "@/schemas/action-approvals";
+import { ActionApprovalTypeEnum, type TActionApprovalTypeEnum } from "@/schemas/enums";
 import type { TOrganizationMemberPermissions } from "@/schemas/organizations";
 import type { TActionApprovalRequestEntity } from "@/services/drizzle/schema";
 import createHttpError from "http-errors";
+import { ACTION_APPROVAL_EXPIRATION_MINUTES } from "./constants";
 
-/** Validade da solicitação/aprovação. Default fixo por ora; configurável por organização fica para depois. */
-export const ACTION_APPROVAL_EXPIRATION_MINUTES = 15;
+export { ACTION_APPROVAL_EXPIRATION_MINUTES };
+export const AGENT_APPROVAL_TYPES = ActionApprovalTypeEnum.options.filter((type) => type.startsWith("AGENTE_"));
+
+// A identidade da conexão e a configuração só podem vir da ferramenta autenticada.
+function rejectManualAgentRequest(): never {
+	throw new createHttpError.Forbidden("Somente uma conexão MCP pode criar solicitações de agentes.");
+}
 
 export function getActionApprovalExpirationDate(from: Date = new Date()): Date {
 	return new Date(from.getTime() + ACTION_APPROVAL_EXPIRATION_MINUTES * 60 * 1000);
@@ -72,9 +77,7 @@ export const actionApprovalHandlers: Record<TActionApprovalTypeEnum, TActionAppr
 		},
 	},
 	AGENTE_ATIVAR_CAMPANHA: {
-		validarCriacao: ({ payload }) => {
-			if (payload.tipo !== "AGENTE_ATIVAR_CAMPANHA") throw new createHttpError.BadRequest("Payload não corresponde ao tipo da solicitação.");
-		},
+		validarCriacao: rejectManualAgentRequest,
 		autorizaDecisao: (permissoes) => permissoes.empresa.editar,
 		montarResumo: (payload) => {
 			if (payload.tipo !== "AGENTE_ATIVAR_CAMPANHA") throw new createHttpError.BadRequest("Payload não corresponde ao tipo da solicitação.");
@@ -82,9 +85,7 @@ export const actionApprovalHandlers: Record<TActionApprovalTypeEnum, TActionAppr
 		},
 	},
 	AGENTE_SUBMETER_TEMPLATE: {
-		validarCriacao: ({ payload }) => {
-			if (payload.tipo !== "AGENTE_SUBMETER_TEMPLATE") throw new createHttpError.BadRequest("Payload não corresponde ao tipo da solicitação.");
-		},
+		validarCriacao: rejectManualAgentRequest,
 		autorizaDecisao: (permissoes) => permissoes.empresa.editar,
 		montarResumo: (payload) => {
 			if (payload.tipo !== "AGENTE_SUBMETER_TEMPLATE") throw new createHttpError.BadRequest("Payload não corresponde ao tipo da solicitação.");

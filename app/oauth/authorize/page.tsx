@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { resolveAutonomyPermissionSummary } from "@/lib/access/agent-autonomy";
 import { resolveOauthAuthorizationContext } from "@/lib/access/oauth";
 import { describeAccessScope } from "@/lib/access/scope-catalog";
 import { getCurrentSession } from "@/lib/authentication/session";
@@ -91,7 +92,11 @@ export default async function OauthAuthorizePage({ searchParams }: { searchParam
 	});
 	const eligibleOrganizations = memberships
 		.filter((membership) => membership.permissoes.empresa.editar && membership.organizacao)
-		.map((membership) => ({ id: membership.organizacao.id, nome: membership.organizacao.nome }));
+		.map((membership) => ({
+			id: membership.organizacao.id,
+			nome: membership.organizacao.nome,
+			permissoesAutonomia: resolveAutonomyPermissionSummary(membership.permissoes, "MANAGE"),
+		}));
 
 	// Cliente/redirect inválidos: página de erro, nunca redirect (não sabemos se a URI é do cliente).
 	let authorization: Awaited<ReturnType<typeof resolveOauthAuthorizationContext>>;
@@ -166,6 +171,8 @@ export default async function OauthAuthorizePage({ searchParams }: { searchParam
 			platformScopeDescriptors={platformScopes ? toScopeDescriptors(platformScopes) : null}
 			platformMutationScopeDescriptors={platformMutationScopes ? toScopeDescriptors(platformMutationScopes) : null}
 			organizationScopeDescriptors={toScopeDescriptors(authorization.scopes)}
+			availableOrgMutationScopes={authorization.availableOrgMutationScopes}
+			organizationMutationScopeDescriptors={toScopeDescriptors(authorization.availableOrgMutationScopes)}
 			authorizationParams={{
 				clientId,
 				redirectUri,

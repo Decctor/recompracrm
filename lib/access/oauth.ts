@@ -1,3 +1,5 @@
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
+import type { TAccessScopeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
 import { accessOauthAuthorizationCodes, accessOauthClients, accessPrincipals } from "@/services/drizzle/schema";
 import { sha256 } from "@oslojs/crypto/sha2";
@@ -5,6 +7,13 @@ import { encodeBase32LowerCaseNoPadding, encodeBase64urlNoPadding } from "@osloj
 import dayjs from "dayjs";
 import { and, eq, isNull } from "drizzle-orm";
 import createHttpError from "http-errors";
+import {
+	AGENT_AUTONOMY_OPERATION_ORDER,
+	AGENT_AUTONOMY_OPERATIONS,
+	OAUTH_ORG_OPT_IN_MUTATION_SCOPES,
+	hasAnyAutomaticAutonomy,
+	normalizeAgentAutonomyPolicy,
+} from "./agent-autonomy";
 import { AGENT_MUTATION_ACCESS_SCOPES, AGENT_READ_ACCESS_SCOPES, getDefaultAgentAccessScopes } from "./clients-catalog";
 import { provisionAgentPrincipal, revokePrincipal } from "./credentials";
 import { recordAccessEvent } from "./events";
@@ -125,6 +134,50 @@ export async function registerOauthClient(params: TRegisterOauthClientParams) {
 	return oauthClient;
 }
 
+export function getAvailableOauthOrgMutationScopes(clientAllowedScopes: string[]): TAccessScopeEnum[] {
+	return OAUTH_ORG_OPT_IN_MUTATION_SCOPES.filter((scope) => OAUTH_SUPPORTED_SCOPES.includes(scope) && clientAllowedScopes.includes(scope));
+}
+
+/**
+ * Resolve os scopes de uma autorização OAuth de organização.
+ *
+ * Sem pedido explícito do cliente OAuth, o conjunto base permanece somente leitura
+ * (`AGENT_READ_ACCESS_SCOPES`). Scopes de mutação só entram se o cliente os pediu explicitamente
+ * OU se o usuário os marcou conscientemente na tela de consentimento (`selectedMutationScopes`),
+ * sempre respeitando `OAUTH_SUPPORTED_SCOPES` e o teto da aplicação (`clientAllowedScopes`).
+ * Clientes desconhecidos (`AGENT_MCP`) têm teto somente leitura e falham alto se alguém tentar
+ * adicionar scopes de mutação.
+ */
+export function resolveOauthOrganizationScopes({
+	requestedScope,
+	selectedMutationScopes = [],
+	clientAllowedScopes,
+}: {
+	requestedScope?: string | null;
+	selectedMutationScopes?: string[];
+	clientAllowedScopes: string[];
+}): string[] {
+	const requestedScopes = (requestedScope ?? "")
+		.split(" ")
+		.map((scope) => scope.trim())
+		.filter(Boolean);
+	const allowedScopes = OAUTH_SUPPORTED_SCOPES.filter((scope) => clientAllowedScopes.includes(scope));
+	const baseScopes =
+		requestedScopes.length > 0
+			? requestedScopes.filter((scope) => allowedScopes.includes(scope))
+			: AGENT_READ_ACCESS_SCOPES.filter((scope) => allowedScopes.includes(scope));
+
+	const allowedOptInMutationScopes = new Set<string>(getAvailableOauthOrgMutationScopes(clientAllowedScopes));
+	const invalidMutationScopes = selectedMutationScopes.filter((scope) => !allowedOptInMutationScopes.has(scope));
+	if (invalidMutationScopes.length > 0) {
+		throw new createHttpError.BadRequest(`Permissões de mutação não suportadas por esta aplicação: ${invalidMutationScopes.join(", ")}.`);
+	}
+
+	const scopes = Array.from(new Set([...baseScopes, ...selectedMutationScopes]));
+	if (scopes.length === 0) throw new createHttpError.BadRequest("Nenhum scope solicitado é suportado por esta aplicação.");
+	return scopes;
+}
+
 /**
  * Valida os parâmetros de autorização e resolve os scopes efetivos. Usado tanto pela página de
  * consentimento (para renderizar) quanto pela emissão do código (para não confiar no que a
@@ -134,6 +187,8 @@ type TResolveAuthorizationContextParams = {
 	clientId: string;
 	redirectUri: string;
 	scope?: string | null;
+	// Opt-in explícito de scopes de mutação marcado pelo usuário no consentimento de organização.
+	selectedMutationScopes?: string[];
 	// Consentimento de plataforma (CONTA_PLATAFORMA): scopes fixos de leitura + platform:*.
 	// Quem chama PRECISA ter verificado `user.admin` — este módulo só valida o teto do cliente.
 	platform?: boolean;
@@ -156,35 +211,34 @@ export async function resolveOauthAuthorizationContext(params: TResolveAuthoriza
 	// Modo plataforma ignora o `scope` pedido: o conjunto é fixo (leituras + platform:*) e o
 	// gate é o teto do catálogo — o genérico AGENT_MCP não carrega platform:* e cai aqui.
 	if (params.platform) {
+		if (params.selectedMutationScopes && params.selectedMutationScopes.length > 0) {
+			throw new createHttpError.BadRequest("Permissões de mutação por organização não se aplicam ao acesso geral (plataforma).");
+		}
 		const platformScopes: string[] = [
 			...getDefaultAgentAccessScopes({ isPlatform: true }),
 			...(params.platformMutations ? AGENT_MUTATION_ACCESS_SCOPES : []),
 		];
 		const missingScopes = platformScopes.filter((scope) => !oauthClient.cliente.escoposPermitidos.includes(scope));
 		if (missingScopes.length > 0) throw new createHttpError.BadRequest("Esta aplicação não suporta acesso de plataforma.");
-		return { oauthClient, scopes: platformScopes };
+		return { oauthClient, scopes: platformScopes, availableOrgMutationScopes: [] as TAccessScopeEnum[] };
 	}
 
-	// Interseção pedido ∩ suportado ∩ teto da aplicação. Sem pedido explícito, o padrão de
-	// leitura — o mesmo racional do painel: mutação é opt-in, nunca consequência do silêncio.
-	const requestedScopes = (params.scope ?? "")
-		.split(" ")
-		.map((scope) => scope.trim())
-		.filter(Boolean);
-	const allowedScopes = OAUTH_SUPPORTED_SCOPES.filter((scope) => oauthClient.cliente.escoposPermitidos.includes(scope));
-	const scopes =
-		requestedScopes.length > 0
-			? requestedScopes.filter((scope) => allowedScopes.includes(scope))
-			: AGENT_READ_ACCESS_SCOPES.filter((scope) => allowedScopes.includes(scope));
-	if (scopes.length === 0) throw new createHttpError.BadRequest("Nenhum scope solicitado é suportado por esta aplicação.");
+	const scopes = resolveOauthOrganizationScopes({
+		requestedScope: params.scope,
+		selectedMutationScopes: params.selectedMutationScopes,
+		clientAllowedScopes: oauthClient.cliente.escoposPermitidos,
+	});
+	const availableOrgMutationScopes = getAvailableOauthOrgMutationScopes(oauthClient.cliente.escoposPermitidos);
 
-	return { oauthClient, scopes };
+	return { oauthClient, scopes, availableOrgMutationScopes };
 }
 
 type TIssueAuthorizationCodeParams = {
 	clientId: string;
 	redirectUri: string;
 	scope?: string | null;
+	selectedMutationScopes?: string[];
+	politicaAutonomia?: TAgentAutonomyPolicy | null;
 	codeChallenge: string;
 	resource?: string | null;
 	// Nulo = consentimento de plataforma (CONTA_PLATAFORMA). A rota de aprovação é quem exige
@@ -197,7 +251,23 @@ type TIssueAuthorizationCodeParams = {
 	userAgent?: string | null;
 };
 export async function issueOauthAuthorizationCode(params: TIssueAuthorizationCodeParams) {
-	const { oauthClient, scopes } = await resolveOauthAuthorizationContext({ ...params, platform: params.organizacaoId === null });
+	const isPlatform = params.organizacaoId === null;
+	const { oauthClient, scopes } = await resolveOauthAuthorizationContext({ ...params, platform: isPlatform });
+
+	let persistedAutonomyPolicy: TAgentAutonomyPolicy | null = null;
+	if (isPlatform) {
+		if (hasAnyAutomaticAutonomy(params.politicaAutonomia)) {
+			throw new createHttpError.BadRequest("Conexões de plataforma exigem aprovação humana e não permitem execução automática.");
+		}
+	} else if (params.politicaAutonomia) {
+		const normalized = normalizeAgentAutonomyPolicy(params.politicaAutonomia);
+		for (const operation of AGENT_AUTONOMY_OPERATION_ORDER) {
+			if (normalized[operation] === "EXECUCAO_AUTOMATICA" && !scopes.includes(AGENT_AUTONOMY_OPERATIONS[operation].scope)) {
+				throw new createHttpError.BadRequest(AGENT_AUTONOMY_OPERATIONS[operation].missingScopeMessage);
+			}
+		}
+		persistedAutonomyPolicy = normalized;
+	}
 
 	const codeBytes = new Uint8Array(32);
 	crypto.getRandomValues(codeBytes);
@@ -211,6 +281,7 @@ export async function issueOauthAuthorizationCode(params: TIssueAuthorizationCod
 		redirectUri: params.redirectUri,
 		codeChallenge: params.codeChallenge,
 		scopes,
+		politicaAutonomia: persistedAutonomyPolicy,
 		resource: params.resource ?? null,
 		expiraEm: dayjs().add(AUTHORIZATION_CODE_TTL_MINUTES, "minutes").toDate(),
 	});
@@ -220,7 +291,12 @@ export async function issueOauthAuthorizationCode(params: TIssueAuthorizationCod
 		organizacaoId: params.organizacaoId,
 		enderecoIp: params.enderecoIp,
 		userAgent: params.userAgent,
-		metadados: { oauthClientId: oauthClient.id, usuarioId: params.usuarioId, scopes },
+		metadados: {
+			oauthClientId: oauthClient.id,
+			usuarioId: params.usuarioId,
+			scopes,
+			...(persistedAutonomyPolicy ? { politicaAutonomia: persistedAutonomyPolicy } : {}),
+		},
 	});
 
 	return { code, scopes };
@@ -320,6 +396,7 @@ export async function exchangeOauthAuthorizationCode(params: TExchangeAuthorizat
 		scopes: codeRow.scopes,
 		criadoPorId: codeRow.usuarioId,
 		responsavelUsuarioId: codeRow.usuarioId,
+		politicaAutonomia: codeRow.organizacaoId ? codeRow.politicaAutonomia : null,
 		descricao: "Credencial emitida por consentimento OAuth.",
 	});
 
@@ -340,7 +417,12 @@ export async function exchangeOauthAuthorizationCode(params: TExchangeAuthorizat
 		principalId: provisioned.principal.id,
 		enderecoIp: params.enderecoIp,
 		userAgent: params.userAgent,
-		metadados: { oauthClientId: codeRow.oauthClientId, usuarioId: codeRow.usuarioId, scopes: codeRow.scopes },
+		metadados: {
+			oauthClientId: codeRow.oauthClientId,
+			usuarioId: codeRow.usuarioId,
+			scopes: codeRow.scopes,
+			...(provisioned.principal.politicaAutonomia ? { politicaAutonomia: provisioned.principal.politicaAutonomia } : {}),
+		},
 	});
 
 	return { accessToken: provisioned.token, scopes: codeRow.scopes };

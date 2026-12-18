@@ -1,3 +1,4 @@
+import { normalizeAgentAutonomyPolicy } from "@/lib/access/agent-autonomy";
 import { recordAgentToolCall } from "@/lib/agent-tools/authentication";
 import { findPromptForActor, listPromptsForActor } from "@/lib/agent-tools/prompts";
 import { findToolForActor, listToolsForActor } from "@/lib/agent-tools/registry";
@@ -48,13 +49,30 @@ function buildServerInfo() {
  * resolver os erros que se repetiriam em toda conversa — sobretudo o significado de campo
  * ausente, que decide se o agente inventa um zero ou pergunta.
  */
+function buildMutationAutonomyInstruction(actor: TAgentActorContext): string {
+	const policy = actor.mode === "ORG" ? normalizeAgentAutonomyPolicy(actor.autonomyPolicy) : null;
+	const autoCampaign = policy?.ativarCampanha === "EXECUCAO_AUTOMATICA" && actor.scopes.has("agent:campaigns:activate");
+	const autoTemplate = policy?.submeterTemplate === "EXECUCAO_AUTOMATICA" && actor.scopes.has("agent:message-templates:submit");
+
+	if (autoCampaign && autoTemplate) {
+		return "Criação e atualização de campanhas e templates produzem rascunhos. Nesta conexão, ativação de campanha e envio de template à Meta podem executar automaticamente conforme a política configurada; caso a ferramenta retorne `aprovacaoNecessaria: true`, aguarde a aprovação humana e repita a chamada com o `aprovacaoId` retornado.";
+	}
+	if (autoCampaign) {
+		return "Criação e atualização de campanhas e templates produzem rascunhos. Nesta conexão, ativação de campanha pode executar automaticamente (se retornar `aprovacaoNecessaria: true`, repita com `aprovacaoId` após aprovação humana), enquanto envio de template à Meta exige aprovação humana em duas etapas.";
+	}
+	if (autoTemplate) {
+		return "Criação e atualização de campanhas e templates produzem rascunhos. Nesta conexão, envio de template à Meta pode executar automaticamente (se retornar `aprovacaoNecessaria: true`, repita com `aprovacaoId` após aprovação humana), enquanto ativação de campanha exige aprovação humana em duas etapas.";
+	}
+	return "Criação e atualização de campanhas e templates produzem rascunhos. Ativação de campanha e envio de template à Meta são operações separadas em duas etapas: primeiro solicite a aprovação e, depois da aprovação humana, repita a ferramenta com o `aprovacaoId` retornado.";
+}
+
 function buildInstructions(actor: TAgentActorContext) {
 	const base = [
 		"RecompraCRM é uma plataforma de CRM e retenção para varejo brasileiro. Valores monetários estão em reais (BRL) e as datas voltam em ISO 8601.",
 		"Campo ausente significa 'não disponível', nunca zero: não conclua que um produto está sem estoque, sem preço ou que o faturamento foi zero por causa de um campo que não veio.",
 		"Toda listagem traz `total` e `truncado` — quando `truncado` for verdadeiro, refine os filtros em vez de tratar o que veio como o conjunto completo.",
 		"Ferramentas de mutação exigem `chaveIdempotencia`: reutilize a mesma chave somente ao repetir exatamente a mesma operação após uma falha; use uma nova chave para uma nova intenção.",
-		"Criação e atualização de campanhas e templates produzem rascunhos. Ativação de campanha e envio de template à Meta são operações separadas em duas etapas: primeiro solicite a aprovação e, depois da aprovação humana, repita a ferramenta com o `aprovacaoId` retornado.",
+		buildMutationAutonomyInstruction(actor),
 		"Para cabeçalhos de imagem, use `upload_message_template_media` com `conteudoUrl` apontando para uma imagem pública https: o servidor baixa os bytes e devolve o `conteudoMidiaCaminho` já validado. NÃO converta para base64 uma imagem que já tem URL — gerar base64 é lento e estoura timeout; reserve `conteudoBase64` para arquivos minúsculos (até ~200 KB) que só existem no seu ambiente. Para arquivo local maior, use `create_message_template_media_upload`: ele devolve uma `uploadUrl` NESTE mesmo domínio + token; faça `curl -X PUT -H 'Authorization: Bearer <token>' --data-binary @arquivo <uploadUrl>` e conclua com `complete_message_template_media_upload`. Informe `tamanhoBytes` exato (e `sha256`, se puder): o servidor recusa bytes truncados em vez de aceitar um arquivo corrompido. Caminhos de mídia são opacos; não construa nem altere caminhos manualmente.",
 	];
 	// Orientações de uso por domínio. Ficam aqui, e não nas descrições das ferramentas: descrição

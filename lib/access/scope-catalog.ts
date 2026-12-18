@@ -178,7 +178,7 @@ export const ACCESS_SCOPE_CATALOG: Record<TAccessScopeEnum, TAccessScopeDescript
 	},
 	"agent:campaigns:activate": {
 		label: "Ativar campanhas",
-		description: "Permitir a ativação operacional de campanhas após aprovação.",
+		description: "Permitir a ativação operacional de campanhas, com aprovação humana ou execução automática conforme a política da conexão.",
 		group: "AGENTE_IA",
 	},
 	"agent:message-templates:read": {
@@ -193,7 +193,7 @@ export const ACCESS_SCOPE_CATALOG: Record<TAccessScopeEnum, TAccessScopeDescript
 	},
 	"agent:message-templates:submit": {
 		label: "Submeter templates à Meta",
-		description: "Enviar templates para análise da Meta após aprovação humana.",
+		description: "Enviar templates para análise da Meta, com aprovação humana ou execução automática conforme a política da conexão.",
 		group: "AGENTE_IA",
 	},
 	"agent:message-template-media:write": {

@@ -5,20 +5,66 @@ import {
 	updateCampaign,
 	validateCampaignConfiguration,
 } from "@/app/api/campaigns/route";
+import { evaluateAgentOperationAutonomy, normalizeAgentAutonomyPolicy } from "@/lib/access/agent-autonomy";
+import { recordAccessEvent } from "@/lib/access/events";
+import { describeAgentCampaign, describeAgentMessage } from "@/lib/action-approvals/agent-review";
+import { hashAgentOperationInput } from "@/lib/ai/operations/hash";
 import { assertWhatsappPhoneCanSendCampaigns } from "@/lib/campaigns/dispatch/interruption";
-import { db } from "@/services/drizzle";
-import { campaigns } from "@/services/drizzle/schema";
+import { appRoutes } from "@/lib/navigation/routes";
+import { getOrganizationWhatsappPhones } from "@/lib/whatsapp/organization-phones";
+import { db, type DBTransaction } from "@/services/drizzle";
+import { campaigns, messageTemplates } from "@/services/drizzle/schema";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import z from "zod";
-import { resolveOrganizationScope, resolveResponsibleUser } from "../organization-scope";
+import {
+	consumeAgentMutationApproval,
+	createAgentMutationApproval,
+	recordAutomaticAgentExecution,
+	requireAgentMutationApproval,
+} from "../mutation-approvals";
+import { resolveOrganizationScope, resolveResponsibleUser, resolveResponsibleUserMembership } from "../organization-scope";
 import { AgentMutationControlInputSchema, defineAgentTool } from "../types";
-import { hashAgentOperationInput } from "@/lib/ai/operations/hash";
-import { consumeAgentMutationApproval, createAgentMutationApproval, requireAgentMutationApproval } from "../mutation-approvals";
 
 const OrganizationInputSchema = z.object({
 	organizacaoId: z.string({ invalid_type_error: "Tipo inválido para o id da organização." }).optional().nullable(),
 });
+
+type TCampaignWithSegmentations = typeof campaigns.$inferSelect & { segmentacoes: { id: string }[] };
+
+/**
+ * Hash do que o gestor (ou a política) autorizou ativar. As segmentações vêm de uma leitura relacional
+ * sem ordem garantida: ordená-las evita que a mesma campanha gere hashes diferentes entre duas leituras.
+ */
+function hashCampaignConfiguration(campaign: TCampaignWithSegmentations) {
+	const segmentacoes = [...campaign.segmentacoes].sort((a, b) => a.id.localeCompare(b.id));
+	return hashAgentOperationInput({ campaign: { ...campaign, segmentacoes }, segmentacoes });
+}
+
+/**
+ * Trava a campanha e confere, dentro da transação da ativação, que ela ainda é a que foi validada e
+ * registrada. Sem a trava, uma edição concorrente entre a validação e o UPDATE ativaria uma configuração
+ * diferente da que fica no histórico.
+ */
+async function assertCampaignUnchangedForActivation({
+	tx,
+	campaignId,
+	organizationId,
+	configurationHash,
+}: {
+	tx: DBTransaction;
+	campaignId: string;
+	organizationId: string;
+	configurationHash: string;
+}) {
+	const condition = and(eq(campaigns.id, campaignId), eq(campaigns.organizacaoId, organizationId));
+	const [locked] = await tx.select({ id: campaigns.id }).from(campaigns).where(condition).for("update");
+	if (!locked) throw new createHttpError.NotFound("Campanha não encontrada.");
+	const current = await tx.query.campaigns.findFirst({ where: condition, with: { segmentacoes: true } });
+	if (!current || current.ativo || hashCampaignConfiguration(current) !== configurationHash) {
+		throw new createHttpError.Conflict("A campanha foi alterada durante a ativação. Revise a configuração e tente novamente.");
+	}
+}
 
 export const getCampaignConfigurationTool = defineAgentTool({
 	name: "get_campaign_configuration",
@@ -119,11 +165,16 @@ export const activateCampaignTool = defineAgentTool({
 		campanhaId: z.string({ required_error: "ID da campanha não informado." }),
 		aprovacaoId: z.string({ invalid_type_error: "Tipo inválido para o ID da aprovação." }).optional().nullable(),
 	}),
-	describe: (actor) =>
-		`Solicita aprovação humana para ativar uma campanha ou consome uma aprovação já concedida. Sem \`aprovacaoId\`, apenas cria a solicitação e não ativa nada. ${actor.mode === "PLATAFORMA" ? "`organizacaoId` (id ou slug) escolhe a organização." : ""}`,
+	describe: (actor) => {
+		const isAutomatic = actor.mode === "ORG" && normalizeAgentAutonomyPolicy(actor.autonomyPolicy).ativarCampanha === "EXECUCAO_AUTOMATICA";
+		const base = isAutomatic
+			? "Ativa uma campanha imediatamente quando a política da conexão e as permissões atuais permitem, ou solicita aprovação humana caso contrário. Com `aprovacaoId`, consome uma aprovação já concedida."
+			: "Solicita aprovação humana para ativar uma campanha ou consome uma aprovação já concedida. Sem `aprovacaoId`, apenas cria a solicitação e não ativa nada.";
+		return `${base} ${actor.mode === "PLATAFORMA" ? "`organizacaoId` (id ou slug) escolhe a organização." : ""}`.trim();
+	},
 	execute: async (input, actor) => {
 		const organizationId = await resolveOrganizationScope(actor, input.organizacaoId);
-		const requesterId = await resolveResponsibleUser(actor, organizationId);
+		const responsible = await resolveResponsibleUserMembership(actor, organizationId);
 		const campaign = await db.query.campaigns.findFirst({
 			where: and(eq(campaigns.id, input.campanhaId), eq(campaigns.organizacaoId, organizationId)),
 			with: { segmentacoes: true },
@@ -132,15 +183,116 @@ export const activateCampaignTool = defineAgentTool({
 		if (campaign.ativo) return { ativada: true, campanhaId: campaign.id, mensagem: "A campanha já está ativa." };
 		await validateCampaignConfiguration({ campaign, organizationId });
 		await assertWhatsappPhoneCanSendCampaigns(campaign.whatsappConexaoTelefoneId);
-		const configurationHash = hashAgentOperationInput({ campaign, segmentacoes: campaign.segmentacoes });
-		if (!input.aprovacaoId) {
+		const configurationHash = hashCampaignConfiguration(campaign);
+		const templateFields = { nome: messageTemplates.nome, conteudo: messageTemplates.conteudo };
+		const templateCondition = and(eq(messageTemplates.id, campaign.whatsappTemplateId), eq(messageTemplates.organizacaoId, organizationId));
+
+		const decision = evaluateAgentOperationAutonomy({
+			operation: "ativarCampanha",
+			actorMode: actor.mode,
+			actorOrganizationId: actor.organizationId,
+			targetOrganizationId: organizationId,
+			actorScopes: actor.scopes,
+			autonomyPolicy: actor.autonomyPolicy,
+			responsibleUserPermissions: responsible.permissoes,
+			hasApprovalId: Boolean(input.aprovacaoId),
+		});
+
+		if (decision.mode === "EXECUTE_AUTOMATICALLY") {
+			const [[template], phones] = await Promise.all([
+				db.select(templateFields).from(messageTemplates).where(templateCondition),
+				getOrganizationWhatsappPhones(organizationId),
+			]);
+			if (!template) throw new createHttpError.NotFound("Template da campanha não encontrado.");
+			const templateHash = hashAgentOperationInput(template);
+			const executionRecord = await db.transaction(async (tx) => {
+				await assertCampaignUnchangedForActivation({ tx, campaignId: campaign.id, organizationId, configurationHash });
+				const [lockedTemplate] = await tx.select(templateFields).from(messageTemplates).where(templateCondition).for("share");
+				if (!lockedTemplate || hashAgentOperationInput(lockedTemplate) !== templateHash) {
+					throw new createHttpError.Conflict("O template da campanha foi alterado durante a ativação. Tente novamente.");
+				}
+				const [updated] = await tx
+					.update(campaigns)
+					.set({ ativo: true })
+					.where(and(eq(campaigns.id, campaign.id), eq(campaigns.organizacaoId, organizationId), eq(campaigns.ativo, false)))
+					.returning({ id: campaigns.id });
+				if (!updated) throw new createHttpError.Conflict("A campanha foi alterada durante a ativação.");
+				return recordAutomaticAgentExecution({
+					tx,
+					organizationId,
+					requesterId: responsible.userId,
+					review: {
+						nome: campaign.titulo,
+						telefone: phones.find((phone) => phone.id === campaign.whatsappConexaoTelefoneId)?.numero ?? null,
+						detalhes: { ...describeAgentCampaign(campaign), Template: template.nome },
+						...describeAgentMessage(template.conteudo),
+					},
+					payload: {
+						tipo: "AGENTE_ATIVAR_CAMPANHA",
+						campanhaId: campaign.id,
+						configuracaoHash: configurationHash,
+						templateHash,
+						principalId: actor.principalId,
+					},
+					consumption: { campanhaId: campaign.id },
+				});
+			});
+			await recordAccessEvent({
+				tipo: "EXECUCAO_AUTOMATICA_AGENTE",
+				organizacaoId: organizationId,
+				principalId: actor.principalId,
+				credencialId: actor.credentialId,
+				metadados: {
+					ferramenta: "activate_campaign",
+					operacao: "ativarCampanha",
+					campanhaId: campaign.id,
+					registroAuditoriaId: executionRecord.id,
+					responsavelUsuarioId: responsible.userId,
+				},
+			});
+			return {
+				ativada: true,
+				execucaoAutomatica: true,
+				campanhaId: campaign.id,
+				registroAuditoriaId: executionRecord.id,
+				historico: appRoutes.agentApprovals(),
+			};
+		}
+
+		if (decision.mode === "REQUIRE_HUMAN_APPROVAL") {
+			const [[template], phones] = await Promise.all([
+				db.select(templateFields).from(messageTemplates).where(templateCondition),
+				getOrganizationWhatsappPhones(organizationId),
+			]);
+			if (!template) throw new createHttpError.NotFound("Template da campanha não encontrado.");
 			const request = await createAgentMutationApproval({
 				organizationId,
-				requesterId,
-				payload: { tipo: "AGENTE_ATIVAR_CAMPANHA", campanhaId: campaign.id, configuracaoHash: configurationHash, principalId: actor.principalId },
+				requesterId: responsible.userId,
+				review: {
+					nome: campaign.titulo,
+					telefone: phones.find((phone) => phone.id === campaign.whatsappConexaoTelefoneId)?.numero ?? null,
+					detalhes: { ...describeAgentCampaign(campaign), Template: template.nome },
+					...describeAgentMessage(template.conteudo),
+				},
+				payload: {
+					tipo: "AGENTE_ATIVAR_CAMPANHA",
+					campanhaId: campaign.id,
+					configuracaoHash: configurationHash,
+					templateHash: hashAgentOperationInput(template),
+					principalId: actor.principalId,
+				},
 			});
-			return { ativada: false, aprovacaoNecessaria: true, aprovacaoId: request.id, status: request.status, expiraEm: request.dataExpiracao };
+			return {
+				ativada: false,
+				aprovacaoNecessaria: true,
+				aprovacaoId: request.id,
+				fila: appRoutes.agentApprovals(),
+				status: request.status,
+				expiraEm: request.dataExpiracao,
+				...(decision.reason === "RESPONSAVEL_SEM_PERMISSAO" ? { motivoAprovacao: decision.reason } : {}),
+			};
 		}
+
 		await db.transaction(async (tx) => {
 			const approval = await requireAgentMutationApproval({
 				tx,
@@ -152,6 +304,13 @@ export const activateCampaignTool = defineAgentTool({
 			});
 			if (approval.payload.tipo !== "AGENTE_ATIVAR_CAMPANHA" || approval.payload.campanhaId !== campaign.id) {
 				throw new createHttpError.Forbidden("A aprovação pertence a outra campanha.");
+			}
+			await assertCampaignUnchangedForActivation({ tx, campaignId: campaign.id, organizationId, configurationHash });
+			if (approval.payload.templateHash) {
+				const [template] = await tx.select(templateFields).from(messageTemplates).where(templateCondition).for("share");
+				if (!template || hashAgentOperationInput(template) !== approval.payload.templateHash) {
+					throw new createHttpError.Conflict("O template da campanha mudou. Solicite uma nova aprovação.");
+				}
 			}
 			const [updated] = await tx
 				.update(campaigns)

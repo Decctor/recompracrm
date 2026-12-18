@@ -26,6 +26,7 @@ export const appRoutes = {
 		preparation: () => "/dashboard/operations/preparation",
 	},
 	approvals: () => "/dashboard/approvals",
+	agentApprovals: () => "/dashboard/agent-approvals",
 	purchases: () => "/dashboard/purchases",
 	newPurchase: () => "/dashboard/purchases/new",
 	newPurchaseFromInbound: (inboundId: string) => `/dashboard/purchases/new?inboundId=${encodeURIComponent(inboundId)}`,

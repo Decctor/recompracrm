@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DiscountLimitTypeEnum, StoreCreditApprovalReasonEnum } from "./enums";
+import { AgentExecutionModeEnum, DiscountLimitTypeEnum, StoreCreditApprovalReasonEnum } from "./enums";
 
 /**
  * Payloads das solicitações de aprovação de ação, discriminados por `tipo`.
@@ -60,9 +60,12 @@ export type TVendaFiadoApprovalPayload = z.infer<typeof VendaFiadoApprovalPayloa
 
 export const AgentActivateCampaignApprovalPayloadSchema = z.object({
 	tipo: z.literal("AGENTE_ATIVAR_CAMPANHA"),
+	// Pedidos anteriores à prévia só vinculavam o ID do template.
+	templateHash: z.string({ required_error: "Hash do template não informado.", invalid_type_error: "Hash do template inválido." }).optional(),
 	campanhaId: z.string({ required_error: "ID da campanha não informado." }),
 	configuracaoHash: z.string({ required_error: "Hash da configuração não informado." }),
 	principalId: z.string({ required_error: "ID do principal não informado." }),
+	modoExecucao: AgentExecutionModeEnum.optional(),
 });
 
 export const AgentSubmitTemplateApprovalPayloadSchema = z.object({
@@ -71,6 +74,7 @@ export const AgentSubmitTemplateApprovalPayloadSchema = z.object({
 	telefoneId: z.string({ required_error: "ID do telefone não informado." }),
 	configuracaoHash: z.string({ required_error: "Hash da configuração não informado." }),
 	principalId: z.string({ required_error: "ID do principal não informado." }),
+	modoExecucao: AgentExecutionModeEnum.optional(),
 });
 
 export const ActionApprovalPayloadSchema = z.discriminatedUnion("tipo", [
@@ -82,11 +86,21 @@ export const ActionApprovalPayloadSchema = z.discriminatedUnion("tipo", [
 ]);
 export type TActionApprovalPayload = z.infer<typeof ActionApprovalPayloadSchema>;
 
-/**
- * Resumo denormalizado preenchido na criação — a fila de aprovações renderiza qualquer tipo
- * sem `switch` por payload.
- */
+/** Prévia imutável do pedido do agente, disponível apenas em solicitações novas. */
+const reviewText = z.string({ required_error: "Texto da revisão não informado.", invalid_type_error: "Texto da revisão inválido." });
+const AgentReviewSchema = z.object({
+	conexao: reviewText,
+	nome: reviewText,
+	telefone: reviewText.nullable(),
+	detalhes: z.record(reviewText, reviewText, { required_error: "Detalhes não informados.", invalid_type_error: "Detalhes inválidos." }),
+	mensagem: reviewText.nullable(),
+	botoes: z.array(reviewText, { required_error: "Botões não informados.", invalid_type_error: "Botões inválidos." }),
+	modoExecucao: AgentExecutionModeEnum.optional(),
+});
+export type TAgentReview = z.infer<typeof AgentReviewSchema>;
+
 export const ActionApprovalSummarySchema = z.object({
+	agente: AgentReviewSchema.optional(),
 	titulo: z.string({ required_error: "Título do resumo não informado.", invalid_type_error: "Tipo não válido para o título do resumo." }),
 	descricao: z.string({ required_error: "Descrição do resumo não informada.", invalid_type_error: "Tipo não válido para a descrição do resumo." }),
 	valorPrincipal: z.number({ invalid_type_error: "Tipo não válido para o valor principal do resumo." }).nullable(),

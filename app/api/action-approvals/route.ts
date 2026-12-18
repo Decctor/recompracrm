@@ -1,12 +1,12 @@
 import { appApiHandler } from "@/lib/app-api";
-import { getActionApprovalExpirationDate, getActionApprovalHandler } from "@/lib/action-approvals";
+import { AGENT_APPROVAL_TYPES, getActionApprovalExpirationDate, getActionApprovalHandler } from "@/lib/action-approvals";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { ActionApprovalPayloadSchema } from "@/schemas/action-approvals";
 import { ActionApprovalStatusEnum, ActionApprovalTypeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
 import { actionApprovalRequests, users } from "@/services/drizzle/schema";
-import { and, eq, exists, gte, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, exists, gte, ilike, inArray, isNull, lte, lt, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
@@ -80,7 +80,17 @@ export type TCreateActionApprovalOutput = Awaited<ReturnType<typeof createAction
 const GetActionApprovalsInputSchema = z.object({
 	id: z.string({ invalid_type_error: "Tipo não válido para o ID da solicitação." }).optional().nullable(),
 	status: ActionApprovalStatusEnum.optional().nullable(),
-	scope: z.enum(["QUEUE", "HISTORY"]).optional().default("QUEUE"),
+	scope: z.enum(["QUEUE", "HISTORY", "AGENT_COUNT"]).optional().default("QUEUE"),
+	agents: z
+		.string({ invalid_type_error: "Filtro de agentes inválido." })
+		.nullish()
+		.transform((value) => value === "true"),
+	tipo: ActionApprovalTypeEnum.nullish(),
+	page: z
+		.string({ invalid_type_error: "Página inválida." })
+		.nullish()
+		.transform((value) => (value ? Number(value) : 1))
+		.pipe(z.number().int().min(1).max(100000)),
 	search: z
 		.string()
 		.optional()
@@ -101,6 +111,23 @@ export type TGetActionApprovalsInput = z.infer<typeof GetActionApprovalsInputSch
 
 async function getActionApprovals({ input, session }: { input: TGetActionApprovalsInput; session: TAuthUserSession }) {
 	const orgId = session.membership!.organizacao.id;
+	const permissions = session.membership!.permissoes;
+	if ((input.agents || input.scope === "AGENT_COUNT") && !permissions.empresa.editar) {
+		throw new createHttpError.Forbidden("Você não tem permissão para revisar solicitações de agentes.");
+	}
+	if (input.scope === "AGENT_COUNT") {
+		const fields = actionApprovalRequests;
+		const total = await db.$count(
+			fields,
+			and(
+				eq(fields.organizacaoId, orgId),
+				inArray(fields.tipo, AGENT_APPROVAL_TYPES),
+				eq(fields.status, "PENDENTE"),
+				or(isNull(fields.dataExpiracao), gte(fields.dataExpiracao, new Date())),
+			),
+		);
+		return { data: { byId: null, default: null, total }, message: "Contagem de solicitações pendentes." };
+	}
 	await expireStaleActionApprovals(orgId);
 
 	if (input.id) {
@@ -112,14 +139,16 @@ async function getActionApprovals({ input, session }: { input: TGetActionApprova
 				decididaPor: { columns: { id: true, nome: true } },
 			},
 		});
-		if (!request) throw new createHttpError.NotFound("Solicitação de aprovação não encontrada.");
+		if (!request || (request.tipo.startsWith("AGENTE_") && !permissions.empresa.editar)) {
+			throw new createHttpError.NotFound("Solicitação de aprovação não encontrada.");
+		}
 		return { data: { byId: request, default: null }, message: "Solicitação encontrada." };
 	}
 
-	// Fila: quem não pode decidir nenhum tipo vê somente as próprias solicitações.
-	const canDecideAny = Object.values(ActionApprovalTypeEnum.Values).some((tipo) =>
-		getActionApprovalHandler(tipo).autorizaDecisao(session.membership!.permissoes),
-	);
+	const types = ActionApprovalTypeEnum.options.filter((type) => AGENT_APPROVAL_TYPES.includes(type) === input.agents);
+	const allowedTypes = types.filter((type) => getActionApprovalHandler(type).autorizaDecisao(permissions));
+	const history = input.scope === "HISTORY";
+	const limit = input.agents ? 20 : history ? 100 : 50;
 	const status = input.status ?? "PENDENTE";
 	const solicitante = alias(users, "action_approval_solicitante_search");
 	const decisor = alias(users, "action_approval_decisor_search");
@@ -128,10 +157,15 @@ async function getActionApprovals({ input, session }: { input: TGetActionApprova
 		where: (fields) => {
 			const filters = [
 				eq(fields.organizacaoId, orgId),
-				input.scope === "HISTORY" ? ne(fields.status, "PENDENTE") : eq(fields.status, status),
+				inArray(fields.tipo, types),
+				or(inArray(fields.tipo, allowedTypes), eq(fields.solicitanteId, session.user.id)),
+				history ? ne(fields.status, "PENDENTE") : eq(fields.status, status),
+				input.tipo ? eq(fields.tipo, input.tipo) : undefined,
+				history && input.status ? eq(fields.status, input.status) : undefined,
 				...(searchPattern
 					? [
 							or(
+								ilike(fields.id, searchPattern),
 								ilike(fields.tipo, searchPattern),
 								sql`${fields.status}::text ILIKE ${searchPattern}`,
 								sql`${fields.resumo}::text ILIKE ${searchPattern}`,
@@ -153,7 +187,6 @@ async function getActionApprovals({ input, session }: { input: TGetActionApprova
 					: []),
 				...(input.periodAfter ? [gte(fields.dataInsercao, input.periodAfter)] : []),
 				...(input.periodBefore ? [lte(fields.dataInsercao, input.periodBefore)] : []),
-				...(canDecideAny ? [] : [eq(fields.solicitanteId, session.user.id)]),
 			];
 			return and(...filters);
 		},
@@ -162,11 +195,13 @@ async function getActionApprovals({ input, session }: { input: TGetActionApprova
 			solicitanteDispositivo: { columns: { id: true, nome: true } },
 			decididaPor: { columns: { id: true, nome: true } },
 		},
-		orderBy: (fields, { desc }) => [desc(fields.dataInsercao)],
-		limit: input.scope === "HISTORY" ? 100 : 50,
+		orderBy: (fields, { asc, desc }) =>
+			input.agents && !history ? [asc(fields.dataExpiracao), asc(fields.id)] : [desc(fields.dataInsercao), desc(fields.id)],
+		limit: limit + 1,
+		offset: (input.page - 1) * limit,
 	});
 
-	return { data: { byId: null, default: requests }, message: "Solicitações encontradas." };
+	return { data: { byId: null, default: requests.slice(0, limit), hasMore: requests.length > limit }, message: "Solicitações encontradas." };
 }
 export type TGetActionApprovalsOutput = Awaited<ReturnType<typeof getActionApprovals>>;
 
@@ -189,6 +224,9 @@ async function getActionApprovalsRoute(request: NextRequest) {
 		id: searchParams.get("id"),
 		status: searchParams.get("status"),
 		scope: searchParams.get("scope") ?? undefined,
+		agents: searchParams.get("agents"),
+		tipo: searchParams.get("tipo"),
+		page: searchParams.get("page"),
 		search: searchParams.get("search"),
 		periodAfter: searchParams.get("periodAfter"),
 		periodBefore: searchParams.get("periodBefore"),

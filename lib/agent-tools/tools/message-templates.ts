@@ -1,3 +1,4 @@
+import { createMessageTemplatePhone, syncMessageTemplatePhone } from "@/app/api/message-templates/phones/route";
 import {
 	CreateMessageTemplateInputSchema,
 	UpdateMessageTemplateInputSchema,
@@ -5,18 +6,26 @@ import {
 	getMessageTemplates,
 	updateMessageTemplate,
 } from "@/app/api/message-templates/route";
+import { evaluateAgentOperationAutonomy, normalizeAgentAutonomyPolicy } from "@/lib/access/agent-autonomy";
+import { recordAccessEvent } from "@/lib/access/events";
+import { describeAgentMessage } from "@/lib/action-approvals/agent-review";
+import { hashAgentOperationInput } from "@/lib/ai/operations/hash";
+import { validateAgentTemplateMedia } from "@/lib/message-templates/agent-media";
+import { appRoutes } from "@/lib/navigation/routes";
+import { getOrganizationWhatsappPhones } from "@/lib/whatsapp/organization-phones";
 import { db } from "@/services/drizzle";
 import { messageTemplates } from "@/services/drizzle/schema";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
-import { validateAgentTemplateMedia } from "@/lib/message-templates/agent-media";
 import z from "zod";
-import { resolveOrganizationScope, resolveResponsibleUser } from "../organization-scope";
+import {
+	consumeAgentMutationApproval,
+	createAgentMutationApproval,
+	recordAutomaticAgentExecution,
+	requireAgentMutationApproval,
+} from "../mutation-approvals";
+import { resolveOrganizationScope, resolveResponsibleUser, resolveResponsibleUserMembership } from "../organization-scope";
 import { AgentMutationControlInputSchema, defineAgentTool } from "../types";
-import { createMessageTemplatePhone, syncMessageTemplatePhone } from "@/app/api/message-templates/phones/route";
-import { getOrganizationWhatsappPhones } from "@/lib/whatsapp/organization-phones";
-import { hashAgentOperationInput } from "@/lib/ai/operations/hash";
-import { consumeAgentMutationApproval, createAgentMutationApproval, requireAgentMutationApproval } from "../mutation-approvals";
 
 const OrganizationInputSchema = z.object({
 	organizacaoId: z.string({ invalid_type_error: "Tipo inválido para o id da organização." }).optional().nullable(),
@@ -184,11 +193,16 @@ export const submitMessageTemplateForApprovalTool = defineAgentTool({
 		telefoneId: z.string({ required_error: "ID do telefone não informado." }),
 		aprovacaoId: z.string({ invalid_type_error: "Tipo inválido para o ID da aprovação." }).optional().nullable(),
 	}),
-	describe: (actor) =>
-		`Solicita aprovação humana ou, com \`aprovacaoId\` já aprovado, submete um template a um telefone/WABA da Meta. A submissão inicia análise; não significa aprovação. ${actor.mode === "PLATAFORMA" ? "`organizacaoId` (id ou slug) escolhe a organização." : ""}`,
+	describe: (actor) => {
+		const isAutomatic = actor.mode === "ORG" && normalizeAgentAutonomyPolicy(actor.autonomyPolicy).submeterTemplate === "EXECUCAO_AUTOMATICA";
+		const base = isAutomatic
+			? "Submete um template a um telefone/WABA da Meta imediatamente quando a política da conexão e as permissões atuais permitem, ou solicita aprovação humana caso contrário. Com `aprovacaoId`, consome uma aprovação já concedida. A submissão inicia análise; não significa aprovação."
+			: "Solicita aprovação humana ou, com `aprovacaoId` já aprovado, submete um template a um telefone/WABA da Meta. A submissão inicia análise; não significa aprovação.";
+		return `${base} ${actor.mode === "PLATAFORMA" ? "`organizacaoId` (id ou slug) escolhe a organização." : ""}`.trim();
+	},
 	execute: async (input, actor) => {
 		const organizationId = await resolveOrganizationScope(actor, input.organizacaoId);
-		const requesterId = await resolveResponsibleUser(actor, organizationId);
+		const responsible = await resolveResponsibleUserMembership(actor, organizationId);
 		const template = await db.query.messageTemplates.findFirst({
 			where: and(eq(messageTemplates.id, input.messageTemplateId), eq(messageTemplates.organizacaoId, organizationId)),
 		});
@@ -207,10 +221,79 @@ export const submitMessageTemplateForApprovalTool = defineAgentTool({
 			conteudo: template.conteudo,
 			telefoneId: input.telefoneId,
 		});
-		if (!input.aprovacaoId) {
+
+		const decision = evaluateAgentOperationAutonomy({
+			operation: "submeterTemplate",
+			actorMode: actor.mode,
+			actorOrganizationId: actor.organizationId,
+			targetOrganizationId: organizationId,
+			actorScopes: actor.scopes,
+			autonomyPolicy: actor.autonomyPolicy,
+			responsibleUserPermissions: responsible.permissoes,
+			hasApprovalId: Boolean(input.aprovacaoId),
+		});
+
+		if (decision.mode === "EXECUTE_AUTOMATICALLY") {
+			const phone = (await getOrganizationWhatsappPhones(organizationId)).find((item) => item.id === input.telefoneId);
+			if (!phone) throw new createHttpError.NotFound("Telefone não encontrado.");
+			const result = await createMessageTemplatePhone({
+				input: { messageTemplateId: template.id, telefoneId: input.telefoneId },
+				organizationId,
+			});
+			const executionRecord = await recordAutomaticAgentExecution({
+				organizationId,
+				requesterId: responsible.userId,
+				review: {
+					nome: template.nome,
+					telefone: phone.numero,
+					detalhes: { Categoria: template.categoria, Idioma: template.linguagem },
+					...describeAgentMessage(template.conteudo),
+				},
+				payload: {
+					tipo: "AGENTE_SUBMETER_TEMPLATE",
+					messageTemplateId: template.id,
+					telefoneId: input.telefoneId,
+					configuracaoHash: configurationHash,
+					principalId: actor.principalId,
+				},
+				consumption: { messageTemplateId: template.id },
+			});
+			await recordAccessEvent({
+				tipo: "EXECUCAO_AUTOMATICA_AGENTE",
+				organizacaoId: organizationId,
+				principalId: actor.principalId,
+				credencialId: actor.credentialId,
+				metadados: {
+					ferramenta: "submit_message_template_for_approval",
+					operacao: "submeterTemplate",
+					messageTemplateId: template.id,
+					telefoneId: input.telefoneId,
+					registroAuditoriaId: executionRecord.id,
+					responsavelUsuarioId: responsible.userId,
+				},
+			});
+			return {
+				submetido: true,
+				execucaoAutomatica: true,
+				analiseMeta: "PENDENTE",
+				registroAuditoriaId: executionRecord.id,
+				historico: appRoutes.agentApprovals(),
+				...result,
+			};
+		}
+
+		if (decision.mode === "REQUIRE_HUMAN_APPROVAL") {
+			const phone = (await getOrganizationWhatsappPhones(organizationId)).find((item) => item.id === input.telefoneId);
+			if (!phone) throw new createHttpError.NotFound("Telefone não encontrado.");
 			const request = await createAgentMutationApproval({
 				organizationId,
-				requesterId,
+				requesterId: responsible.userId,
+				review: {
+					nome: template.nome,
+					telefone: phone.numero,
+					detalhes: { Categoria: template.categoria, Idioma: template.linguagem },
+					...describeAgentMessage(template.conteudo),
+				},
 				payload: {
 					tipo: "AGENTE_SUBMETER_TEMPLATE",
 					messageTemplateId: template.id,
@@ -219,8 +302,17 @@ export const submitMessageTemplateForApprovalTool = defineAgentTool({
 					principalId: actor.principalId,
 				},
 			});
-			return { submetido: false, aprovacaoNecessaria: true, aprovacaoId: request.id, status: request.status, expiraEm: request.dataExpiracao };
+			return {
+				submetido: false,
+				aprovacaoNecessaria: true,
+				aprovacaoId: request.id,
+				fila: appRoutes.agentApprovals(),
+				status: request.status,
+				expiraEm: request.dataExpiracao,
+				...(decision.reason === "RESPONSAVEL_SEM_PERMISSAO" ? { motivoAprovacao: decision.reason } : {}),
+			};
 		}
+
 		const approval = await db.transaction((tx) =>
 			requireAgentMutationApproval({
 				tx,

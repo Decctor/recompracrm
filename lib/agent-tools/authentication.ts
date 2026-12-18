@@ -50,6 +50,7 @@ export async function authenticateAgentRequest(request: NextRequest): Promise<TA
 			clientCode: credential.clientCode,
 			organizationId: null,
 			responsibleUserId: credential.responsibleUserId,
+			autonomyPolicy: credential.autonomyPolicy,
 			scopes: credential.scopes,
 		};
 	}
@@ -68,6 +69,7 @@ export async function authenticateAgentRequest(request: NextRequest): Promise<TA
 		clientCode: credential.clientCode,
 		organizationId: credential.organizationId,
 		responsibleUserId: credential.responsibleUserId,
+		autonomyPolicy: credential.autonomyPolicy,
 		scopes: credential.scopes,
 	};
 }

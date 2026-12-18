@@ -1,5 +1,5 @@
 import { getActionApprovalExpirationDate, getActionApprovalHandler, isActionApprovalExpired } from "@/lib/action-approvals";
-import type { TActionApprovalPayload } from "@/schemas/action-approvals";
+import type { TActionApprovalPayload, TAgentReview } from "@/schemas/action-approvals";
 import { db, type DBTransaction } from "@/services/drizzle";
 import { actionApprovalRequests } from "@/services/drizzle/schema";
 import { and, eq } from "drizzle-orm";
@@ -9,26 +9,101 @@ export async function createAgentMutationApproval({
 	organizationId,
 	requesterId,
 	payload,
+	review,
 }: {
 	organizationId: string;
 	requesterId: string;
-	payload: Exclude<TActionApprovalPayload, { tipo: "VENDA_DESCONTO" }>;
+	payload: Extract<TActionApprovalPayload, { principalId: string }>;
+	review: Omit<TAgentReview, "conexao">;
 }) {
 	const handler = getActionApprovalHandler(payload.tipo);
+	const principal = await db.query.accessPrincipals.findFirst({
+		where: (fields, { and, eq, or, isNull }) =>
+			and(eq(fields.id, payload.principalId), or(eq(fields.organizacaoId, organizationId), isNull(fields.organizacaoId))),
+		columns: { nome: true },
+	});
+	if (!principal) throw new createHttpError.Forbidden("Conexão MCP não encontrada.");
 	const [request] = await db
 		.insert(actionApprovalRequests)
 		.values({
 			organizacaoId: organizationId,
 			tipo: payload.tipo,
 			status: "PENDENTE",
-			payload,
-			resumo: handler.montarResumo(payload),
+			payload: { ...payload, modoExecucao: "APROVACAO_HUMANA" },
+			resumo: { ...handler.montarResumo(payload), agente: { ...review, conexao: principal.nome, modoExecucao: "APROVACAO_HUMANA" } },
 			solicitanteId: requesterId,
 			dataExpiracao: getActionApprovalExpirationDate(),
 		})
 		.returning();
 	if (!request) throw new createHttpError.InternalServerError("Não foi possível criar a solicitação de aprovação.");
 	return request;
+}
+
+/**
+ * Registra no histórico da fila (`action_approval_requests`) uma execução automática feita
+ * conforme a política de autonomia da conexão MCP. Nunca atribui `decididaPorId`, `metodoDecisao`
+ * ou `dataDecisao` — não houve decisão humana individual.
+ */
+export async function recordAutomaticAgentExecution({
+	tx,
+	organizationId,
+	requesterId,
+	payload,
+	review,
+	consumption,
+}: {
+	tx?: DBTransaction;
+	organizationId: string;
+	requesterId: string;
+	payload: Extract<TActionApprovalPayload, { principalId: string }>;
+	review: Omit<TAgentReview, "conexao" | "modoExecucao">;
+	consumption: { campanhaId?: string; messageTemplateId?: string };
+}) {
+	const executor = tx ?? db;
+	const principal = await executor.query.accessPrincipals.findFirst({
+		where: (fields, { and: whereAnd, eq: whereEq }) =>
+			whereAnd(whereEq(fields.id, payload.principalId), whereEq(fields.organizacaoId, organizationId)),
+		columns: { nome: true },
+	});
+	if (!principal) throw new createHttpError.Forbidden("Conexão MCP não encontrada para esta organização.");
+
+	const now = new Date();
+	const summaryBase =
+		payload.tipo === "AGENTE_ATIVAR_CAMPANHA"
+			? {
+					titulo: "Campanha ativada automaticamente pelo agente",
+					descricao: `Ativação automática da campanha ${payload.campanhaId} pela política de autonomia da conexão MCP.`,
+					valorPrincipal: null,
+				}
+			: {
+					titulo: "Template submetido automaticamente à Meta",
+					descricao: `Envio automático do template ${payload.messageTemplateId} para análise da Meta pela política de autonomia da conexão MCP.`,
+					valorPrincipal: null,
+				};
+
+	const [record] = await executor
+		.insert(actionApprovalRequests)
+		.values({
+			organizacaoId: organizationId,
+			tipo: payload.tipo,
+			status: "CONSUMIDA",
+			payload: { ...payload, modoExecucao: "AUTOMATICA" },
+			resumo: {
+				...summaryBase,
+				agente: { ...review, conexao: principal.nome, modoExecucao: "AUTOMATICA" },
+			},
+			solicitanteId: requesterId,
+			decididaPorId: null,
+			metodoDecisao: null,
+			motivoDecisao: null,
+			dataDecisao: null,
+			dataExpiracao: null,
+			dataConsumo: now,
+			consumo: consumption,
+		})
+		.returning();
+	if (!record) throw new createHttpError.InternalServerError("Não foi possível registrar a execução automática do agente.");
+	return record;
 }
 
 export async function requireAgentMutationApproval({

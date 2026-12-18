@@ -1,3 +1,4 @@
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
 import type { TAccessScopeEnum } from "@/schemas/enums";
 import z from "zod";
 
@@ -26,6 +27,8 @@ export type TAgentActorContext = {
 	organizationId: string | null;
 	/** Usuário configurado por um administrador para assumir `autorId` nas mutações MCP. */
 	responsibleUserId: string | null;
+	/** Política de autonomia efetiva da conexão (derivada do principal no banco; ausente/plataforma = supervisionada). */
+	autonomyPolicy?: TAgentAutonomyPolicy;
 	scopes: ReadonlySet<string>;
 };
 

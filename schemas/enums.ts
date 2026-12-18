@@ -1107,6 +1107,15 @@ export type TAccessPrincipalStatusEnum = z.infer<typeof AccessPrincipalStatusEnu
 export const AccessCredentialTypeEnum = z.enum(["TOKEN_DISPOSITIVO", "CHAVE_API"]);
 export type TAccessCredentialTypeEnum = z.infer<typeof AccessCredentialTypeEnum>;
 
+// Política de autonomia operacional de uma conexão MCP: cada operação sensível escolhe
+// explicitamente entre exigir aprovação humana ou executar automaticamente.
+export const AgentAutonomyModeEnum = z.enum(["EXIGIR_APROVACAO", "EXECUCAO_AUTOMATICA"]);
+export type TAgentAutonomyModeEnum = z.infer<typeof AgentAutonomyModeEnum>;
+
+// Modo de execução registrado no histórico da fila de aprovações de agentes (auditoria).
+export const AgentExecutionModeEnum = z.enum(["APROVACAO_HUMANA", "AUTOMATICA"]);
+export type TAgentExecutionModeEnum = z.infer<typeof AgentExecutionModeEnum>;
+
 // Scopes existentes na plataforma. Correspondência sempre por igualdade exata — sem wildcards (§9.4 do plano).
 // Prefixo "desktop-agent:" (e não "agent:") de propósito: "agent" puro fica reservado para um
 // eventual agente de IA/MCP da plataforma.
@@ -1210,6 +1219,8 @@ export const AccessEventTypeEnum = z.enum([
 	"CHAMADA_POI_LEGADO",
 	"CHAMADA_AGENTE",
 	"MUTACOES_AGENTE_CONFIGURADAS",
+	"POLITICA_AUTONOMIA_ATUALIZADA",
+	"EXECUCAO_AUTOMATICA_AGENTE",
 	"OPERACAO_AGENTE",
 	// Fluxo OAuth das conexões MCP (registro dinâmico + authorization code).
 	"OAUTH_CLIENTE_REGISTRADO",

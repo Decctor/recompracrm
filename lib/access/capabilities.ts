@@ -18,6 +18,7 @@ export const dashboardCapabilities = {
 	orders: "orders",
 	preparation: "preparation",
 	approvals: "approvals",
+	agentApprovals: "agentApprovals",
 	serviceAccounts: "serviceAccounts",
 	purchases: "purchases",
 	production: "production",
@@ -92,6 +93,8 @@ export function canAccessDashboardCapability(capability: TDashboardCapability, c
 			return erp && permissions.vendas.visualizar;
 		case "approvals":
 			return erp && resolveDiscountAuthority(permissions).aprovar;
+		case "agentApprovals":
+			return permissions.empresa.editar;
 		case "serviceAccounts":
 			// Operar contas é vender: abrir, lançar, receber e fechar exigem vendas.criar nas rotas de /api/tabs.
 			return erp && permissions.vendas.criar && organization.configuracao.preferencias.contasAtendimento?.habilitado === true;

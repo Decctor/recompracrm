@@ -9,6 +9,7 @@ import type { TDashboardCapability } from "@/lib/access/capabilities";
 import { StoreCreditOverdueSidebarBadge } from "@/components/Finances/StoreCreditOverdueSidebarBadge";
 import { FiscalPendingSidebarBadge } from "@/components/Fiscal/FiscalPendingSidebarBadge";
 import { SalesOrdersPendingSidebarBadge } from "@/components/Sales/SalesOrdersPendingSidebarBadge";
+import { AgentApprovalsBadge } from "@/components/ActionApprovals/AgentApprovalsBadge";
 import { filterNavigationItems } from "@/lib/access/navigation";
 import {
 	ArrowRightLeft,
@@ -45,6 +46,7 @@ import {
 	ReceiptText,
 	ScanBarcode,
 	Settings2,
+	Shield,
 	ShoppingCart,
 	Store,
 	Target,
@@ -99,6 +101,14 @@ export const AppSidebarConfig: TSidebarConfigItemWithAccess[] = [
 				title: "Dashboard",
 				url: appRoutes.dashboard(),
 				icon: <Home className="size-4" />,
+				items: null,
+			},
+			{
+				id: "agent-approvals",
+				capability: "agentApprovals",
+				title: "Aprovações de agentes",
+				url: appRoutes.agentApprovals(),
+				icon: <Shield className="size-4" />,
 				items: null,
 			},
 		],
@@ -614,7 +624,9 @@ export function filterSidebarConfig(config: TSidebarConfigItemWithAccess[], cont
 	return config
 		.map((group) => ({
 			group: group.group,
-			items: filterNavigationItems(group.items, context).filter((item) => item.url !== null || (item.items?.length ?? 0) > 0),
+			items: filterNavigationItems(group.items, context)
+				.filter((item) => item.url !== null || (item.items?.length ?? 0) > 0)
+				.map((item) => item.id === "agent-approvals" ? { ...item, badge: <AgentApprovalsBadge orgId={context.organization.id} /> } : item),
 		}))
 		.filter((group) => group.items.length > 0);
 }

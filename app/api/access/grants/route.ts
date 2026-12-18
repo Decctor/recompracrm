@@ -1,10 +1,11 @@
+import { normalizeAgentAutonomyPolicy, sanitizeAutonomyPolicyOnScopeRevocation } from "@/lib/access/agent-autonomy";
 import { getRequestClientInfo, recordAccessEvent } from "@/lib/access/events";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { AccessScopeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
 import { accessGrants, accessPrincipals } from "@/services/drizzle/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -40,6 +41,9 @@ async function updateAccessGrant({ input, organizacaoId, concedidoPorId, enderec
 
 	if (input.acao === "CONCEDER") {
 		if (principal.status !== "ATIVO" || principal.dataRevogacao) throw new createHttpError.BadRequest("Dispositivo revogado ou inativo.");
+		if (input.scope.startsWith("platform:")) {
+			throw new createHttpError.BadRequest("Permissões de plataforma não podem ser concedidas a conexões de organização.");
+		}
 		// O teto do cliente continua valendo depois do enrollment.
 		if (!principal.cliente.escoposPermitidos.includes(input.scope)) {
 			throw new createHttpError.BadRequest("Permissão fora do teto da aplicação cliente deste dispositivo.");
@@ -65,12 +69,35 @@ async function updateAccessGrant({ input, organizacaoId, concedidoPorId, enderec
 		return { data: { principalId: principal.id, scope: input.scope }, message: "Permissão concedida com sucesso." };
 	}
 
-	const grant = await db.query.accessGrants.findFirst({
-		where: and(eq(accessGrants.principalId, principal.id), eq(accessGrants.scope, input.scope)),
-	});
-	if (!grant || grant.dataRevogacao) throw new createHttpError.BadRequest("Permissão já revogada ou nunca concedida a este dispositivo.");
+	// A linha do principal fica travada enquanto a política é recalculada: o PATCH da política
+	// (/api/access/principals) trava a mesma linha, então nenhum dos dois grava sobre um estado
+	// lido antes do outro — uma autonomia rebaixada aqui não volta por uma escrita concorrente.
+	const { previousAutonomyPolicy, nextPolicy, autonomyDowngraded } = await db.transaction(async (tx) => {
+		const [locked] = await tx
+			.select({ politicaAutonomia: accessPrincipals.politicaAutonomia })
+			.from(accessPrincipals)
+			.where(eq(accessPrincipals.id, principal.id))
+			.for("update");
+		if (!locked) throw new createHttpError.NotFound("Dispositivo não encontrado.");
 
-	await db.update(accessGrants).set({ dataRevogacao: new Date() }).where(eq(accessGrants.id, grant.id));
+		const [revoked] = await tx
+			.update(accessGrants)
+			.set({ dataRevogacao: new Date() })
+			.where(and(eq(accessGrants.principalId, principal.id), eq(accessGrants.scope, input.scope), isNull(accessGrants.dataRevogacao)))
+			.returning({ id: accessGrants.id });
+		if (!revoked) throw new createHttpError.BadRequest("Permissão já revogada ou nunca concedida a este dispositivo.");
+
+		const previous = normalizeAgentAutonomyPolicy(locked.politicaAutonomia);
+		const sanitized = sanitizeAutonomyPolicyOnScopeRevocation(previous, input.scope);
+		const downgraded = sanitized.changed && principal.tipo === "CONTA_SERVICO";
+		if (downgraded) {
+			await tx
+				.update(accessPrincipals)
+				.set({ politicaAutonomia: sanitized.nextPolicy, dataAtualizacao: new Date() })
+				.where(eq(accessPrincipals.id, principal.id));
+		}
+		return { previousAutonomyPolicy: previous, nextPolicy: sanitized.nextPolicy, autonomyDowngraded: downgraded };
+	});
 
 	await recordAccessEvent({
 		tipo: "SCOPE_REMOVIDO",
@@ -80,6 +107,22 @@ async function updateAccessGrant({ input, organizacaoId, concedidoPorId, enderec
 		userAgent,
 		metadados: { scope: input.scope },
 	});
+	if (autonomyDowngraded) {
+		await recordAccessEvent({
+			tipo: "POLITICA_AUTONOMIA_ATUALIZADA",
+			organizacaoId,
+			principalId: principal.id,
+			enderecoIp,
+			userAgent,
+			metadados: {
+				alteradaPorUsuarioId: concedidoPorId,
+				motivo: "SCOPE_REVOGADO",
+				scopeRevogado: input.scope,
+				anterior: previousAutonomyPolicy,
+				nova: nextPolicy,
+			},
+		});
+	}
 	return { data: { principalId: principal.id, scope: input.scope }, message: "Permissão revogada com sucesso." };
 }
 export type TUpdateAccessGrantOutput = Awaited<ReturnType<typeof updateAccessGrant>>;

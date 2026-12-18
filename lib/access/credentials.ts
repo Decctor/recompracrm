@@ -1,8 +1,10 @@
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
 import { db } from "@/services/drizzle";
 import { accessClients, accessCredentials, accessGrants, accessPrincipals } from "@/services/drizzle/schema";
 import dayjs from "dayjs";
 import { and, eq, isNull } from "drizzle-orm";
 import createHttpError from "http-errors";
+import { AGENT_AUTONOMY_OPERATION_ORDER, AGENT_AUTONOMY_OPERATIONS, hasAnyAutomaticAutonomy, normalizeAgentAutonomyPolicy } from "./agent-autonomy";
 import { recordAccessEvent } from "./events";
 import { generateAccessCredentialToken } from "./tokens";
 
@@ -157,6 +159,7 @@ type TProvisionAgentPrincipalParams = {
 	scopes: string[];
 	criadoPorId?: string | null;
 	responsavelUsuarioId?: string | null;
+	politicaAutonomia?: TAgentAutonomyPolicy | null;
 	descricao?: string | null;
 };
 
@@ -186,6 +189,25 @@ export async function provisionAgentPrincipal(params: TProvisionAgentPrincipalPa
 
 	const tipo = params.organizacaoId ? ("CONTA_SERVICO" as const) : ("CONTA_PLATAFORMA" as const);
 
+	if (tipo !== "CONTA_PLATAFORMA" && params.scopes.some((scope) => scope.startsWith("platform:"))) {
+		throw new createHttpError.BadRequest("Permissões de plataforma não podem ser concedidas a conexões de organização.");
+	}
+
+	let persistedAutonomyPolicy: TAgentAutonomyPolicy | null = null;
+	if (tipo === "CONTA_PLATAFORMA") {
+		if (hasAnyAutomaticAutonomy(params.politicaAutonomia)) {
+			throw new createHttpError.BadRequest("Conexões de plataforma exigem aprovação humana e não permitem execução automática.");
+		}
+	} else if (params.politicaAutonomia) {
+		const normalized = normalizeAgentAutonomyPolicy(params.politicaAutonomia);
+		for (const operation of AGENT_AUTONOMY_OPERATION_ORDER) {
+			if (normalized[operation] === "EXECUCAO_AUTOMATICA" && !params.scopes.includes(AGENT_AUTONOMY_OPERATIONS[operation].scope)) {
+				throw new createHttpError.BadRequest(AGENT_AUTONOMY_OPERATIONS[operation].missingScopeMessage);
+			}
+		}
+		persistedAutonomyPolicy = normalized;
+	}
+
 	const result = await db.transaction(async (tx) => {
 		const [principal] = await tx
 			.insert(accessPrincipals)
@@ -195,6 +217,7 @@ export async function provisionAgentPrincipal(params: TProvisionAgentPrincipalPa
 				tipo,
 				nome: params.nome,
 				responsavelUsuarioId: params.responsavelUsuarioId ?? null,
+				politicaAutonomia: persistedAutonomyPolicy,
 			})
 			.returning({ id: accessPrincipals.id, nome: accessPrincipals.nome });
 
@@ -229,12 +252,23 @@ export async function provisionAgentPrincipal(params: TProvisionAgentPrincipalPa
 		organizacaoId: params.organizacaoId,
 		principalId: result.principal.id,
 		credencialId: result.credentialId,
-		metadados: { accessClientCodigo: client.codigo, tipo, scopes: params.scopes },
+		metadados: {
+			accessClientCodigo: client.codigo,
+			tipo,
+			scopes: params.scopes,
+			...(persistedAutonomyPolicy ? { politicaAutonomia: persistedAutonomyPolicy } : {}),
+		},
 	});
 
 	return {
 		token: result.token,
-		principal: { id: result.principal.id, nome: result.principal.nome, tipo, organizacaoId: params.organizacaoId },
+		principal: {
+			id: result.principal.id,
+			nome: result.principal.nome,
+			tipo,
+			organizacaoId: params.organizacaoId,
+			politicaAutonomia: persistedAutonomyPolicy,
+		},
 		scopes: params.scopes,
 	};
 }

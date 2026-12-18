@@ -57,11 +57,16 @@ test("descrições descrevem a ferramenta e não dão instruções ao modelo", (
 		/\binforme\b/i,
 	];
 	for (const mode of ["ORG", "PLATAFORMA"] as const) {
-		const actor = createActor({ mode, organizationId: mode === "ORG" ? "org-1" : null, scopes: ALL_SCOPES });
-		for (const tool of listAllAgentTools()) {
-			const description = tool.describe(actor);
-			for (const pattern of forbidden) {
-				assert.ok(!pattern.test(description), `${tool.name} (${mode}) contém ${pattern}: ${description}`);
+		for (const autonomyPolicy of [
+			{ ativarCampanha: "EXIGIR_APROVACAO" as const, submeterTemplate: "EXIGIR_APROVACAO" as const },
+			{ ativarCampanha: "EXECUCAO_AUTOMATICA" as const, submeterTemplate: "EXECUCAO_AUTOMATICA" as const },
+		]) {
+			const actor = createActor({ mode, organizationId: mode === "ORG" ? "org-1" : null, scopes: ALL_SCOPES, autonomyPolicy });
+			for (const tool of listAllAgentTools()) {
+				const description = tool.describe(actor);
+				for (const pattern of forbidden) {
+					assert.ok(!pattern.test(description), `${tool.name} (${mode}) contém ${pattern}: ${description}`);
+				}
 			}
 		}
 	}
@@ -163,4 +168,33 @@ test("toda ferramenta com efeito externo também é marcada como mutação", () 
 	for (const tool of listAllAgentTools()) {
 		if (tool.externalEffect) assert.equal(tool.mutates, true, `${tool.name} marca efeito externo sem marcar mutação`);
 	}
+});
+
+test("nenhuma ferramenta de efeito externo aceita argumento para elevar autonomia nem existe ferramenta de autoaprovação", () => {
+	const tools = listAllAgentTools();
+	assert.ok(!tools.some((tool) => /approve|aprovar|autonom/i.test(tool.name)), "não deve existir ferramenta de autoaprovação");
+
+	const activate = tools.find((tool) => tool.name === "activate_campaign")!;
+	const submit = tools.find((tool) => tool.name === "submit_message_template_for_approval")!;
+
+	const parsedActivate = activate.inputSchema.parse({
+		campanhaId: "camp-1",
+		chaveIdempotencia: "idem-12345678",
+		executarAutomaticamente: true,
+		pularAprovacao: true,
+		autonomia: "EXECUCAO_AUTOMATICA",
+		modoExecucao: "AUTOMATICA",
+	}) as Record<string, unknown>;
+	assert.deepEqual(Object.keys(parsedActivate).sort(), ["campanhaId", "chaveIdempotencia"]);
+
+	const parsedSubmit = submit.inputSchema.parse({
+		messageTemplateId: "tpl-1",
+		telefoneId: "tel-1",
+		chaveIdempotencia: "idem-12345678",
+		executarAutomaticamente: true,
+		pularAprovacao: true,
+		autonomia: "EXECUCAO_AUTOMATICA",
+		modoExecucao: "AUTOMATICA",
+	}) as Record<string, unknown>;
+	assert.deepEqual(Object.keys(parsedSubmit).sort(), ["chaveIdempotencia", "messageTemplateId", "telefoneId"]);
 });

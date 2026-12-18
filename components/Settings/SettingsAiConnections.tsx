@@ -1,10 +1,11 @@
+import { AGENT_AUTONOMY_OPERATIONS, listAutomaticAutonomyOperations } from "@/lib/access/agent-autonomy";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale } from "@/lib/formatting";
 import { AGENT_PRINCIPAL_TYPES, type TAccessPrincipalListItem, useAccessPrincipals } from "@/lib/queries/access";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, Plus, Sparkles } from "lucide-react";
+import { Bot, Plus, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ConnectorMark } from "../Brand/ConnectorMark";
@@ -111,6 +112,11 @@ type AgentConnectionCardProps = {
 function AgentConnectionCard({ principal, handleClick }: AgentConnectionCardProps) {
 	const activeGrants = principal.grants.filter((grant) => !grant.dataRevogacao);
 	const isRevoked = principal.status === "REVOGADO";
+	const automaticOperations = listAutomaticAutonomyOperations(principal.politicaAutonomia);
+	const automaticSummary =
+		automaticOperations.length > 0
+			? `Automática: ${automaticOperations.map((operation) => AGENT_AUTONOMY_OPERATIONS[operation].shortLabel.toLowerCase()).join(" e ")}`
+			: null;
 
 	return (
 		<button
@@ -126,9 +132,15 @@ function AgentConnectionCard({ principal, handleClick }: AgentConnectionCardProp
 					<Sparkles className="h-5 w-5" />
 				</div>
 				<div className="flex min-w-0 flex-col gap-0.5">
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<span className="truncate text-sm font-semibold">{principal.nome}</span>
 						<AccessStatusBadge status={principal.status} />
+						{automaticSummary && !isRevoked ? (
+							<span className="inline-flex items-center gap-1 rounded-full bg-info-surface px-2 py-0.5 text-[11px] font-semibold text-info-surface-foreground">
+								<Zap className="h-3 w-3 shrink-0" />
+								{automaticSummary}
+							</span>
+						) : null}
 					</div>
 					<span className="truncate text-xs text-muted-foreground">
 						{principal.cliente.nome} · {activeGrants.length} {activeGrants.length === 1 ? "permissão" : "permissões"}

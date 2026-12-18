@@ -17,11 +17,19 @@ type DevicePermissionsBlockProps = {
 	principalId: string;
 	grants: TAccessPrincipalById["grants"];
 	escoposPermitidos: string[];
+	hidePlatformScopes?: boolean;
 	readOnly: boolean;
 	onChanged: () => Promise<unknown>;
 };
 
-export function DevicePermissionsBlock({ principalId, grants, escoposPermitidos, readOnly, onChanged }: DevicePermissionsBlockProps) {
+export function DevicePermissionsBlock({
+	principalId,
+	grants,
+	escoposPermitidos,
+	hidePlatformScopes = false,
+	readOnly,
+	onChanged,
+}: DevicePermissionsBlockProps) {
 	const { mutate: mutateGrant, isPending, variables } = useMutation({
 		mutationKey: ["update-access-grant", principalId],
 		mutationFn: updateAccessGrant,
@@ -36,7 +44,8 @@ export function DevicePermissionsBlock({ principalId, grants, escoposPermitidos,
 		const active = new Set(grants.filter((grant) => !grant.dataRevogacao).map((grant) => grant.scope));
 		// Teto do cliente + grants ativos fora do teto (o teto pode ter encolhido — ainda precisam
 		// ser revogáveis). Ordem estável por grupo, não pela ordem de chegada da API.
-		const manageable = Array.from(new Set([...escoposPermitidos, ...active]));
+		const filteredCeiling = hidePlatformScopes ? escoposPermitidos.filter((scope) => !scope.startsWith("platform:")) : escoposPermitidos;
+		const manageable = Array.from(new Set([...filteredCeiling, ...active]));
 		const grouped = new Map<TAccessScopeGroup, string[]>();
 		for (const scope of manageable) {
 			const { group } = describeAccessScope(scope);
@@ -48,7 +57,7 @@ export function DevicePermissionsBlock({ principalId, grants, escoposPermitidos,
 			activeScopes: active,
 			groups: ACCESS_SCOPE_GROUP_ORDER.filter((group) => grouped.has(group)).map((group) => ({ group, scopes: grouped.get(group) ?? [] })),
 		};
-	}, [grants, escoposPermitidos]);
+	}, [grants, escoposPermitidos, hidePlatformScopes]);
 
 	if (groups.length === 0) return <p className="text-sm text-muted-foreground">Nenhuma permissão disponível para este tipo de dispositivo.</p>;
 

@@ -67,6 +67,7 @@ export const APP_ROUTE_ICONS: Record<TAppRoutePath, LucideIcon> = {
 	"/dashboard/sales/orders": Kanban,
 	"/dashboard/operations/preparation": Package,
 	"/dashboard/approvals": ReceiptText,
+	"/dashboard/agent-approvals": Shield,
 	"/dashboard/sales/service-accounts": UtensilsCrossed,
 	"/dashboard/sales/cash-sessions": Banknote,
 	"/dashboard/customers/segments": Grid3X3,

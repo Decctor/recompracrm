@@ -1,9 +1,15 @@
+import {
+	resolveAutonomyPermissionSummary,
+	validateAutonomyPolicyConfiguration,
+} from "@/lib/access/agent-autonomy";
 import { AGENT_READ_ACCESS_SCOPES } from "@/lib/access/clients-catalog";
 import { provisionAgentPrincipal } from "@/lib/access/credentials";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
-import { db } from "@/services/drizzle";
+import { AgentAutonomyPolicyPatchSchema, type TAgentAutonomyPolicy } from "@/schemas/access";
 import { AccessScopeEnum } from "@/schemas/enums";
+import type { TOrganizationMemberPermissions } from "@/schemas/organizations";
+import { db } from "@/services/drizzle";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -31,6 +37,7 @@ const CreateAgentConnectionInputSchema = z.object({
 		.trim()
 		.min(2, "O nome precisa ter ao menos 2 caracteres."),
 	scopes: z.array(AccessScopeEnum, { invalid_type_error: "Tipo não válido para as permissões." }).min(1, "Selecione ao menos uma permissão."),
+	politicaAutonomia: AgentAutonomyPolicyPatchSchema.optional().nullable(),
 });
 export type TCreateAgentConnectionInput = z.infer<typeof CreateAgentConnectionInputSchema>;
 
@@ -38,11 +45,23 @@ async function createAgentConnection({
 	input,
 	organizacaoId,
 	criadoPorId,
+	actorPermissions,
 }: {
 	input: TCreateAgentConnectionInput;
 	organizacaoId: string;
 	criadoPorId: string;
+	actorPermissions: TOrganizationMemberPermissions;
 }) {
+	const politicaAutonomia: TAgentAutonomyPolicy | null = input.politicaAutonomia
+		? validateAutonomyPolicyConfiguration({
+				principalType: "CONTA_SERVICO",
+				organizationId: organizacaoId,
+				scopes: input.scopes,
+				patch: input.politicaAutonomia,
+				actorPermissions,
+			})
+		: null;
+
 	const result = await provisionAgentPrincipal({
 		accessClientCodigo: input.accessClientCodigo,
 		organizacaoId,
@@ -50,6 +69,7 @@ async function createAgentConnection({
 		scopes: input.scopes,
 		criadoPorId,
 		responsavelUsuarioId: criadoPorId,
+		politicaAutonomia,
 		descricao: "Conexão de IA criada pelo painel.",
 	});
 
@@ -78,11 +98,18 @@ async function createAgentConnectionRoute(request: NextRequest) {
 		input,
 		organizacaoId: session.membership.organizacao.id,
 		criadoPorId: session.user.id,
+		actorPermissions: session.membership.permissoes,
 	});
 	return NextResponse.json(result, { status: 201 });
 }
 
-async function getAgentConnectionOptions({ organizacaoId }: { organizacaoId: string }) {
+async function getAgentConnectionOptions({
+	organizacaoId,
+	actorPermissions,
+}: {
+	organizacaoId: string;
+	actorPermissions: TOrganizationMemberPermissions;
+}) {
 	const clients = await db.query.accessClients.findMany({
 		where: (fields, { inArray: whereInArray }) => whereInArray(fields.codigo, [...SELF_SERVICE_AGENT_CLIENT_CODES]),
 		columns: { codigo: true, nome: true, categoria: true, status: true, escoposPermitidos: true },
@@ -97,10 +124,11 @@ async function getAgentConnectionOptions({ organizacaoId }: { organizacaoId: str
 					codigo: client.codigo,
 					nome: client.nome,
 					// Teto da aplicação: a tela nunca deve oferecer um scope que o provisionamento
-					// vai recusar depois.
-					escoposPermitidos: client.escoposPermitidos,
+					// vai recusar depois. Scopes platform:* ficam de fora da criação da organização.
+					escoposPermitidos: client.escoposPermitidos.filter((scope) => !scope.startsWith("platform:")),
 				})),
 			escoposSugeridos: AGENT_READ_ACCESS_SCOPES,
+			permissoesAutonomia: resolveAutonomyPermissionSummary(actorPermissions, "MANAGE"),
 		},
 		message: "Opções de conexão de IA carregadas com sucesso.",
 	};
@@ -114,7 +142,10 @@ async function getAgentConnectionOptionsRoute(_request: NextRequest) {
 	if (!session.membership.permissoes.empresa.visualizar)
 		throw new createHttpError.Forbidden("Você não possui permissão para visualizar conexões de IA da organização.");
 
-	const result = await getAgentConnectionOptions({ organizacaoId: session.membership.organizacao.id });
+	const result = await getAgentConnectionOptions({
+		organizacaoId: session.membership.organizacao.id,
+		actorPermissions: session.membership.permissoes,
+	});
 	return NextResponse.json(result);
 }
 

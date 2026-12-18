@@ -1,3 +1,4 @@
+import type { TAgentAutonomyPolicy } from "@/schemas/access";
 import type { TAccessPrincipalTypeEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
 import { accessCredentials, accessPrincipals } from "@/services/drizzle/schema";
@@ -5,6 +6,7 @@ import dayjs from "dayjs";
 import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import type { NextRequest } from "next/server";
+import { resolvePrincipalAutonomyPolicy } from "./agent-autonomy";
 import { getRequestClientInfo, recordAccessEvent } from "./events";
 import { constantTimeEqual, hashAccessSecret, parseAccessCredentialToken } from "./tokens";
 
@@ -23,6 +25,8 @@ export type TVerifiedAccessCredential = {
 	// Loja do principal (agent desktop / POI). Viaja no contexto porque a linha do principal já foi
 	// lida aqui: o claim de impressão, chamado a cada poucos segundos, não precisa relê-la.
 	storeId: string | null;
+	// Política de autonomia efetiva da conexão MCP (sempre supervisionada fora de CONTA_SERVICO com organização).
+	autonomyPolicy: TAgentAutonomyPolicy;
 	scopes: ReadonlySet<string>;
 };
 
@@ -123,6 +127,11 @@ export async function verifyAccessCredentialFromRequest(request: NextRequest): P
 		principalType: credential.principal.tipo,
 		responsibleUserId: credential.principal.responsavelUsuarioId,
 		storeId: credential.principal.lojaId,
+		autonomyPolicy: resolvePrincipalAutonomyPolicy({
+			principalType: credential.principal.tipo,
+			organizationId: credential.principal.organizacaoId,
+			policy: credential.principal.politicaAutonomia,
+		}),
 		scopes,
 	};
 }
