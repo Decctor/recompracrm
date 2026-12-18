@@ -67,6 +67,8 @@ export type TShopOrderWhatsappInput = {
 	estimatedMinutes: number | null;
 	total: number;
 	notes: string | null;
+	/** Respostas às perguntas do pedido, como o cliente as leu. Ausente = pedido sem pergunta. */
+	answers?: { question: string; answer: string }[];
 };
 
 function formatCep(value: string) {
@@ -130,6 +132,9 @@ export function buildShopOrderWhatsappMessage(input: TShopOrderWhatsappInput) {
 	}
 	const payment = getShopPaymentLabel(input.paymentMethod);
 	if (payment) lines.push(`*Pagamento:* ${payment}`);
+	for (const answer of input.answers ?? []) {
+		lines.push(`*${answer.question.trim()}* ${answer.answer}`);
+	}
 	lines.push("", SEPARATOR, "*ITENS DO PEDIDO*", SEPARATOR, "");
 
 	input.items.forEach((item, index) => {

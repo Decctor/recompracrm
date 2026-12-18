@@ -5,9 +5,10 @@ import { formatCashbackValue, formatToMoney, formatToPhone } from "@/lib/formatt
 import type { TShopCartLine } from "@/lib/shop/cart";
 import { readAppliedCouponWaivedDeliveryFee } from "@/lib/coupons/free-shipping";
 import { resolveShopDeliveryFee } from "@/lib/shop/config";
+import { formatOrderFieldValueTitle, isBlankOrderFieldAnswer, selectOrderFieldsForModality } from "@/lib/custom-fields/order-fields-shared";
 import type { TShopPaymentMethod } from "@/schemas/shop";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Banknote, Clock3, CreditCard, Gift, Info, Package, QrCode, Send, Sparkles, Ticket, Truck, User } from "lucide-react";
+import { Banknote, Clock3, CreditCard, Gift, Info, ListChecks, Package, QrCode, Send, Sparkles, Ticket, Truck, User } from "lucide-react";
 import Image from "next/image";
 import type { ComponentType } from "react";
 import { useShop } from "../ShopProvider";
@@ -149,6 +150,13 @@ export default function OrderReviewStep({ cartLines, onSubmit, isSubmitting }: O
     .filter(Boolean)
     .join(", ");
 
+  // Respostas às perguntas do pedido desta modalidade, como o cliente as leu (título da opção).
+  const answeredOrderFields = selectOrderFieldsForModality(catalog.orderFields, delivery.modalidade).flatMap((field) => {
+    const valor = orderState.state.orderFieldAnswers[field.campoId];
+    if (valor === undefined || isBlankOrderFieldAnswer(valor)) return [];
+    return [{ campoId: field.campoId, titulo: field.titulo, resposta: formatOrderFieldValueTitle({ field, valor }) }];
+  });
+
   const PaymentIcon = getPaymentIcon(payment.metodo);
   const DeliveryIcon = delivery.modalidade === "RETIRADA" ? Package : Truck;
 
@@ -226,6 +234,30 @@ export default function OrderReviewStep({ cartLines, onSubmit, isSubmitting }: O
           reduced={reduced}
         />
       </div>
+
+      {answeredOrderFields.length > 0 ? (
+        <motion.div
+          {...fadeUp(0.21, reduced)}
+          className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-3.5"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <ListChecks className="size-4" />
+            </span>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+              Sobre o pedido
+            </p>
+          </div>
+          <dl className="flex flex-col gap-2 pl-0.5">
+            {answeredOrderFields.map((answer) => (
+              <div key={answer.campoId} className="min-w-0">
+                <dt className="text-pretty text-xs leading-relaxed text-muted-foreground">{answer.titulo}</dt>
+                <dd className="text-pretty text-sm font-bold leading-snug">{answer.resposta}</dd>
+              </div>
+            ))}
+          </dl>
+        </motion.div>
+      ) : null}
 
       <AnimatePresence>
         {config.operacao.mensagemCheckout ? (

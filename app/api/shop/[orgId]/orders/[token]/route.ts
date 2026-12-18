@@ -1,5 +1,6 @@
 import { buildPaymentChargePublicUrl } from "@/lib/payment-charges/tokens";
 import { appApiHandler } from "@/lib/app-api";
+import { loadSaleOrderFieldAnswers } from "@/lib/custom-fields/sale-values";
 import { normalizeShopSettingsConfiguration } from "@/lib/shop/config";
 import { buildShopOrderWhatsappMessage, buildWhatsappMessageUrl } from "@/lib/shop/order-whatsapp-message";
 import type { TAppliedCoupon } from "@/schemas/coupons";
@@ -187,6 +188,7 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 		columns: { configuracoes: true },
 	});
 	const configuration = normalizeShopSettingsConfiguration(settings?.configuracoes);
+	const orderFieldAnswers = await loadSaleOrderFieldAnswers({ organizacaoId: input.orgId, vendaId: sale.id });
 	const cashbackAccumulated = sale.transacoesCashback
 		.filter((transaction) => transaction.tipo === "ACÚMULO" && transaction.status !== "EXPIRADO")
 		.reduce((sum, transaction) => sum + transaction.valor, 0);
@@ -250,6 +252,7 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 		},
 		deliveryAddress: maskDeliveryAddress(sale.entregaLocalizacao),
 		notes: sale.observacoes,
+		answers: orderFieldAnswers.map((answer) => ({ question: answer.campoTitulo, answer: answer.valorTitulo })),
 		cashback: {
 			redeemed: shopMetadata?.cashbackResgateSolicitado ?? 0,
 			accumulated: cashbackAccumulated,
@@ -307,6 +310,7 @@ async function getPublicShopOrder({ input }: { input: TGetPublicShopOrderInput }
 		estimatedMinutes: sale.entregaModalidade === "ENTREGA" ? configuration.atendimento.entrega.prazoMinutos : configuration.operacao.preparoMinutos,
 		total: order.total,
 		notes: order.notes,
+		answers: order.answers,
 	});
 
 	return {

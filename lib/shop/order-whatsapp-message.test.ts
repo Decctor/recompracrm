@@ -65,6 +65,16 @@ test("omits address and delivery fee for pickup orders", () => {
 	assert.ok(!message.includes("Taxa de entrega"));
 });
 
+test("lists the order questions right after the payment, as the customer read them", () => {
+	const message = buildShopOrderWhatsappMessage({
+		...baseInput,
+		answers: [{ question: "Precisa de descartáveis para o pedido?", answer: "Não, quero ajudar a reduzir o consumo de plásticos." }],
+	});
+	assert.ok(
+		message.includes("*Pagamento:* Cartão de crédito\n*Precisa de descartáveis para o pedido?* Não, quero ajudar a reduzir o consumo de plásticos."),
+	);
+});
+
 test("builds the wa.me link adding the Brazilian country code only when missing", () => {
 	assert.equal(buildWhatsappMessageUrl("(34) 99807-1515", "oi"), "https://wa.me/5534998071515?text=oi");
 	assert.equal(buildWhatsappMessageUrl("5534998071515", "a b"), "https://wa.me/5534998071515?text=a%20b");

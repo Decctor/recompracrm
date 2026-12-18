@@ -1306,7 +1306,7 @@ export const IFOOD_CATALOG_CONTEXT_LABELS: Record<TIfoodCatalogContextEnum, stri
 // CAMPOS PERSONALIZADOS
 // ============================================================================
 
-export const CustomFieldEntityEnum = z.enum(["CLIENTE"], {
+export const CustomFieldEntityEnum = z.enum(["CLIENTE", "VENDA"], {
 	required_error: "Entidade do campo personalizado não informada.",
 	invalid_type_error: "Tipo não válido para a entidade do campo personalizado.",
 });

@@ -9,7 +9,7 @@ import NewCustomField from "@/components/Modals/CustomFields/NewCustomField";
 import SettingsPanelSection from "@/components/Settings/SettingsPanelSection";
 import { Button } from "@/components/ui/button";
 import type { TAuthUserSession } from "@/lib/authentication/types";
-import { NATIVE_CUSTOM_FIELD_LIST } from "@/lib/custom-fields/native-catalog";
+import { listNativeCustomFields } from "@/lib/custom-fields/native-catalog";
 import { getErrorMessage } from "@/lib/errors";
 import { createCustomField, updateCustomField } from "@/lib/mutations/custom-fields";
 import { useCustomFields } from "@/lib/queries/custom-fields";
@@ -43,7 +43,7 @@ export default function SettingsCustomFields({ membership }: SettingsCustomField
 	const activeFields = customFields.filter((field) => field.ativo);
 	const inactiveFields = customFields.filter((field) => !field.ativo);
 	const takenNativeKeys = new Set(customFields.map((field) => field.chaveNativa).filter(Boolean));
-	const missingNativeFields = NATIVE_CUSTOM_FIELD_LIST.filter((nativeField) => !takenNativeKeys.has(nativeField.chave));
+	const missingNativeFields = listNativeCustomFields("CLIENTE").filter((nativeField) => !takenNativeKeys.has(nativeField.chave));
 
 	const invalidate = () => queryClient.invalidateQueries({ queryKey: ["custom-fields"] });
 

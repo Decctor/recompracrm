@@ -1,3 +1,4 @@
+import { loadSaleOrderFieldAnswers } from "@/lib/custom-fields/sale-values";
 import { splitPreparationTicketByStation } from "@/lib/sales/preparation-stations";
 import { loadPreparationStationsForOrganization } from "@/lib/sales/preparation-stations-db";
 import {
@@ -77,6 +78,8 @@ export async function buildTicketPreparoDadosFromSale({
 	const itens = mapPreparationTicketItems(sale.itens);
 	if (itens.length === 0) throw new createHttpError.BadRequest("A venda não possui itens para preparo.");
 
+	const respostas = await loadSaleOrderFieldAnswers({ organizacaoId, vendaId: sale.id });
+
 	return await splitTicketPreparoByStation({
 		organizacaoId,
 		itens,
@@ -90,6 +93,7 @@ export async function buildTicketPreparoDadosFromSale({
 			clienteNome: sale.cliente?.nome ?? null,
 			codigoInterno: sale.id.slice(0, 8).toUpperCase(),
 			observacoes: sale.observacoes?.trim() || null,
+			respostas: respostas.length > 0 ? respostas.map((resposta) => resposta.resumo) : null,
 		},
 	});
 }

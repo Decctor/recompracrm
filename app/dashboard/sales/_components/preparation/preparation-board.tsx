@@ -12,7 +12,20 @@ import { cn } from "@/lib/utils";
 import type { TSaleAttendanceStatusEnum } from "@/schemas/enums";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
-import { Bike, CheckCheck, ChefHat, Clock, MapPin, NotebookPen, Package, Play, Printer, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import {
+	Bike,
+	CheckCheck,
+	ChefHat,
+	Clock,
+	MapPin,
+	NotebookPen,
+	Package,
+	Play,
+	Printer,
+	ShoppingBag,
+	UtensilsCrossed,
+	ListChecks,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -148,6 +161,17 @@ function PreparationTicketCard({ ticket, canPrint }: { ticket: TPreparationTicke
 					</div>
 				))}
 			</div>
+
+			{ticket.respostas.length > 0 ? (
+				<div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs font-semibold">
+					{ticket.respostas.map((resposta) => (
+						<span key={resposta} className="flex items-start gap-1.5">
+							<ListChecks className="w-3 h-3 mt-0.5 min-w-3 text-muted-foreground" />
+							{resposta}
+						</span>
+					))}
+				</div>
+			) : null}
 
 			{ticket.observacoes ? (
 				<div className="flex items-start gap-1.5 text-xs text-muted-foreground bg-secondary/50 rounded-md px-2 py-1.5">

@@ -1,4 +1,5 @@
 import { appApiHandler } from "@/lib/app-api";
+import { loadSaleOrderFieldAnswerSummaries } from "@/lib/custom-fields/sale-values";
 import { requireERPSession } from "@/lib/authentication/erp-session";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import {
@@ -34,6 +35,8 @@ export type TPreparationTicket = {
 	etiqueta: string;
 	entregaModalidade: string | null;
 	observacoes: string | null;
+	// Respostas às perguntas do pedido em uma linha cada ("SEM DESCARTÁVEIS"). Vazio para comanda.
+	respostas: string[];
 	clienteNome: string | null;
 	data: Date | string;
 	itens: TPreparationTicketItem[];
@@ -76,6 +79,8 @@ async function getPreparationTickets({ orgId }: { orgId: string }) {
 		}),
 	]);
 
+	const answersBySale = await loadSaleOrderFieldAnswerSummaries({ organizacaoId: orgId, vendaIds: saleRows.map((sale) => sale.id) });
+
 	const saleTickets: TPreparationTicket[] = saleRows.map((sale) => ({
 		ticketId: `venda:${sale.id}`,
 		origem: "VENDA",
@@ -87,6 +92,7 @@ async function getPreparationTickets({ orgId }: { orgId: string }) {
 		etiqueta: sale.comandaNumero ?? PREPARATION_DELIVERY_MODE_LABELS[sale.entregaModalidade ?? ""] ?? "Venda",
 		entregaModalidade: sale.entregaModalidade,
 		observacoes: sale.observacoes,
+		respostas: answersBySale.get(sale.id) ?? [],
 		clienteNome: sale.cliente?.nome ?? null,
 		data: sale.dataVenda ?? new Date(),
 		itens: mapPreparationTicketItems(sale.itens),
@@ -105,6 +111,7 @@ async function getPreparationTickets({ orgId }: { orgId: string }) {
 			etiqueta: order.tab.servicePoint?.rotulo ?? (order.tab.codigo ? `Comanda ${order.tab.codigo}` : "Conta"),
 			entregaModalidade: "COMANDA",
 			observacoes: order.observacoes,
+			respostas: [],
 			clienteNome: order.tab.cliente?.nome ?? null,
 			data: order.dataEnvio,
 			itens: mapPreparationTicketItems(order.itens),

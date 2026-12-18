@@ -11,7 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { NATIVE_CUSTOM_FIELD_LIST } from "@/lib/custom-fields/native-catalog";
+import { listNativeCustomFields } from "@/lib/custom-fields/native-catalog";
 import { getErrorMessage } from "@/lib/errors";
 import { createCustomField } from "@/lib/mutations/custom-fields";
 import { appRoutes } from "@/lib/navigation/routes";
@@ -87,7 +87,7 @@ export function PoiRulesRegistrationBlock({ cadastro, identificationKey, stateHo
 	const organizationCustomFields = customFieldsResult?.customFields ?? [];
 	const activeCustomFields = organizationCustomFields.filter((customField) => customField.ativo);
 	const takenNativeKeys = organizationCustomFields.map((customField) => customField.chaveNativa).filter(Boolean);
-	const missingNativeFields = NATIVE_CUSTOM_FIELD_LIST.filter((nativeField) => !takenNativeKeys.includes(nativeField.chave));
+	const missingNativeFields = listNativeCustomFields("CLIENTE").filter((nativeField) => !takenNativeKeys.includes(nativeField.chave));
 	const availableCustomFields = activeCustomFields.filter((customField) => !surfaceConfig.campos.some((campo) => campo.campoId === customField.id));
 
 	const enableNativeFieldMutation = useMutation({

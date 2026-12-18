@@ -65,6 +65,12 @@ test("escapa HTML vindo das observações do cliente", () => {
 	assert.doesNotMatch(html, /<b>urgente/);
 });
 
+test("imprime as respostas do pedido em caixa própria, escapando o texto do cliente", () => {
+	const html = renderTicketPreparoHtml(buildData({ respostas: ["SEM DESCARTÁVEIS", "Mensagem do cartão: <3 te amo"] }));
+	assert.match(html, /<div class="respostas-pedido"><p>SEM DESCARTÁVEIS<\/p><p>Mensagem do cartão: &lt;3 te amo<\/p><\/div>/);
+	assert.doesNotMatch(renderTicketPreparoHtml(buildData()), /<div class="respostas-pedido">/);
+});
+
 test("job antigo, sem estação nem destaque, renderiza igual ao ticket único sem estação", () => {
 	// `dados` gravados antes das estações de preparo: sem `estacao` e sem `destaque` nos itens.
 	const legacyPayload = {

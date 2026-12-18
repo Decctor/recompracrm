@@ -64,11 +64,18 @@ export default function NewCustomField({ closeModal, initialState, choiceTypesOn
 		}
 	}
 
+	// A mesma definição serve ao cliente e ao pedido; só o texto muda com a entidade.
+	const isOrderQuestion = state.customField.entidade === "VENDA";
+
 	return (
 		<ResponsiveMenu
-			menuTitle="NOVO CAMPO PERSONALIZADO"
-			menuDescription="Um dado a mais sobre o cliente, coletado no cadastro ou numa pesquisa e usado para segmentar públicos."
-			menuActionButtonText="CRIAR CAMPO"
+			menuTitle={isOrderQuestion ? "NOVA PERGUNTA DO PEDIDO" : "NOVO CAMPO PERSONALIZADO"}
+			menuDescription={
+				isOrderQuestion
+					? "Uma pergunta feita no checkout e respondida uma vez por pedido. Nunca altera o valor: o que custa dinheiro é adicional."
+					: "Um dado a mais sobre o cliente, coletado no cadastro ou numa pesquisa e usado para segmentar públicos."
+			}
+			menuActionButtonText={isOrderQuestion ? "CRIAR PERGUNTA" : "CRIAR CAMPO"}
 			menuCancelButtonText="CANCELAR"
 			actionFunction={handleSubmit}
 			actionIsLoading={isPending}

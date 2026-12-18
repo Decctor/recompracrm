@@ -350,6 +350,19 @@ export function NewFoo({ closeModal, callbacks }: NewFooProps) {
 - A screen offers only the guides for operations the organization has (the POI hub drops "venda com desconto" without `modalidadeDescontosPermitida` and the free-form reward guides without the free-form modality). The screen itself is already gated by capability, so a guide needs no gating of its own.
 - PDFs and pages open in a new tab (the browser's PDF viewer beats an embedded one, especially on phones); videos open in a dialog with the player loaded on demand. Every open or download fires `help_guide_opened` with `guide_id`, `material`, `action` and `location`. Read it before adding more callouts.
 
+## Order Questions Conventions
+
+**Location**: `lib/custom-fields/order-fields.ts` (pure, tested by `npm run test:custom-fields`), `lib/custom-fields/order-fields-shared.ts` (the browser-safe part), `lib/custom-fields/sale-values.ts`, `app/shop/[slug]/_components/checkout/OrderFieldsSection.tsx`, `app/dashboard/catalog/store/components/ShopOrderFieldsSection.tsx`.
+
+- **A question about the order is a custom field of `VENDA`**, not an add-on and not a new feature. Where an answer belongs decides the primitive: it describes the item and changes price or stock → add-on; it describes the person and holds until it changes → `CLIENTE` field; it describes this order only ("precisa de descartáveis?", "mensagem do cartão") → `VENDA` field. Never model an order question as an add-on linked to every product: it repeats per item and leaks into the iFood catalog sync.
+- **Three parts, three places**, the same split as client fields: definition in `custom_fields` (title, type, options); placement per surface (`shop_settings.configuracoes.camposPedido`: `campoId`, `obrigatorio`, `modalidades`, array order = question order); answer in `sale_custom_field_values`. Requiredness belongs to the placement, never to the field.
+- **The answer is a historical fact**: it stores `campoTitulo`/`valorTitulo`/`ordem` as they were, and `campo_id` is `SET NULL`. Screens read the snapshot, never the live definition. (Client values are current state and don't snapshot.)
+- **An order question never touches money.** Anything that costs or consumes stock is a product or an add-on.
+- Answers are validated in the order route **before** anything is written (`resolveOrderFieldAnswers`): a missing required answer refuses the whole order. Answers to questions that don't apply to the chosen modality are ignored, not refused.
+- Narrow surfaces (preparation ticket, board) print one line per answer via `summarizeOrderFieldAnswer`: the native catalog's `resumos` ("SEM DESCARTÁVEIS") when the field is native, otherwise "Pergunta: resposta".
+- Native fields carry their `entidade`; offer only the entity's own natives (`listNativeCustomFields`). Managing `VENDA` fields needs `vendas.configurar`, `CLIENTE` fields `clientes.gerenciarBase` (`assertCanManageCustomFieldEntity`).
+- Next surfaces reuse the same placement shape (PDV, QR ordering, AI agent orders). Free text per item ("escrever no bolo") is a future `ITEM_VENDA` entity, not a stretch of this one.
+
 ## WhatsApp Connection Activation Conventions
 
 **Location**: `lib/whatsapp/meta-connect.ts`, `lib/whatsapp/channel-activation.ts` (both pure, tested), `lib/whatsapp/channel-status.ts`, `lib/whatsapp/connection-test.ts`, `components/WhatsappConnections/`. Design: `docs/onboarding/whatsapp-connection-activation.md`.

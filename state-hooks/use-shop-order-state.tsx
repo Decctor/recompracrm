@@ -1,6 +1,7 @@
 "use client";
 
 import type { TAppliedCoupon } from "@/schemas/coupons";
+import type { TCustomFieldValue } from "@/schemas/custom-fields";
 import type {
   TCreateShopOrderInput,
   TShopCartItem,
@@ -40,6 +41,8 @@ type TShopOrderState = {
     precisaTroco: boolean;
     trocoPara: number | null;
   };
+  // Respostas às perguntas do pedido, por campoId. Só as da modalidade escolhida vão no envio.
+  orderFieldAnswers: Record<string, TCustomFieldValue>;
   idempotencyKey: string;
   publicAccessToken: string;
   checkoutStep:
@@ -69,6 +72,8 @@ type TStoredShopOrderState = {
   coupon?: TShopOrderState["coupon"];
   reward?: TShopOrderState["reward"];
   payment: TShopOrderState["payment"];
+  // Opcional: carrinhos gravados antes das perguntas do pedido não a têm, e não precisam de versão nova.
+  orderFieldAnswers?: TShopOrderState["orderFieldAnswers"];
   idempotencyKey: string;
   publicAccessToken: string;
 };
@@ -105,6 +110,7 @@ function getDefaultState(
       precisaTroco: false,
       trocoPara: null,
     },
+    orderFieldAnswers: {},
     ...createOrderIdentity(),
     checkoutStep: "CARRINHO",
   };
@@ -140,6 +146,7 @@ export function useShopOrderState({
         coupon: parsed.coupon ?? prev.coupon,
         reward: parsed.reward ?? prev.reward,
         payment: { ...prev.payment, ...parsed.payment },
+        orderFieldAnswers: parsed.orderFieldAnswers ?? prev.orderFieldAnswers,
         idempotencyKey: parsed.idempotencyKey ?? prev.idempotencyKey,
         publicAccessToken: parsed.publicAccessToken ?? prev.publicAccessToken,
       }));
@@ -171,6 +178,7 @@ export function useShopOrderState({
       coupon: state.coupon,
       reward: state.reward,
       payment: state.payment,
+      orderFieldAnswers: state.orderFieldAnswers,
       idempotencyKey: state.idempotencyKey,
       publicAccessToken: state.publicAccessToken,
     };
@@ -192,6 +200,7 @@ export function useShopOrderState({
     state.coupon,
     state.reward,
     state.payment,
+    state.orderFieldAnswers,
     state.idempotencyKey,
     state.publicAccessToken,
   ]);
@@ -258,6 +267,8 @@ export function useShopOrderState({
       cashback: { resgateSolicitado: 0 },
       coupon: { resgate: null },
       reward: { resgates: [] },
+      // A resposta é do pedido, não da pessoa: o próximo pedido pergunta de novo.
+      orderFieldAnswers: {},
       ...createOrderIdentity(),
     }));
     if (typeof window !== "undefined")
@@ -411,6 +422,18 @@ export function useShopOrderState({
     [],
   );
 
+  const updateOrderFieldAnswer = useCallback(
+    (campoId: string, valor: TCustomFieldValue | null) => {
+      setState((prev) => {
+        const orderFieldAnswers = { ...prev.orderFieldAnswers };
+        if (valor === null) delete orderFieldAnswers[campoId];
+        else orderFieldAnswers[campoId] = valor;
+        return { ...prev, orderFieldAnswers, ...createOrderIdentity() };
+      });
+    },
+    [],
+  );
+
   const setCheckoutStep = useCallback(
     (checkoutStep: TShopOrderState["checkoutStep"]) => {
       setState((prev) => ({ ...prev, checkoutStep }));
@@ -484,6 +507,9 @@ export function useShopOrderState({
         quantidade: line.quantidade,
       })),
       observacoes: null,
+      customFieldAnswers: Object.entries(state.orderFieldAnswers).map(
+        ([campoId, valor]) => ({ campoId, valor }),
+      ),
     }),
     [
       state.idempotencyKey,
@@ -495,6 +521,7 @@ export function useShopOrderState({
       state.cashback.resgateSolicitado,
       state.coupon.resgate,
       state.reward.resgates,
+      state.orderFieldAnswers,
     ],
   );
 
@@ -516,6 +543,7 @@ export function useShopOrderState({
     removeReward,
     clearRewards,
     updatePayment,
+    updateOrderFieldAnswer,
     setCheckoutStep,
     nextStep,
     previousStep,

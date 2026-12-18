@@ -1,13 +1,14 @@
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { assertCanManageClientBase } from "@/lib/clients/access";
+import { canConfigureSales } from "@/lib/permissions/sales";
 import type { TAuthUserSession } from "@/lib/authentication/types";
 import { resolveNativeCustomField } from "@/lib/custom-fields/native-catalog";
 import { assertCustomFieldNotUsedByActiveSurvey, assertCustomFieldOptionsNotFrozen } from "@/lib/message-templates/survey-guards";
 import { CustomFieldSchema } from "@/schemas/custom-fields";
-import { CustomFieldEntityEnum, CustomFieldTypeEnum } from "@/schemas/enums";
+import { CustomFieldEntityEnum, CustomFieldTypeEnum, type TCustomFieldEntityEnum } from "@/schemas/enums";
 import { db } from "@/services/drizzle";
-import { clientCustomFieldValues, customFields } from "@/services/drizzle/schema";
+import { clientCustomFieldValues, customFields, saleCustomFieldValues } from "@/services/drizzle/schema";
 import { type SQL, and, count, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
@@ -20,6 +21,22 @@ function getSessionOrganizationId(session: TAuthUserSession) {
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 	return organizationId;
+}
+
+/**
+ * Quem configura um campo depende da entidade: campos do cliente são o formulário da base inteira
+ * (cadastro, ponto de interação, campanhas) e pedem clientes.gerenciarBase; campos da venda são
+ * perguntas do checkout e pedem a mesma permissão que configura a loja (vendas.configurar). A
+ * leitura fica aberta porque esses formulários a usam.
+ */
+function assertCanManageCustomFieldEntity(session: TAuthUserSession, entidade: TCustomFieldEntityEnum) {
+	if (entidade === "VENDA") {
+		if (!canConfigureSales(session.membership?.permissoes)) {
+			throw new createHttpError.Forbidden("Você não possui permissão para configurar as perguntas do pedido.");
+		}
+		return;
+	}
+	assertCanManageClientBase(session);
 }
 
 const GetCustomFieldsInputSchema = z.object({
@@ -104,6 +121,9 @@ async function createCustomField({ input, session }: { input: TCreateCustomField
 	if (customField.chaveNativa && !nativeField) {
 		throw new createHttpError.BadRequest("Chave nativa desconhecida para campo personalizado.");
 	}
+	// A entidade de um campo nativo é do catálogo: "descartáveis" nunca vira campo do cliente.
+	const entidade = nativeField?.entidade ?? customField.entidade;
+	assertCanManageCustomFieldEntity(session, entidade);
 
 	// O catálogo é a autoridade sobre o `tipo` de um campo nativo: é o que dá sentido à
 	// segmentação pronta e ao write-through. Título e opções são apenas semeados.
@@ -127,7 +147,7 @@ async function createCustomField({ input, session }: { input: TCreateCustomField
 		.insert(customFields)
 		.values({
 			organizacaoId: organizationId,
-			entidade: customField.entidade,
+			entidade,
 			chaveNativa: customField.chaveNativa ?? null,
 			titulo,
 			descricao: customField.descricao ?? null,
@@ -149,9 +169,7 @@ export type TCreateCustomFieldOutput = Awaited<ReturnType<typeof createCustomFie
 async function createCustomFieldRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
-	// Campos personalizados são o formulário da base inteira (cadastro, ponto de interação, campanhas):
-	// configurar é clientes.gerenciarBase. A leitura fica aberta porque esses formulários a usam.
-	assertCanManageClientBase(session);
+	// A permissão depende da entidade do campo: checada no serviço (assertCanManageCustomFieldEntity).
 	const payload = await request.json();
 	const input = CreateCustomFieldInputSchema.parse(payload);
 	const result = await createCustomField({ input, session });
@@ -181,6 +199,7 @@ async function updateCustomField({ input, session }: { input: TUpdateCustomField
 		where: and(eq(customFields.id, input.customFieldId), eq(customFields.organizacaoId, organizationId)),
 	});
 	if (!existingCustomField) throw new createHttpError.NotFound("Campo personalizado não encontrado.");
+	assertCanManageCustomFieldEntity(session, existingCustomField.entidade);
 
 	let tipo = existingCustomField.tipo;
 	if (customField.tipo && customField.tipo !== existingCustomField.tipo) {
@@ -188,10 +207,8 @@ async function updateCustomField({ input, session }: { input: TUpdateCustomField
 			throw new createHttpError.BadRequest("O tipo de um campo nativo é definido pela plataforma e não pode ser alterado.");
 		}
 		// Trocar o tipo com valores gravados os tornaria ilegíveis (uma escolha vira texto solto).
-		const storedValuesResult = await db
-			.select({ total: count() })
-			.from(clientCustomFieldValues)
-			.where(eq(clientCustomFieldValues.campoId, existingCustomField.id));
+		const valuesTable = existingCustomField.entidade === "VENDA" ? saleCustomFieldValues : clientCustomFieldValues;
+		const storedValuesResult = await db.select({ total: count() }).from(valuesTable).where(eq(valuesTable.campoId, existingCustomField.id));
 		if ((storedValuesResult[0]?.total ?? 0) > 0) {
 			throw new createHttpError.BadRequest("Esse campo já possui respostas registradas e não pode ter o tipo alterado.");
 		}
@@ -238,7 +255,6 @@ export type TUpdateCustomFieldOutput = Awaited<ReturnType<typeof updateCustomFie
 async function updateCustomFieldRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
-	assertCanManageClientBase(session);
 	const payload = await request.json();
 	const input = UpdateCustomFieldInputSchema.parse(payload);
 	const result = await updateCustomField({ input, session });
@@ -259,6 +275,12 @@ export type TDeleteCustomFieldInput = z.infer<typeof DeleteCustomFieldInputSchem
  */
 async function deleteCustomField({ input, session }: { input: TDeleteCustomFieldInput; session: TAuthUserSession }) {
 	const organizationId = getSessionOrganizationId(session);
+	const existingCustomField = await db.query.customFields.findFirst({
+		where: and(eq(customFields.id, input.id), eq(customFields.organizacaoId, organizationId)),
+		columns: { entidade: true },
+	});
+	if (!existingCustomField) throw new createHttpError.NotFound("Campo personalizado não encontrado.");
+	assertCanManageCustomFieldEntity(session, existingCustomField.entidade);
 	await assertCustomFieldNotUsedByActiveSurvey({ organizationId, fieldId: input.id });
 
 	const deactivatedCustomFields = await db
@@ -279,7 +301,6 @@ export type TDeleteCustomFieldOutput = Awaited<ReturnType<typeof deleteCustomFie
 async function deleteCustomFieldRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
-	assertCanManageClientBase(session);
 	const input = DeleteCustomFieldInputSchema.parse({ id: request.nextUrl.searchParams.get("id") ?? undefined });
 	const result = await deleteCustomField({ input, session });
 	return NextResponse.json(result, { status: 200 });

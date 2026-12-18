@@ -8,6 +8,7 @@ import { HAPTICS, triggerHaptic } from "@/lib/shop/haptics";
 import { reconcileAppliedCouponValues } from "@/lib/coupons/free-shipping";
 import { resolveAppliedCouponEvaluation } from "@/lib/coupons/gifts";
 import { buildShopCartLines } from "@/lib/shop/cart";
+import { selectOrderFieldsForModality } from "@/lib/custom-fields/order-fields-shared";
 import {
 	SHOP_CHECKOUT_STEPS,
 	SHOP_CHECKOUT_STEP_TITLES,
@@ -67,7 +68,16 @@ export default function CheckoutSheet() {
 	);
 	const handleSubmit = () => {
 		if (cartLines.length === 0) return;
-		submitOrder({ ...orderState.orderInput, itens: cartLines.map((line) => line.cartItem) });
+		// Só as respostas das perguntas desta modalidade: trocar de entrega para retirada deixa no
+		// estado a resposta de uma pergunta que este pedido não faz.
+		const askedFieldIds = new Set(
+			selectOrderFieldsForModality(catalog.orderFields, orderState.state.delivery.modalidade).map((field) => field.campoId),
+		);
+		submitOrder({
+			...orderState.orderInput,
+			itens: cartLines.map((line) => line.cartItem),
+			customFieldAnswers: orderState.orderInput.customFieldAnswers.filter((answer) => askedFieldIds.has(answer.campoId)),
+		});
 	};
 	const couponItems = useMemo(
 		() =>

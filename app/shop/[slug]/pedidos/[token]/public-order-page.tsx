@@ -17,6 +17,7 @@ import {
 	CreditCard,
 	Gift,
 	House,
+	ListChecks,
 	type LucideIcon,
 	Package,
 	PackageCheck,
@@ -583,6 +584,22 @@ function OrderContent({
 						<PriceSummary order={order} />
 						<DeliveryAndPayment order={order} />
 						<CashbackSummary order={order} />
+						{order.answers.length > 0 ? (
+							<section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
+								<div className="flex items-center gap-2">
+									<ListChecks className="size-5 text-brand-secondary" />
+									<h2 className="font-black">Sobre o pedido</h2>
+								</div>
+								<dl className="mt-3 flex flex-col gap-2.5">
+									{order.answers.map((answer) => (
+										<div key={answer.question}>
+											<dt className="text-xs leading-relaxed text-muted-foreground">{answer.question}</dt>
+											<dd className="text-sm font-bold leading-snug">{answer.answer}</dd>
+										</div>
+									))}
+								</dl>
+							</section>
+						) : null}
 						{order.notes ? (
 							<section className="rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
 								<div className="flex items-center gap-2">

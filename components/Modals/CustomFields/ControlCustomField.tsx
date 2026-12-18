@@ -80,7 +80,7 @@ export default function ControlCustomField({ customFieldId, closeModal, lockedOp
 
 	return (
 		<ResponsiveMenu
-			menuTitle="EDITAR CAMPO PERSONALIZADO"
+			menuTitle={state.customField.entidade === "VENDA" ? "EDITAR PERGUNTA DO PEDIDO" : "EDITAR CAMPO PERSONALIZADO"}
 			menuDescription={isNative ? "Campo pronto da plataforma: o tipo é fixo; título, descrição e opções são seus." : "Ajuste o campo. O tipo só muda enquanto não houver respostas gravadas."}
 			menuActionButtonText="SALVAR"
 			menuCancelButtonText="CANCELAR"

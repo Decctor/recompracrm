@@ -8,7 +8,7 @@ import { normalizeShopSettingsConfiguration } from "@/lib/shop/config";
 import { ShopModeEnum } from "@/schemas/enums";
 import { DEFAULT_SHOP_SETTINGS_CONFIGURATION, ShopSettingsConfigurationSchema } from "@/schemas/shop";
 import { db } from "@/services/drizzle";
-import { products, shopSettings } from "@/services/drizzle/schema";
+import { customFields, products, shopSettings } from "@/services/drizzle/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type NextRequest, NextResponse } from "next/server";
@@ -42,6 +42,19 @@ async function validateShopProductIds({ orgId, productIds }: { orgId: string; pr
 	const invalidIds = uniqueIds.filter((id) => !matchedIds.has(id));
 	if (invalidIds.length > 0) {
 		throw new createHttpError.BadRequest("Um ou mais produtos selecionados não pertencem à organização.");
+	}
+}
+
+// As perguntas do checkout guardam só a referência ao campo (jsonb, sem FK): o campo precisa ser
+// desta organização e de VENDA. Desativado pode ficar — o checkout o ignora até ser reativado.
+async function validateShopOrderFieldPlacements({ orgId, fieldIds }: { orgId: string; fieldIds: string[] }) {
+	if (fieldIds.length === 0) return;
+	const matched = await db
+		.select({ id: customFields.id })
+		.from(customFields)
+		.where(and(eq(customFields.organizacaoId, orgId), eq(customFields.entidade, "VENDA"), inArray(customFields.id, fieldIds)));
+	if (matched.length !== new Set(fieldIds).size) {
+		throw new createHttpError.BadRequest("Uma ou mais perguntas do pedido não pertencem à organização.");
 	}
 }
 
@@ -153,6 +166,7 @@ async function updateShopSettingsRoute(request: NextRequest) {
 	// já excluídos, e travar o salvamento do painel por causa dele seria bloquear a edição de
 	// horário por um campo que nada mais lê.
 	await validateShopProductIds({ orgId, productIds: configuracoes.produtos.destaqueIds });
+	await validateShopOrderFieldPlacements({ orgId, fieldIds: configuracoes.camposPedido.map((placement) => placement.campoId) });
 
 	const [settings] = await db
 		.insert(shopSettings)

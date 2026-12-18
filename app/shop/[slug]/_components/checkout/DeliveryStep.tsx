@@ -34,6 +34,8 @@ import { getCEPInfo } from "@/lib/utils";
 import { getShopCartSubtotal } from "@/lib/shop/cart";
 import { resolveShopDeliveryFee } from "@/lib/shop/config";
 import { HAPTICS, triggerHaptic } from "@/lib/shop/haptics";
+import { isBlankOrderFieldAnswer, selectOrderFieldsForModality } from "@/lib/custom-fields/order-fields-shared";
+import OrderFieldsSection from "./OrderFieldsSection";
 
 type DeliveryStepProps = {
   onNext: () => void;
@@ -110,15 +112,28 @@ export default function DeliveryStep({ onNext }: DeliveryStepProps) {
       ? service.entrega.gratisAcima - subtotal
       : 0;
 
+  // Perguntas do pedido da modalidade escolhida: as obrigatórias seguram o CONTINUAR aqui, onde
+  // estão na tela — descobrir a falta só no envio obrigaria a voltar etapas.
+  const orderFields = selectOrderFieldsForModality(
+    catalog.orderFields,
+    delivery.modalidade,
+  );
+  const orderFieldAnswers = orderState.state.orderFieldAnswers;
+  const requiredOrderFieldsAnswered = orderFields.every(
+    (field) =>
+      !field.obrigatorio || !isBlankOrderFieldAnswer(orderFieldAnswers[field.campoId]),
+  );
+
   const canProceed =
-    delivery.modalidade === "RETIRADA" ||
-    (delivery.modalidade === "ENTREGA" &&
-      delivery.endereco?.localizacaoLogradouro &&
-      delivery.endereco?.localizacaoNumero &&
-      delivery.endereco?.localizacaoCidade &&
-      deliveryMinimumReached &&
-      fiscalDocumentIsReady &&
-      !isWaitingForStoredFiscalDocument);
+    requiredOrderFieldsAnswered &&
+    (delivery.modalidade === "RETIRADA" ||
+      (delivery.modalidade === "ENTREGA" &&
+        delivery.endereco?.localizacaoLogradouro &&
+        delivery.endereco?.localizacaoNumero &&
+        delivery.endereco?.localizacaoCidade &&
+        deliveryMinimumReached &&
+        fiscalDocumentIsReady &&
+        !isWaitingForStoredFiscalDocument));
 
   const orgLocation = [
     catalog.organization.localizacaoLogradouro,
@@ -293,6 +308,11 @@ export default function DeliveryStep({ onNext }: DeliveryStepProps) {
           {formatToMoney(service.entrega.pedidoMinimo)}.
         </p>
       ) : null}
+      <OrderFieldsSection
+        fields={orderFields}
+        answers={orderFieldAnswers}
+        onAnswer={orderState.updateOrderFieldAnswer}
+      />
       {isDelivery && missingForFreeDelivery > 0 ? (
         <p className="text-sm text-muted-foreground">
           Faltam{" "}

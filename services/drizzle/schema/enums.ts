@@ -615,9 +615,10 @@ export const externalEventProcessingStatusEnum = pgEnum("external_event_processi
 // CAMPOS PERSONALIZADOS
 // ============================================================================
 
-// A entidade que o campo personalizado estende. Hoje só CLIENTE — o enum existe para que
-// estender a PRODUTO/VENDA seja um ALTER TYPE, e não uma migração de tabela.
-export const customFieldEntityEnum = pgEnum("custom_field_entity", ["CLIENTE"]);
+// A entidade que o campo personalizado estende: CLIENTE (quem a pessoa é, vale até mudar) ou
+// VENDA (o que vale só para aquele pedido, ex. "precisa de descartáveis?"). Cada entidade tem a
+// sua tabela de valores (client_custom_field_values, sale_custom_field_values).
+export const customFieldEntityEnum = pgEnum("custom_field_entity", ["CLIENTE", "VENDA"]);
 
 // O tipo determina o formato do `valor` gravado (jsonb): ESCOLHA_UNICA → string,
 // ESCOLHA_MULTIPLA → string[], TEXTO → string, NUMERO → number, DATA → string ISO.

@@ -13,6 +13,7 @@ import {
 	campaignEvents,
 	catalogLinks,
 	clientCustomFieldValues,
+	saleCustomFieldValues,
 	clientDuplicateCandidates,
 	clientMergeLogs,
 	clientSellerReferences,
@@ -382,6 +383,8 @@ export const ORGANIZATION_DELETION_STEPS: TOrganizationDeletionStep[] = [
 	byOrganization("Vínculos diversos", clientDuplicateCandidates),
 	byOrganization("Vínculos diversos", clientMergeLogs),
 	byOrganization("Vínculos diversos", clientCustomFieldValues),
+	// Respostas do pedido: referenciam vendas e campos; saem antes dos dois.
+	byOrganization("Vínculos diversos", saleCustomFieldValues),
 	byOrganization("Vínculos diversos", productClientReferences),
 
 	// --- Produções (referenciam vendas/itens; deletar antes das vendas) ---

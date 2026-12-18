@@ -1,59 +1,12 @@
 import { formatToCPForCNPJ } from "@/lib/formatting";
 import { isValidCpfCnpj } from "@/lib/validation";
-import type { TCustomFieldValue, TCustomFieldValueInput } from "@/schemas/custom-fields";
+import type { TCustomFieldValueInput } from "@/schemas/custom-fields";
 import type { DBTransaction } from "@/services/drizzle";
 import { clientCustomFieldValues, clients, customFields } from "@/services/drizzle/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { type TNativeCustomFieldWriteThrough, resolveNativeCustomField } from "./native-catalog";
-
-type TCustomFieldDefinition = typeof customFields.$inferSelect;
-
-/**
- * Normaliza e valida um valor contra a definição do campo. Devolve o valor no formato canônico
- * que será gravado (jsonb ou coluna real): DATA vira ISO string, NUMERO vira number, escolhas
- * ficam restritas às opções declaradas.
- */
-function parseValueForField({ field, valor }: { field: TCustomFieldDefinition; valor: TCustomFieldValue }): TCustomFieldValue {
-	const optionValues = (field.opcoes ?? []).map((option) => option.valor);
-
-	switch (field.tipo) {
-		case "ESCOLHA_UNICA": {
-			if (typeof valor !== "string") throw new createHttpError.BadRequest(`O campo "${field.titulo}" espera uma única opção.`);
-			if (!optionValues.includes(valor)) throw new createHttpError.BadRequest(`Opção inválida para o campo "${field.titulo}".`);
-			return valor;
-		}
-		case "ESCOLHA_MULTIPLA": {
-			if (!Array.isArray(valor)) throw new createHttpError.BadRequest(`O campo "${field.titulo}" espera uma lista de opções.`);
-			for (const item of valor) {
-				if (typeof item !== "string" || !optionValues.includes(item)) {
-					throw new createHttpError.BadRequest(`Opção inválida para o campo "${field.titulo}".`);
-				}
-			}
-			// Duplicatas viram ruído em contagens de segmentação; a ordem declarada é a canônica.
-			return optionValues.filter((option) => valor.includes(option));
-		}
-		case "TEXTO": {
-			if (typeof valor !== "string") throw new createHttpError.BadRequest(`O campo "${field.titulo}" espera um texto.`);
-			const trimmedValue = valor.trim();
-			if (!trimmedValue) throw new createHttpError.BadRequest(`O campo "${field.titulo}" não pode ficar vazio.`);
-			return trimmedValue;
-		}
-		case "NUMERO": {
-			const numericValue = typeof valor === "number" ? valor : typeof valor === "string" ? Number(valor) : Number.NaN;
-			if (!Number.isFinite(numericValue)) throw new createHttpError.BadRequest(`O campo "${field.titulo}" espera um número.`);
-			return numericValue;
-		}
-		case "DATA": {
-			if (typeof valor !== "string") throw new createHttpError.BadRequest(`O campo "${field.titulo}" espera uma data.`);
-			const parsedDate = new Date(valor);
-			if (Number.isNaN(parsedDate.getTime())) throw new createHttpError.BadRequest(`Data inválida para o campo "${field.titulo}".`);
-			return parsedDate.toISOString();
-		}
-		default:
-			throw new createHttpError.BadRequest(`Tipo não suportado para o campo "${field.titulo}".`);
-	}
-}
+import { parseCustomFieldValue } from "./parse-value";
 
 type SaveClientCustomFieldValuesParams = {
 	trx: DBTransaction;
@@ -96,7 +49,7 @@ export async function saveClientCustomFieldValues({ trx, organizacaoId, clienteI
 		if (!field.ativo) throw new createHttpError.BadRequest(`O campo "${field.titulo}" está inativo e não aceita novos valores.`);
 		if (field.entidade !== "CLIENTE") throw new createHttpError.BadRequest(`O campo "${field.titulo}" não pertence à entidade cliente.`);
 
-		const parsedValue = parseValueForField({ field, valor: entry.valor });
+		const parsedValue = parseCustomFieldValue({ field, valor: entry.valor });
 		const nativeField = resolveNativeCustomField(field.chaveNativa);
 
 		if (nativeField?.writeThrough === "dataNascimento") {

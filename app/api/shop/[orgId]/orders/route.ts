@@ -22,6 +22,8 @@ import {
   sumAdmittedRewardsSaleValue,
   toSaleRewardRedemptionInputs,
 } from "@/lib/sales/sale-reward-redemption";
+import { resolveOrderFieldAnswers, selectOrderFieldsForModality } from "@/lib/custom-fields/order-fields";
+import { loadOrderFields, saveSaleCustomFieldValues } from "@/lib/custom-fields/sale-values";
 import { getShopCatalogProducts } from "@/lib/shop/catalog";
 import { getShopAvailability } from "@/lib/shop/availability";
 import { normalizeShopSettingsConfiguration, resolveShopDeliveryFee } from "@/lib/shop/config";
@@ -51,6 +53,9 @@ function hashShopOrderPayload(input: ReturnType<typeof CreateShopOrderInputSchem
       email: input.pagamento.online ? input.pagamento.email : undefined,
     },
     recompensaResgate: undefined,
+    // Sem respostas, a chave sai do hash: um retry de um checkout anterior às perguntas do pedido
+    // (sem o campo, que o parse completa com []) continua sendo o mesmo pedido.
+    customFieldAnswers: input.customFieldAnswers?.length ? input.customFieldAnswers : undefined,
     recompensasResgate: recompensas
       ? [...recompensas]
           .map((line) => ({ recompensaId: line.recompensaId, programaId: line.programaId ?? null, quantidade: line.quantidade ?? 1 }))
@@ -349,6 +354,14 @@ async function createShopOrder(request: NextRequest) {
     !configuracoes.atendimento.entrega.ativo
   )
     throw new createHttpError.BadRequest("Entrega não disponível.");
+
+  // Perguntas do pedido (configuracoes.camposPedido): validadas antes de qualquer gravação, para
+  // que uma resposta faltando recuse o pedido inteiro, nunca deixe uma venda pela metade.
+  const orderFields = selectOrderFieldsForModality(
+    await loadOrderFields({ organizacaoId: orgId, placements: configuracoes.camposPedido }),
+    input.entrega.modalidade,
+  );
+  const orderFieldAnswerRows = resolveOrderFieldAnswers({ fields: orderFields, answers: input.customFieldAnswers });
 
   const payloadHash = hashShopOrderPayload(input);
   const publicAccessTokenHash = hashPublicAccessToken(input.publicAccessToken);
@@ -670,6 +683,13 @@ async function createShopOrder(request: NextRequest) {
             );
           }
         }
+
+        await saveSaleCustomFieldValues({
+          trx: tx,
+          organizacaoId: orgId,
+          vendaId: insertedSale.id,
+          rows: orderFieldAnswerRows,
+        });
 
         if (admittedRewards.length > 0) {
           await tx.insert(saleItems).values(

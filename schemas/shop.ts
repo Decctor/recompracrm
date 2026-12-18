@@ -3,6 +3,7 @@ import { saleRewardRedemptionInputFields } from "@/schemas/cashback-programs";
 import { isValidCpfCnpj } from "@/lib/validation";
 import { z } from "zod";
 import { AppliedCouponSchema, type TAppliedCoupon } from "./coupons";
+import { CustomFieldValueInputSchema } from "./custom-fields";
 import {
   PaymentMethodEnum,
   ShopOnlinePaymentMethodEnum,
@@ -285,6 +286,34 @@ export type TShopAppearanceConfiguration = z.infer<
   typeof ShopAppearanceConfigurationSchema
 >;
 
+/**
+ * Uma pergunta do pedido colocada no checkout da loja: só a referência ao campo personalizado de
+ * VENDA e a política LOCAL (obrigatoriedade e em quais modalidades perguntar). Título, tipo e
+ * opções continuam na definição em `custom_fields` — mesmo formato do cadastro do POI
+ * (`PoiRegistrationFieldConfigSchema`). A ordem do array é a ordem das perguntas.
+ */
+export const ShopOrderFieldPlacementSchema = z.object({
+  campoId: z.string({
+    required_error: "ID do campo da pergunta do pedido não informado.",
+    invalid_type_error: "Tipo não válido para o ID do campo da pergunta do pedido.",
+  }),
+  obrigatorio: z
+    .boolean({
+      invalid_type_error: "Tipo não válido para a obrigatoriedade da pergunta do pedido.",
+    })
+    .default(false),
+  modalidades: z
+    .array(
+      z.enum(["RETIRADA", "ENTREGA"], {
+        invalid_type_error: "Tipo não válido para a modalidade da pergunta do pedido.",
+      }),
+      { invalid_type_error: "Tipo não válido para as modalidades da pergunta do pedido." },
+    )
+    .min(1, "Selecione ao menos uma modalidade para a pergunta do pedido.")
+    .default(["RETIRADA", "ENTREGA"]),
+});
+export type TShopOrderFieldPlacement = z.infer<typeof ShopOrderFieldPlacementSchema>;
+
 export const ShopSettingsConfigurationSchema = z
   .object({
     atendimento: ShopServiceConfigurationSchema.default({
@@ -320,8 +349,22 @@ export const ShopSettingsConfigurationSchema = z
       produtoIds: [],
       destaqueIds: [],
     }),
+    camposPedido: z
+      .array(ShopOrderFieldPlacementSchema, {
+        invalid_type_error: "Tipo não válido para as perguntas do pedido.",
+      })
+      .default([]),
   })
   .strict()
+  .refine(
+    (data) =>
+      new Set(data.camposPedido.map((placement) => placement.campoId)).size ===
+      data.camposPedido.length,
+    {
+      message: "A mesma pergunta foi colocada mais de uma vez no checkout.",
+      path: ["camposPedido"],
+    },
+  )
   .refine(
     (data) =>
       !data.aparencia.headerCoverUrl || !!data.aparencia.headerCoverTipo,
@@ -378,6 +421,7 @@ export const DEFAULT_SHOP_SETTINGS_CONFIGURATION: TShopSettingsConfiguration = {
     produtoIds: [],
     destaqueIds: [],
   },
+  camposPedido: [],
 };
 
 export const ShopSettingsSchema = z.object({
@@ -587,6 +631,13 @@ export const CreateShopOrderInputSchema = z.object({
     .string({ invalid_type_error: "Tipo não válido para observações." })
     .optional()
     .nullable(),
+  // Respostas às perguntas do pedido (configuracoes.camposPedido). Validadas no servidor contra a
+  // colocação da modalidade escolhida: obrigatoriedade e opções não dependem do navegador.
+  customFieldAnswers: z
+    .array(CustomFieldValueInputSchema, {
+      invalid_type_error: "Tipo não válido para as respostas do pedido.",
+    })
+    .default([]),
 });
 export type TCreateShopOrderInput = z.infer<typeof CreateShopOrderInputSchema>;
 

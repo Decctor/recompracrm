@@ -25,6 +25,7 @@ import {
 	CalendarDays,
 	CreditCard,
 	Image as ImageIcon,
+	ListChecks,
 	Package,
 	Plus,
 	QrCode,
@@ -39,11 +40,12 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import ShopOrderFieldsSection from "./ShopOrderFieldsSection";
 import { toast } from "sonner";
 import z from "zod";
 
 type TSettings = NonNullable<TGetShopSettingsOutput["data"]>;
-type TSection = "visao-geral" | "atendimento" | "pagamento" | "horarios" | "operacao" | "aparencia" | "produtos";
+type TSection = "visao-geral" | "atendimento" | "pagamento" | "horarios" | "operacao" | "perguntas" | "aparencia" | "produtos";
 
 const ShopHeaderCoverFileSchema = z.object({
 	file: z.instanceof(File).optional(),
@@ -71,6 +73,7 @@ const SECTIONS: Array<{ value: TSection; label: string; icon: typeof Store }> = 
 	{ value: "pagamento", label: "Pagamento", icon: CreditCard },
 	{ value: "horarios", label: "Horários", icon: CalendarDays },
 	{ value: "operacao", label: "Operação", icon: Settings2 },
+	{ value: "perguntas", label: "Perguntas do pedido", icon: ListChecks },
 	{ value: "aparencia", label: "Aparência", icon: ImageIcon },
 	{ value: "produtos", label: "Produtos", icon: ShoppingBag },
 ];
@@ -196,6 +199,7 @@ export default function ShopSettingsPanel({ settings }: { settings: TSettings })
 					{section === "pagamento" ? <PaymentSection config={draft.configuracoes} updateConfig={updateConfig} /> : null}
 					{section === "horarios" ? <SchedulesSection config={draft.configuracoes} updateOperation={updateOperation} /> : null}
 					{section === "operacao" ? <OperationSection config={draft.configuracoes} updateOperation={updateOperation} /> : null}
+					{section === "perguntas" ? <ShopOrderFieldsSection config={draft.configuracoes} updateConfig={updateConfig} /> : null}
 					{section === "aparencia" ? (
 						<AppearanceSection
 							config={draft.configuracoes}

@@ -19,6 +19,14 @@ export const TicketPreparoDadosSchema = z.object({
 	clienteNome: z.string({ invalid_type_error: "Tipo não válido para o nome do cliente." }).optional().nullable(),
 	codigoInterno: z.string({ invalid_type_error: "Tipo não válido para o código interno." }).optional().nullable(),
 	observacoes: z.string({ invalid_type_error: "Tipo não válido para as observações." }).optional().nullable(),
+	// Respostas às perguntas do pedido, uma linha cada ("SEM DESCARTÁVEIS", "Mensagem do cartão:
+	// ..."). Ausente em jobs antigos e em pedidos sem pergunta.
+	respostas: z
+		.array(z.string({ invalid_type_error: "Tipo não válido para a resposta do pedido." }), {
+			invalid_type_error: "Tipo não válido para as respostas do pedido.",
+		})
+		.optional()
+		.nullable(),
 	// Estação de preparo deste ticket (docs/dev-planning/preparation-stations-plan.md). Ausente em
 	// jobs antigos e em orgs sem estação: ticket único, sem cabeçalho de estação.
 	estacao: z
@@ -156,6 +164,9 @@ p { margin: 0; }
 /* Observação: a linha que a cozinha erra quando passa despercebida — invertida, não só negrito. */
 .observacao { display: inline-block; margin-top: 0.8mm; padding: 0.5mm 1mm; background: #000; color: #fff; font-size: 9.5pt; }
 .observacoes-pedido { margin-top: 1mm; padding: 1.5mm 1mm; border: 0.5mm solid #000; font-size: 10pt; }
+/* Respostas do pedido: decidem a montagem da sacola (descartáveis), então ficam em caixa própria. */
+.respostas-pedido { margin-top: 1mm; padding: 1.5mm 1mm; border: 0.5mm solid #000; font-size: 10pt; }
+.respostas-pedido p { word-break: break-word; }
 .rodape { margin-top: 2mm; font-size: 8pt; }
 ${
 	dados.estacao
@@ -178,6 +189,7 @@ ${contexto ? `<p class="centro contexto">${contexto}</p>` : ""}
 <p class="centro meta">${formatDateTimeInOperationTimezone(dados.data)}${dados.clienteNome ? ` &middot; ${escapeHtml(dados.clienteNome)}` : ""}</p>
 <div class="sep"></div>
 <table class="itens">${itensHtml}</table>
+${dados.respostas?.length ? `<div class="respostas-pedido">${dados.respostas.map((resposta) => `<p>${escapeHtml(resposta)}</p>`).join("")}</div>` : ""}
 ${dados.observacoes ? `<div class="observacoes-pedido">OBS: ${escapeHtml(dados.observacoes)}</div>` : ""}
 ${outrosItens.length > 0 ? `${renderOutrosItensHtml(outrosItens)}\n` : ""}<div class="sep"></div>
 <p class="centro rodape">${totalItens} ${totalItens === 1 ? "ITEM" : "ITENS"}${

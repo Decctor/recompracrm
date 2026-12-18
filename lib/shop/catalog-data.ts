@@ -1,4 +1,5 @@
 import { getShopFeaturedCoupons } from "@/lib/coupons/shop-featured-data";
+import { loadOrderFields } from "@/lib/custom-fields/sale-values";
 import { sortGroupsByChannelOrder, sortProductsByChannelOrder } from "@/lib/products/sales-channels";
 import { loadChannelState } from "@/lib/products/sales-channels-store";
 import { getShopAvailability } from "@/lib/shop/availability";
@@ -55,7 +56,7 @@ export async function getShopCatalogData(orgId: string) {
 	// O estado do canal é lido aqui (e não só dentro do catálogo) porque a ordem dos grupos mora
 	// nele: a mesma leitura serve para filtrar produtos e para ordenar a vitrine.
 	const channelState = await loadChannelState({ orgId, canal: "SHOP" });
-	const [cashbackProgram, catalogProducts, mostOrderedIds] = await Promise.all([
+	const [cashbackProgram, catalogProducts, mostOrderedIds, orderFields] = await Promise.all([
 		db.query.cashbackPrograms.findFirst({
 			where: (fields, { and, eq }) => and(eq(fields.organizacaoId, orgId), eq(fields.ativo, true)),
 			columns: {
@@ -71,6 +72,8 @@ export async function getShopCatalogData(orgId: string) {
 		}),
 		getShopCatalogProducts({ orgId, configuracoes, channelState }),
 		getMostOrderedShopProductIds({ orgId }),
+		// Perguntas do pedido já resolvidas (definição + colocação): o checkout só renderiza.
+		loadOrderFields({ organizacaoId: orgId, placements: configuracoes.camposPedido }),
 	]);
 
 	const groups = sortGroupsByChannelOrder(
@@ -116,6 +119,7 @@ export async function getShopCatalogData(orgId: string) {
 		products: sortProductsByChannelOrder(catalogProducts, channelState?.channel.ordemProdutos ?? []),
 		blocks,
 		featuredCoupons,
+		orderFields,
 	};
 }
 export type TShopCatalogData = Awaited<ReturnType<typeof getShopCatalogData>>;
