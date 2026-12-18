@@ -1,3 +1,4 @@
+import { resolveMessageTemplateForWhatsappPhone } from "@/lib/message-templates/lifecycle";
 import { markChatAnswered } from "@/lib/chats/attendance-state";
 import { isWhatsappWindowOpen } from "@/lib/chats/whatsapp-window-status";
 import { getChatMediaUrl } from "@/lib/files-storage/chat-media";
@@ -120,7 +121,8 @@ export async function resolveApprovedTemplate({
 		throw new createHttpError.BadRequest(`O template "${template.nome}" não está aprovado para este número.`);
 	}
 
-	return template;
+	// O conteúdo aprovado neste número, não o local (que pode ter alterações ainda não enviadas).
+	return resolveMessageTemplateForWhatsappPhone({ template, phoneId: conexaoTelefoneId });
 }
 
 type TDeliverChatMessageParams = {

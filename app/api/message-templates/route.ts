@@ -2,7 +2,6 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { assertCanEditCommunication, assertCanPickMessageTemplates, assertCanPublishCommunication } from "@/lib/communication/access";
 import type { TAuthUserSession } from "@/lib/authentication/types";
-import { lockConnectedWhatsappPhone, mergeMessageTemplatePhoneMetadataSql } from "@/lib/db-utils";
 import { MessageTemplateSchema } from "@/schemas/message-templates";
 import { db } from "@/services/drizzle";
 import { messageTemplates } from "@/services/drizzle/schema";
@@ -14,15 +13,22 @@ import z from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { canPublishCommunication } from "@/lib/permissions/communication";
 import {
-	applyWhatsappSubmissionResultToMetadata,
 	assertMessageTemplateValidForWhatsapp,
-	buildWhatsappSubmissionPhoneMetadata,
 	createEmptyMessageTemplateMetadata,
 	deleteMessageTemplateFromMetaPhones,
 	normalizeMessageTemplateContentParameters,
-	submitMessageTemplateToWhatsappPhone,
 	withComputedMessageTemplateStatus,
 } from "@/lib/message-templates";
+import { submitMessageTemplateToConnectedPhones } from "@/lib/message-templates/connected-phones";
+import {
+	getMessageTemplateLifecycleUrgency,
+	hasUnsentMessageTemplateChanges,
+	matchesMessageTemplateLifecycleFilter,
+	resolveMessageTemplateLifecycle,
+} from "@/lib/message-templates/lifecycle";
+import { MessageTemplateLifecycleFilterEnum, type TMessageTemplateLifecycleFilterEnum } from "@/schemas/enums";
+import type { TMessageTemplateContent, TMessageTemplateMetadata } from "@/schemas/message-templates";
+import type { TMessageTemplateCategory } from "@/lib/message-templates/types";
 import { getOrganizationWhatsappPhoneIds, getOrganizationWhatsappPhones } from "@/lib/whatsapp/organization-phones";
 import { validateSurveyButtons } from "@/lib/message-templates/survey-validation";
 import { assertTemplateButtonsNotFrozen } from "@/lib/message-templates/survey-guards";
@@ -38,40 +44,10 @@ function toPlainJson(value: unknown) {
 // permitiria que uma aba aberta antes de uma desconexão regravasse entradas de telefones já removidos.
 export const CreateMessageTemplateInputSchema = z.object({
 	messageTemplate: MessageTemplateSchema.omit({ autorId: true, dataInsercao: true, metadados: true }),
-	submitWhatsapp: z.boolean().optional().default(true),
+	// Salvar nunca envia à Meta por conta própria: quem envia pede explicitamente.
+	submitWhatsapp: z.boolean().optional().default(false),
 });
 export type TCreateMessageTemplateInput = z.infer<typeof CreateMessageTemplateInputSchema>;
-
-async function persistWhatsappSubmissionPhoneMetadata({
-	templateId,
-	organizationId,
-	phoneId,
-	idExterno,
-}: {
-	templateId: string;
-	organizationId: string;
-	phoneId: string;
-	idExterno: string | null;
-}) {
-	return db.transaction(async (tx) => {
-		const connected = await lockConnectedWhatsappPhone({ trx: tx, organizationId, phoneId });
-		if (!connected) return false;
-
-		const updatedRows = await tx
-			.update(messageTemplates)
-			.set({
-				metadados: mergeMessageTemplatePhoneMetadataSql({
-					entries: { [phoneId]: buildWhatsappSubmissionPhoneMetadata(idExterno) },
-					mode: "replace",
-				}),
-				dataAtualizacao: new Date(),
-			})
-			.where(and(eq(messageTemplates.id, templateId), eq(messageTemplates.organizacaoId, organizationId)))
-			.returning({ id: messageTemplates.id });
-
-		return updatedRows.length > 0;
-	});
-}
 
 export async function createMessageTemplate({
 	input,
@@ -104,60 +80,16 @@ export async function createMessageTemplate({
 
 	if (!input.submitWhatsapp) {
 		return {
-			data: { insertedId: insertedTemplate.id, phoneResults: null },
-			message: "Template criado com sucesso.",
+			data: { insertedId: insertedTemplate.id, submission: null },
+			message: "Rascunho salvo. Ele só vai para a Meta quando você enviar para aprovação.",
 		};
 	}
 
-	const phones = await getOrganizationWhatsappPhones(organizationId);
-	// if (phones.length === 0) throw new createHttpError.NotFound("Nenhum telefone cadastrado na conexão WhatsApp.");
-
-	let nextMetadata = insertedTemplate.metadados;
-	const phoneResults = [];
-
-	for (const phone of phones) {
-		try {
-			const result = await submitMessageTemplateToWhatsappPhone({
-				template: { ...insertedTemplate, metadados: nextMetadata },
-				phone,
-				organizationId,
-				mode: "create",
-			});
-			nextMetadata = applyWhatsappSubmissionResultToMetadata({
-				metadata: nextMetadata,
-				phoneId: phone.id,
-				idExterno: result.idExterno,
-			});
-			const persisted = await persistWhatsappSubmissionPhoneMetadata({
-				templateId: insertedTemplate.id,
-				organizationId,
-				phoneId: phone.id,
-				idExterno: result.idExterno,
-			});
-			if (!persisted) {
-				phoneResults.push({
-					...result,
-					success: false as const,
-					message: "O telefone foi desconectado durante a criação do template.",
-				});
-				continue;
-			}
-			phoneResults.push(result);
-		} catch (error) {
-			phoneResults.push({ phoneId: phone.id, success: false, idExterno: null, message: error instanceof Error ? error.message : "Erro desconhecido" });
-		}
-	}
-
-	const successful = phoneResults.filter((result) => result.success).length;
-	const failed = phoneResults.length - successful;
-	if (successful === 0 && failed > 0) throw new createHttpError.BadRequest(phoneResults[0]?.message || "Erro ao criar template na Meta.");
-
+	const submission = await submitMessageTemplateToConnectedPhones({ templateId: insertedTemplate.id, organizationId });
 	return {
-		data: {
-			insertedId: insertedTemplate.id,
-			phoneResults: { successful, failed, details: phoneResults },
-		},
-		message: failed > 0 ? `Template criado com ${successful} telefone(s) e ${failed} falha(s).` : "Template criado com sucesso em todos os telefones.",
+		data: { insertedId: insertedTemplate.id, submission },
+		// Uma falha no envio não desfaz o template: ele fica salvo como rascunho e a listagem pede o envio.
+		message: submission.falhas > 0 ? `Template salvo. ${submission.mensagem}` : submission.mensagem,
 	};
 }
 export type TCreateMessageTemplateOutput = Awaited<ReturnType<typeof createMessageTemplate>>;
@@ -168,7 +100,7 @@ async function createMessageTemplateRoute(request: NextRequest) {
 	assertCanEditCommunication(session);
 	const payload = await request.json();
 	const input = CreateMessageTemplateInputSchema.parse(payload);
-	// Criar já enviando para a Meta é publicar; sem `publicar`, o cliente manda `submitWhatsapp: false`.
+	// Criar já enviando para a Meta é publicar.
 	if (input.submitWhatsapp) assertCanPublishCommunication(session);
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
@@ -179,7 +111,7 @@ async function createMessageTemplateRoute(request: NextRequest) {
 export const UpdateMessageTemplateInputSchema = z.object({
 	messageTemplateId: z.string({ required_error: "ID do template não informado." }),
 	messageTemplate: MessageTemplateSchema.omit({ autorId: true, dataInsercao: true, metadados: true }).partial(),
-	submitWhatsapp: z.boolean().optional().default(true),
+	submitWhatsapp: z.boolean().optional().default(false),
 });
 export type TUpdateMessageTemplateInput = z.infer<typeof UpdateMessageTemplateInputSchema>;
 
@@ -239,72 +171,56 @@ export async function updateMessageTemplate({
 		categoria: input.messageTemplate.categoria ?? existingTemplate.categoria,
 		dataAtualizacao: new Date(),
 	};
-	const updatedLocal = { ...existingTemplate, ...updateSet };
-
 	await db
 		.update(messageTemplates)
 		.set(updateSet)
 		.where(and(eq(messageTemplates.id, existingTemplate.id), eq(messageTemplates.organizacaoId, organizationId)));
 
-	if (!input.submitWhatsapp || (!input.messageTemplate.conteudo && !input.messageTemplate.categoria)) {
+	if (!input.submitWhatsapp) {
 		return {
-			data: { updatedId: existingTemplate.id, phoneResults: null },
-			message: "Template atualizado com sucesso.",
+			data: { updatedId: existingTemplate.id, submission: null },
+			message: describeSaveWithoutSubmission({ input, existingTemplate, content }),
 		};
 	}
 
-	const phones = await getOrganizationWhatsappPhones(organizationId);
-	let nextMetadata = updatedLocal.metadados;
-	const phoneResults = [];
-
-	for (const phone of phones) {
-		try {
-			const result = await submitMessageTemplateToWhatsappPhone({
-				template: { ...updatedLocal, metadados: nextMetadata },
-				phone,
-				organizationId,
-				mode: "upsert",
-			});
-			nextMetadata = applyWhatsappSubmissionResultToMetadata({ metadata: nextMetadata, phoneId: phone.id, idExterno: result.idExterno });
-			const persisted = await persistWhatsappSubmissionPhoneMetadata({
-				templateId: existingTemplate.id,
-				organizationId,
-				phoneId: phone.id,
-				idExterno: result.idExterno,
-			});
-			if (!persisted) {
-				phoneResults.push({
-					...result,
-					success: false as const,
-					message: "O telefone foi desconectado durante a atualização do template.",
-				});
-				continue;
-			}
-			phoneResults.push(result);
-		} catch (error) {
-			phoneResults.push({ phoneId: phone.id, success: false, idExterno: null, message: error instanceof Error ? error.message : "Erro desconhecido" });
-		}
-	}
-
-	const successful = phoneResults.filter((result) => result.success).length;
-	const failed = phoneResults.length - successful;
-	if (successful === 0 && failed > 0) throw new createHttpError.BadRequest(phoneResults[0]?.message || "Erro ao atualizar template na Meta.");
-
+	const submission = await submitMessageTemplateToConnectedPhones({ templateId: existingTemplate.id, organizationId });
 	return {
-		data: { updatedId: existingTemplate.id, phoneResults: { successful, failed, details: phoneResults } },
-		message:
-			failed > 0 ? `Template atualizado com ${successful} telefone(s) e ${failed} falha(s).` : "Template atualizado com sucesso em todos os telefones.",
+		data: { updatedId: existingTemplate.id, submission },
+		message: submission.falhas > 0 ? `Alterações salvas. ${submission.mensagem}` : submission.mensagem,
 	};
 }
 export type TUpdateMessageTemplateOutput = Awaited<ReturnType<typeof updateMessageTemplate>>;
+
+function describeSaveWithoutSubmission({
+	input,
+	existingTemplate,
+	content,
+}: {
+	input: TUpdateMessageTemplateInput;
+	existingTemplate: { status: string; categoria: string; conteudo: TMessageTemplateContent; metadados: TMessageTemplateMetadata };
+	content: TMessageTemplateContent;
+}) {
+	const nextStatus = input.messageTemplate.status;
+	if (nextStatus && nextStatus !== existingTemplate.status) {
+		if (nextStatus === "ARQUIVADO") return "Template arquivado.";
+		if (existingTemplate.status === "ARQUIVADO") return "Template desarquivado.";
+	}
+	const changedWhatsapp = Object.values(existingTemplate.metadados.porNumeroTelefone).some((entry) =>
+		hasUnsentMessageTemplateChanges({
+			template: { conteudo: content, categoria: input.messageTemplate.categoria ?? (existingTemplate.categoria as TMessageTemplateCategory) },
+			entry,
+		}),
+	);
+	if (changedWhatsapp) return "Alterações salvas. Os disparos seguem com a versão aprovada até você enviar as alterações à Meta.";
+	return Object.keys(existingTemplate.metadados.porNumeroTelefone).length > 0 ? "Template salvo." : "Rascunho salvo.";
+}
 
 async function updateMessageTemplateRoute(request: NextRequest) {
 	const session = await getCurrentSessionUncached();
 	if (!session) throw new createHttpError.Unauthorized("Você não está autenticado.");
 	assertCanEditCommunication(session);
 	const input = UpdateMessageTemplateInputSchema.parse(await request.json());
-	// Mesma condição de `updateMessageTemplate` para reenviar à Meta: só conteúdo ou categoria disparam o envio.
-	if (input.submitWhatsapp && (input.messageTemplate.conteudo || input.messageTemplate.categoria)) assertCanPublishCommunication(session);
+	if (input.submitWhatsapp) assertCanPublishCommunication(session);
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");
 	const result = await updateMessageTemplate({ input, organizationId, canPublish: canPublishCommunication(session.membership?.permissoes) });
@@ -373,8 +289,33 @@ export const GetMessageTemplatesInputSchema = z.object({
 		.optional()
 		.nullable(),
 	pageSize: pageSizeInputSchema(),
+	// Com filtro, a listagem passa a vir com o ciclo de vida filtrado e contado (tela de templates).
+	// Sem filtro, segue como antes, incluindo arquivados (seletores de campanha e do hub).
+	lifecycleFilter: MessageTemplateLifecycleFilterEnum.optional().nullable(),
 });
 export type TGetMessageTemplatesInput = z.infer<typeof GetMessageTemplatesInputSchema>;
+
+// O registro do conteúdo enviado por número fica no `byId` (comparação); na lista só pesaria.
+function withoutSentContent(metadata: TMessageTemplateMetadata): TMessageTemplateMetadata {
+	return {
+		...metadata,
+		porNumeroTelefone: Object.fromEntries(
+			Object.entries(metadata.porNumeroTelefone).map(([phoneId, entry]) => [phoneId, { ...entry, conteudoEnviado: null }]),
+		),
+	};
+}
+
+function withLifecycle<T extends Parameters<typeof resolveMessageTemplateLifecycle>[0]["template"]>(
+	template: T,
+	connectedPhoneIds: ReadonlySet<string>,
+) {
+	return {
+		...withComputedMessageTemplateStatus(template, connectedPhoneIds),
+		ciclo: resolveMessageTemplateLifecycle({ template, connectedPhoneIds }),
+	};
+}
+
+const LIFECYCLE_FILTERS = MessageTemplateLifecycleFilterEnum.options;
 
 export async function getMessageTemplates({ input, organizationId }: { input: TGetMessageTemplatesInput; organizationId: string }) {
 	if (input.id) {
@@ -387,7 +328,7 @@ export async function getMessageTemplates({ input, organizationId }: { input: TG
 		]);
 		if (!template) throw new createHttpError.NotFound("Template não encontrado.");
 		return {
-			data: { byId: withComputedMessageTemplateStatus(template, connectedPhoneIds), default: null },
+			data: { byId: withLifecycle(template, connectedPhoneIds), default: null },
 			message: "Template encontrado com sucesso.",
 		};
 	}
@@ -405,6 +346,10 @@ export async function getMessageTemplates({ input, organizationId }: { input: TG
 				createSimplifiedSearchCondition(sql`${messageTemplates.conteudo}->'corpo'->>'conteudo'`, term),
 			) as SQL,
 		);
+	}
+
+	if (input.lifecycleFilter) {
+		return getMessageTemplatesByLifecycle({ conditions, filter: input.lifecycleFilter, page, pageSize: PAGE_SIZE, organizationId });
 	}
 
 	const [templatesMatchedResult, templates, connectedPhoneIds] = await Promise.all([
@@ -427,9 +372,62 @@ export async function getMessageTemplates({ input, organizationId }: { input: TG
 		data: {
 			byId: null,
 			default: {
-				messageTemplates: templates.map((template) => withComputedMessageTemplateStatus(template, connectedPhoneIds)),
+				messageTemplates: templates.map((template) => {
+					const item = withLifecycle(template, connectedPhoneIds);
+					return { ...item, metadados: withoutSentContent(item.metadados) };
+				}),
 				messageTemplatesMatched: templatesMatchedCount,
 				totalPages: Math.ceil(templatesMatchedCount / PAGE_SIZE),
+				contagens: null as Record<TMessageTemplateLifecycleFilterEnum, number> | null,
+			},
+		},
+		message: "Templates encontrados com sucesso.",
+	};
+}
+
+/**
+ * O estado é derivado (metadados por número × números conectados × conteúdo enviado), então filtro e
+ * contagem acontecem depois de ler. Uma organização tem dezenas de templates, não milhares.
+ */
+async function getMessageTemplatesByLifecycle({
+	conditions,
+	filter,
+	page,
+	pageSize,
+	organizationId,
+}: {
+	conditions: SQL[];
+	filter: TMessageTemplateLifecycleFilterEnum;
+	page: number;
+	pageSize: number;
+	organizationId: string;
+}) {
+	const [templates, connectedPhoneIds] = await Promise.all([
+		db.query.messageTemplates.findMany({
+			where: and(...conditions),
+			with: { autor: { columns: { id: true, nome: true, avatarUrl: true } } },
+			orderBy: (fields, { desc }) => desc(fields.dataInsercao),
+		}),
+		getOrganizationWhatsappPhoneIds(organizationId),
+	]);
+	const items = templates.map((template) => withLifecycle(template, connectedPhoneIds));
+	const contagens = Object.fromEntries(
+		LIFECYCLE_FILTERS.map((option) => [option, items.filter((item) => matchesMessageTemplateLifecycleFilter(item.ciclo, option)).length]),
+	) as Record<TMessageTemplateLifecycleFilterEnum, number>;
+	const matched = items.filter((item) => matchesMessageTemplateLifecycleFilter(item.ciclo, filter));
+	// Em "precisam de ação", o que já trava campanha vem primeiro; a ordem estável mantém a data dentro de cada grupo.
+	if (filter === "ACAO") matched.sort((a, b) => getMessageTemplateLifecycleUrgency(a.ciclo) - getMessageTemplateLifecycleUrgency(b.ciclo));
+
+	return {
+		data: {
+			byId: null,
+			default: {
+				messageTemplates: matched
+					.slice(pageSize * (page - 1), pageSize * page)
+					.map((item) => ({ ...item, metadados: withoutSentContent(item.metadados) })),
+				messageTemplatesMatched: matched.length,
+				totalPages: Math.ceil(matched.length / pageSize),
+				contagens: contagens as Record<TMessageTemplateLifecycleFilterEnum, number> | null,
 			},
 		},
 		message: "Templates encontrados com sucesso.",
@@ -449,6 +447,7 @@ async function getMessageTemplatesRoute(request: NextRequest) {
 		search: request.nextUrl.searchParams.get("search") ?? undefined,
 		page: request.nextUrl.searchParams.get("page") ?? undefined,
 		pageSize: request.nextUrl.searchParams.get("pageSize") ?? undefined,
+		lifecycleFilter: request.nextUrl.searchParams.get("lifecycleFilter") ?? undefined,
 	});
 	const organizationId = session.membership?.organizacao.id;
 	if (!organizationId) throw new createHttpError.Unauthorized("Você precisa estar vinculado a uma organização para acessar esse recurso.");

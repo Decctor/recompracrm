@@ -261,6 +261,8 @@ async function getWhatsappAuthCallbackRoute(req: NextRequest) {
 	const phonesToSync = (await getOrganizationWhatsappPhones(organizationId)).filter((phone) => connectedPhoneIds.has(phone.id));
 	const organizationTemplates = await db.query.messageTemplates.findMany({ where: eq(messageTemplates.organizacaoId, organizationId) });
 	for (const template of organizationTemplates) {
+		// Arquivado não vai para número novo: a loja tirou o template de uso.
+		if (template.status === "ARQUIVADO") continue;
 		let nextMetadata = template.metadados;
 		for (const phone of phonesToSync) {
 			try {
@@ -272,7 +274,11 @@ async function getWhatsappAuthCallbackRoute(req: NextRequest) {
 					origin: "whatsapp_auth_callback",
 					mode: "create",
 				});
-				nextMetadata = applyWhatsappSubmissionResultToMetadata({ metadata: nextMetadata, phoneId: phone.id, idExterno: result.idExterno });
+				nextMetadata = applyWhatsappSubmissionResultToMetadata({
+					template: { ...template, metadados: nextMetadata },
+					phoneId: phone.id,
+					idExterno: result.idExterno,
+				});
 				await db.transaction(async (tx) => {
 					const connected = await lockConnectedWhatsappPhone({ trx: tx, organizationId, phoneId: phone.id });
 					if (!connected) return;
@@ -280,7 +286,7 @@ async function getWhatsappAuthCallbackRoute(req: NextRequest) {
 						.update(messageTemplates)
 						.set({
 							metadados: mergeMessageTemplatePhoneMetadataSql({
-								entries: { [phone.id]: buildWhatsappSubmissionPhoneMetadata(result.idExterno) },
+								entries: { [phone.id]: buildWhatsappSubmissionPhoneMetadata({ template, idExterno: result.idExterno }) },
 								mode: "replace",
 							}),
 							dataAtualizacao: new Date(),

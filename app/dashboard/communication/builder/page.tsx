@@ -2,12 +2,12 @@ import { getCurrentSession } from "@/lib/authentication/session";
 import { resolveCommunicationPermissions } from "@/lib/permissions/communication";
 import { redirect } from "next/navigation";
 import MessageTemplateBuilder from "./_components/message-template-builder";
-import { getMessageTemplateById } from "./_lib";
+import { getMessageTemplateById, getMessageTemplateDuplicateDraft } from "./_lib";
 import { getErrorMessage } from "@/lib/errors";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 
 type MessageTemplateBuilderPageProps = {
-	searchParams: Promise<{ templateId?: string }>;
+	searchParams: Promise<{ templateId?: string; duplicateFrom?: string }>;
 };
 
 export default async function MessageTemplateBuilderPage({ searchParams }: MessageTemplateBuilderPageProps) {
@@ -19,11 +19,16 @@ export default async function MessageTemplateBuilderPage({ searchParams }: Messa
 	if (!permissions.editar) redirect("/dashboard/communication");
 
 	try {
-		const { templateId } = await searchParams;
-		const template = await getMessageTemplateById({ templateId: templateId || null, organizationId: authSession.membership.organizacao.id });
+		const { templateId, duplicateFrom } = await searchParams;
+		const organizationId = authSession.membership.organizacao.id;
+		const template = await getMessageTemplateById({ templateId: templateId || null, organizationId });
+		// "Criar nova versão" (template desativado pela Meta, ou duplicar): um rascunho novo a partir do outro.
+		const duplicateDraft = template ? null : await getMessageTemplateDuplicateDraft({ templateId: duplicateFrom || null, organizationId });
 		return (
 			<MessageTemplateBuilder
+				key={template?.id ?? (duplicateDraft ? `duplicate-${duplicateFrom}` : "new")}
 				template={template}
+				duplicateDraft={duplicateDraft}
 				organizationId={authSession.membership.organizacao.id}
 				organizationName={authSession.membership.organizacao.nome}
 				organizationLogoUrl={authSession.membership.organizacao.logoUrl}

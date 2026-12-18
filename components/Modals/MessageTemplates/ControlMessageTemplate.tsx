@@ -35,7 +35,7 @@ function ControlMessageTemplate({
 	callbacks,
 }: ControlMessageTemplateProps) {
 	const { data: messageTemplate, isLoading, isError, error } = useMessageTemplateById({ id: messageTemplateId });
-	// Sem comunicacao.publicar o template é salvo sem ir para a Meta: a API recusaria o envio.
+	// Salvar nunca envia sozinho: com comunicacao.publicar há "salvar e enviar"; sem ela, só salvar.
 	const { publicar: canPublish } = useCommunicationPermissions();
 	const messageTemplateState = useMessageTemplateState({ organizationName });
 	const { state, resetState, redefineState, unknownVariables } = messageTemplateState;
@@ -49,7 +49,8 @@ function ControlMessageTemplate({
 		},
 		onSuccess: async (response) => {
 			if (callbacks?.onSuccess) callbacks.onSuccess();
-			toast.success(response.message);
+			if (response.data.submission && response.data.submission.falhas > 0) toast.warning(response.message);
+			else toast.success(response.message);
 			resetState();
 			closeModal();
 		},
@@ -63,15 +64,18 @@ function ControlMessageTemplate({
 		},
 	});
 
-	function handleSubmit() {
+	function handleSave(submitWhatsapp: boolean) {
 		if (!validateMessageTemplateForm({ messageTemplate: state.messageTemplate, unknownVariables })) return;
 
 		handleUpdateMessageTemplate({
 			messageTemplateId,
 			messageTemplate: state.messageTemplate,
-			submitWhatsapp: canPublish,
+			submitWhatsapp,
 		});
 	}
+	// Com uma versão aprovada, enviar de novo volta o template para análise: o botão diz isso.
+	const hasApprovedVersion = Object.values(messageTemplate?.metadados.porNumeroTelefone ?? {}).some((entry) => entry.status === "APROVADO");
+	const canSubmit = canPublish && messageTemplate?.status !== "ARQUIVADO";
 
 	useEffect(() => {
 		if (!messageTemplate) return;
@@ -82,9 +86,12 @@ function ControlMessageTemplate({
 		<ResponsiveMenu
 			menuTitle="EDITAR TEMPLATE"
 			menuDescription="Atualize o conteúdo usado no WhatsApp e no e-mail."
-			menuActionButtonText="ATUALIZAR TEMPLATE"
+			menuActionButtonText={canSubmit ? (hasApprovedVersion ? "SALVAR E REENVIAR À META" : "SALVAR E ENVIAR PARA APROVAÇÃO") : "SALVAR"}
+			menuSecondaryActionButtonText={canSubmit ? "SALVAR SEM ENVIAR" : undefined}
+			menuSecondaryActionButtonVariant="secondary"
+			secondaryActionFunction={canSubmit ? () => handleSave(false) : undefined}
 			menuCancelButtonText="CANCELAR"
-			actionFunction={handleSubmit}
+			actionFunction={() => handleSave(canSubmit)}
 			actionIsLoading={isPending}
 			stateIsLoading={isLoading}
 			stateError={isError ? getErrorMessage(error) : null}

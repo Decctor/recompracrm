@@ -202,6 +202,23 @@ export const MessageTemplateMetadataSchema = z.object({
 			}),
 			status: MessageTemplatePhoneStatusEnum,
 			qualidade: MessageTemplatePhoneQualityEnum,
+			// O que foi enviado à Meta neste número (conteúdo e categoria locais no momento do envio, ou o que
+			// o sync trouxe de lá). Comparado com o template local, diz se há alterações não enviadas.
+			// Ausente em entradas anteriores a este registro: nesse caso não se sabe, e não se acusa nada.
+			conteudoEnviado: MessageTemplateContentSchema.optional().nullable(),
+			categoriaEnviada: MessageTemplateCategoryEnum.optional().nullable(),
+			dataEnvio: z.string({ invalid_type_error: "Tipo inválido para data de envio." }).optional().nullable(),
+			// Por que a Meta rejeitou, pausou ou desativou neste número. Limpo quando o número volta a ser aprovado.
+			motivo: z
+				.object({
+					codigo: z.string({ invalid_type_error: "Tipo inválido para código do motivo." }),
+					titulo: z.string({ invalid_type_error: "Tipo inválido para título do motivo." }).optional().nullable(),
+					detalhe: z.string({ invalid_type_error: "Tipo inválido para detalhe do motivo." }).optional().nullable(),
+					recomendacao: z.string({ invalid_type_error: "Tipo inválido para recomendação do motivo." }).optional().nullable(),
+					data: z.string({ invalid_type_error: "Tipo inválido para data do motivo." }),
+				})
+				.optional()
+				.nullable(),
 		}),
 	),
 });

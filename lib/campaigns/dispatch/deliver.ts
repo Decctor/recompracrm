@@ -1,3 +1,4 @@
+import { resolveMessageTemplateForWhatsappPhone } from "@/lib/message-templates/lifecycle";
 import { EmailTemplate, sendEmailWithResend } from "@/lib/email";
 import { buildInteractionMessageVariables } from "@/lib/interactions/message-preview";
 import { resolveMessageTemplateClubLink } from "@/lib/message-templates/club-link";
@@ -251,7 +252,7 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 					})
 				: Promise.resolve([]),
 			resolveMessageTemplateClubLink({
-				content: campaign.whatsappTemplate.conteudo,
+				content: resolveMessageTemplateForWhatsappPhone({ template: campaign.whatsappTemplate, phoneId: campaign.whatsappConexaoTelefoneId }).conteudo,
 				organizationId,
 				clientId: client.id,
 				origin: runtimeOrigin,
@@ -277,6 +278,11 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 			contextMetadados,
 			terminology: cashbackTerminology,
 		});
+		// O conteúdo aprovado no número de envio, não o local: a loja pode ter salvo alterações sem enviar.
+		const whatsappTemplate = resolveMessageTemplateForWhatsappPhone({
+			template: campaign.whatsappTemplate,
+			phoneId: campaign.whatsappConexaoTelefoneId,
+		});
 		const runtimeContext: TMessageTemplateRuntimeContext = {
 			origin: runtimeOrigin,
 			organizacaoId: organizationId,
@@ -285,12 +291,10 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 			interactionId: messageKey,
 			variaveis: messageTemplateVariablesValuesMap,
 			cabecalhoMidiaUrl:
-				campaign.whatsappTemplate.conteudo.cabecalho?.tipo === "IMAGEM_DINAMICA"
-					? undefined
-					: campaign.whatsappTemplate.conteudo.cabecalho?.conteudoMidiaUrl,
+				whatsappTemplate.conteudo.cabecalho?.tipo === "IMAGEM_DINAMICA" ? undefined : whatsappTemplate.conteudo.cabecalho?.conteudoMidiaUrl,
 		};
 
-		const renderedWhatsappContent = buildWhatsappPlainContent({ template: campaign.whatsappTemplate, variables: runtimeContext.variaveis });
+		const renderedWhatsappContent = buildWhatsappPlainContent({ template: whatsappTemplate, variables: runtimeContext.variaveis });
 
 		let whatsappMessageId: string | undefined;
 		let emailMessageId: string | undefined;
@@ -314,7 +318,7 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 				if (whatsappConnectionPhone.dataDesativacao) throw new Error("Telefone de conexao do WhatsApp desativado.");
 
 				const payload = buildWhatsappTemplateSendPayload({
-					template: campaign.whatsappTemplate,
+					template: whatsappTemplate,
 					toPhoneNumber: effectivePhoneNumber,
 					runtimeContext,
 				});
@@ -372,7 +376,7 @@ export async function deliverCampaignMessage(params: TCampaignDeliveryInput): Pr
 					const gatewayPayload = { ...payload, to: formatPhoneForInternalGateway(effectivePhoneNumber) };
 					const templateContent = parseTemplatePayloadToGatewayContent(gatewayPayload, {
 						fallbackText: renderedWhatsappContent,
-						buttons: buildSurveyGatewayButtons({ content: campaign.whatsappTemplate.conteudo, interactionId: messageKey }),
+						buttons: buildSurveyGatewayButtons({ content: whatsappTemplate.conteudo, interactionId: messageKey }),
 					});
 
 					if (testing?.disableInternalGateway) {

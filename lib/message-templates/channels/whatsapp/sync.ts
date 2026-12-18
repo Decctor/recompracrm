@@ -5,6 +5,12 @@ import { getMetaWhatsappTemplate, listMetaWhatsappTemplates } from "./meta-clien
 import { buildWhatsappMetadataPatchFromMeta, extractWhatsappCategoryFromMeta, extractWhatsappContentFromMetaWithLocalContext } from "./meta-status";
 import type { TMetaTemplate } from "./types";
 
+/**
+ * Campos pedidos à Meta ao ler templates. Explícitos para trazer `rejected_reason`, que não vem por padrão
+ * e é o motivo da rejeição mostrado à loja.
+ */
+export const META_TEMPLATE_READ_FIELDS = ["id", "name", "status", "category", "language", "components", "quality_score", "rejected_reason"];
+
 export type TRemoteTemplateIndexes = {
 	byId: Map<string, TMetaTemplate>;
 	templates: TMetaTemplate[];
@@ -41,6 +47,8 @@ export type TWhatsappTemplateSyncPatch = {
 	conteudo: TMessageTemplateEntityLike["conteudo"];
 	metadados: TMessageTemplateEntityLike["metadados"];
 	alerta: string | null;
+	/** `rejected_reason` da Meta, quando veio. */
+	rejectedReason: string | null;
 };
 
 export function buildWhatsappTemplateSyncPatch({
@@ -68,6 +76,7 @@ export function buildWhatsappTemplateSyncPatch({
 			metaTemplate,
 		}),
 		alerta: contentResult.alerts.length > 0 ? contentResult.alerts.join("\n") : null,
+		rejectedReason: metaTemplate.rejected_reason ?? null,
 	};
 }
 
@@ -76,6 +85,7 @@ export async function listMetaTemplatesForPhone(phone: TOrganizationWhatsappPhon
 	return listMetaWhatsappTemplates({
 		accessToken: phone.conexao.token,
 		whatsappBusinessAccountId: phone.whatsappBusinessAccountId,
+		fields: META_TEMPLATE_READ_FIELDS,
 	});
 }
 
@@ -93,6 +103,7 @@ export async function syncMessageTemplateFromMetaForPhone({
 	const metaTemplate = await getMetaWhatsappTemplate({
 		accessToken: phone.conexao.token,
 		templateId: metadata.idExterno,
+		fields: META_TEMPLATE_READ_FIELDS,
 	});
 	return buildWhatsappTemplateSyncPatch({
 		template,

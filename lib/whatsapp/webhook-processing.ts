@@ -13,11 +13,15 @@ import {
 	persistOutboundNonHubMessage,
 	resolveIncomingChat,
 } from "@/lib/chats/incoming-message";
-import { lockConnectedWhatsappPhone, mergeMessageTemplatePhoneMetadataSql } from "@/lib/db-utils";
+import { mergeMessageTemplatePhoneMetadataSql } from "@/lib/db-utils";
+import { persistMessageTemplateSyncForPhone } from "@/lib/message-templates/connected-phones";
+import { hasUnsentMessageTemplateChanges } from "@/lib/message-templates/lifecycle";
+import { buildMessageTemplateReasonFromWebhook, type TMessageTemplateReason } from "@/lib/message-templates/reasons";
 import { fetchWhatsappMedia, storeWhatsappMedia, type TFetchedWhatsappMedia } from "@/lib/files-storage/chat-media";
 import { applyProviderStatusUpdate } from "@/lib/interactions/delivery-state";
 import {
 	buildWhatsappTemplateSyncPatch,
+	META_TEMPLATE_READ_FIELDS,
 	getMetaWhatsappTemplate,
 	META_CATEGORY_TO_MESSAGE_TEMPLATE,
 	type TMessageTemplateApprovalStatus,
@@ -205,7 +209,13 @@ async function handleTemplateEvent(body: TMetaWebhookBody): Promise<void> {
 		console.log("[WHATSAPP_WEBHOOK] Template status update:", statusUpdate);
 		await updateUniversalTemplatePhoneMetadata(statusUpdate.messageTemplateId, {
 			status: statusUpdate.status,
-			rejeicao: statusUpdate.reason ?? null,
+			motivo: buildMessageTemplateReasonFromWebhook({
+				status: statusUpdate.status,
+				reason: statusUpdate.reason,
+				otherInfoTitle: statusUpdate.otherInfoTitle,
+				rejectionInfo: statusUpdate.rejectionInfo,
+				at: new Date(),
+			}),
 		});
 		await syncUniversalTemplateComponentsFromMeta(statusUpdate.messageTemplateId);
 	}
@@ -243,7 +253,8 @@ async function findUniversalTemplatesByMetaTemplateId(messageTemplateId: string)
 
 async function updateUniversalTemplatePhoneMetadata(
 	messageTemplateId: string,
-	update: { status?: TMessageTemplateApprovalStatus; qualidade?: TMessageTemplateQuality; rejeicao?: string | null },
+	// `motivo` presente (mesmo null) = mudança de status: grava ou limpa o motivo. Ausente = só qualidade.
+	update: { status?: TMessageTemplateApprovalStatus; qualidade?: TMessageTemplateQuality; motivo?: TMessageTemplateReason | null },
 ): Promise<void> {
 	const templates = await findUniversalTemplatesByMetaTemplateId(messageTemplateId);
 	for (const template of templates) {
@@ -259,6 +270,7 @@ async function updateUniversalTemplatePhoneMetadata(
 						...metadata,
 						...(update.status ? { status: update.status } : {}),
 						...(update.qualidade ? { qualidade: update.qualidade } : {}),
+						...(update.motivo !== undefined ? { motivo: update.motivo } : {}),
 					},
 				]),
 		) satisfies TMessageTemplateMetadata["porNumeroTelefone"];
@@ -268,7 +280,6 @@ async function updateUniversalTemplatePhoneMetadata(
 			.update(messageTemplates)
 			.set({
 				metadados: mergeMessageTemplatePhoneMetadataSql({ entries: changedPhoneMetadata, mode: "existing-only" }),
-				...(update.rejeicao ? { alerta: update.rejeicao } : {}),
 				dataAtualizacao: new Date(),
 			})
 			.where(eq(messageTemplates.id, template.id));
@@ -282,6 +293,11 @@ async function updateUniversalTemplateCategory(messageTemplateId: string, catego
 
 	const templates = await findUniversalTemplatesByMetaTemplateId(messageTemplateId);
 	for (const template of templates) {
+		// A loja mudou o template e ainda não enviou: a categoria dela fica; o envio seguinte resolve.
+		const hasUnsentChanges = Object.values(template.metadados.porNumeroTelefone).some(
+			(entry) => entry.idExterno === messageTemplateId && hasUnsentMessageTemplateChanges({ template, entry }),
+		);
+		if (hasUnsentChanges) continue;
 		await db
 			.update(messageTemplates)
 			.set({
@@ -310,39 +326,16 @@ async function syncUniversalTemplateComponentsFromMeta(messageTemplateId: string
 				const metaTemplate = await getMetaWhatsappTemplate({
 					accessToken: phone.conexao.token,
 					templateId: messageTemplateId,
+					fields: META_TEMPLATE_READ_FIELDS,
 				});
 				const patch = buildWhatsappTemplateSyncPatch({
 					template,
 					connectionId: phoneId,
 					metaTemplate,
 				});
-				const phoneMetadata = patch.metadados.porNumeroTelefone[phoneId];
-				if (!phoneMetadata) continue;
-
-				// A chamada à Meta acima abre uma janela entre a leitura do template e a gravação: a mescla
-				// dentro do UPDATE e a condição do telefone impedem que uma desconexão ocorrida nesse intervalo
-				// seja desfeita.
-				await db.transaction(async (tx) => {
-					const connected = await lockConnectedWhatsappPhone({
-						trx: tx,
-						organizationId: template.organizacaoId,
-						phoneId,
-					});
-					if (!connected) return;
-
-					await tx
-						.update(messageTemplates)
-						.set({
-							nome: patch.nome,
-							categoria: patch.categoria,
-							linguagem: patch.linguagem,
-							conteudo: patch.conteudo,
-							metadados: mergeMessageTemplatePhoneMetadataSql({ entries: { [phoneId]: phoneMetadata }, mode: "replace" }),
-							alerta: patch.alerta,
-							dataAtualizacao: new Date(),
-						})
-						.where(and(eq(messageTemplates.id, template.id), eq(messageTemplates.organizacaoId, template.organizacaoId)));
-				});
+				// Mescla sobre o valor atual da linha, só com o telefone conectado, e sem apagar alterações locais
+				// ainda não enviadas à Meta.
+				await persistMessageTemplateSyncForPhone({ template, organizationId: template.organizacaoId, phoneId, patch });
 			} catch (error) {
 				console.error("[WHATSAPP_WEBHOOK] Failed to sync universal template components:", {
 					messageTemplateId,

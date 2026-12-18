@@ -30,7 +30,7 @@ type NewMessageTemplateProps = {
 };
 
 function NewMessageTemplate({ closeModal, organizationId, organizationName, organizationLogoUrl, initialState, callbacks }: NewMessageTemplateProps) {
-	// Sem comunicacao.publicar o template é salvo sem ir para a Meta: a API recusaria o envio.
+	// Salvar nunca envia sozinho: com comunicacao.publicar há "criar e enviar"; sem ela, só o rascunho.
 	const { publicar: canPublish } = useCommunicationPermissions();
 	const messageTemplateState = useMessageTemplateState({ organizationName, initialState });
 	const { state, resetState, unknownVariables } = messageTemplateState;
@@ -44,7 +44,8 @@ function NewMessageTemplate({ closeModal, organizationId, organizationName, orga
 		},
 		onSuccess: async (response) => {
 			if (callbacks?.onSuccess) callbacks.onSuccess(response);
-			toast.success(response.message);
+			if (response.data.submission && response.data.submission.falhas > 0) toast.warning(response.message);
+			else toast.success(response.message);
 			resetState();
 			closeModal();
 		},
@@ -58,12 +59,12 @@ function NewMessageTemplate({ closeModal, organizationId, organizationName, orga
 		},
 	});
 
-	function handleSubmit() {
+	function handleSave(submitWhatsapp: boolean) {
 		if (!validateMessageTemplateForm({ messageTemplate: state.messageTemplate, unknownVariables })) return;
 
 		handleCreateMessageTemplate({
 			messageTemplate: state.messageTemplate,
-			submitWhatsapp: canPublish,
+			submitWhatsapp,
 		});
 	}
 
@@ -71,9 +72,12 @@ function NewMessageTemplate({ closeModal, organizationId, organizationName, orga
 		<ResponsiveMenu
 			menuTitle="NOVO TEMPLATE"
 			menuDescription="Configure o conteúdo usado no WhatsApp e no e-mail."
-			menuActionButtonText="CRIAR TEMPLATE"
+			menuActionButtonText={canPublish ? "CRIAR E ENVIAR PARA APROVAÇÃO" : "SALVAR RASCUNHO"}
+			menuSecondaryActionButtonText={canPublish ? "SALVAR RASCUNHO" : undefined}
+			menuSecondaryActionButtonVariant="secondary"
+			secondaryActionFunction={canPublish ? () => handleSave(false) : undefined}
 			menuCancelButtonText="CANCELAR"
-			actionFunction={handleSubmit}
+			actionFunction={() => handleSave(canPublish)}
 			actionIsLoading={isPending}
 			stateIsLoading={false}
 			stateError={null}

@@ -8,9 +8,9 @@ import {
 	getMessageTemplateButtonPreset,
 	MESSAGE_TEMPLATE_BUTTON_PRESET_SELECTABLE_OPTIONS,
 } from "@/lib/message-templates/buttons/presets";
-import { ArrowLeft, BadgeCheck, Braces, Eye, FileText, ImageIcon, LinkIcon, Mail, Plus, Save } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Braces, Eye, FileText, ImageIcon, LinkIcon, Mail, Plus, Save, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
 	MessageTemplateDynamicHeaderPresetOptions,
@@ -18,11 +18,10 @@ import {
 	type TTemplateButtonDraft,
 	type TTemplateCategory,
 	type TTemplateDynamicHeaderPreset,
-	type TTemplateStatus,
 } from "../../_components/template-draft-store";
 import { DynamicHeaderImagePreview, type OrganizationTemplateTheme } from "../../_components/dynamic-header-image-preview";
 import { WhatsappIcon } from "@/components/icons";
-import { TGetBuilderMessageTemplateById } from "../_lib";
+import type { TGetBuilderMessageTemplateById, TGetBuilderMessageTemplateDuplicateDraft } from "../_lib";
 import { TUseMessageTemplateState, useMessageTemplateState } from "@/state-hooks/use-message-template-state";
 import { MessageTemplateBodyEditor } from "@/components/MessageTemplates/MessageTemplateBodyEditor";
 import { EMPTY_SURVEY_BUTTON, MessageTemplateButtonEditor } from "@/components/MessageTemplates/MessageTemplateButtonsEditor";
@@ -32,8 +31,12 @@ import { getErrorMessage } from "@/lib/errors";
 import { submitMessageTemplate } from "@/lib/mutations/message-templates";
 import { LoadingButton } from "@/components/loading-button";
 import { formatMessageTemplateName } from "@/lib/formatting";
+import { SubmitMessageTemplateDialog } from "@/components/MessageTemplates/SubmitMessageTemplateDialog";
+import { useWhatsappConnections } from "@/lib/queries/whatsapp-connections";
 type MessageTemplateBuilderProps = {
 	template: TGetBuilderMessageTemplateById;
+	/** "Criar nova versão": rascunho novo, preenchido a partir de outro template. Ignorado quando `template` existe. */
+	duplicateDraft?: TGetBuilderMessageTemplateDuplicateDraft;
 	organizationId: string;
 	organizationName: string;
 	organizationLogoUrl: string | null;
@@ -42,13 +45,12 @@ type MessageTemplateBuilderProps = {
 	organizationSecondaryColor: string | null;
 	organizationSecondaryForeground: string | null;
 	/**
-	 * comunicacao.publicar: sem ela o template é salvo sem ir para a Meta (a API recusaria o envio); quem
-	 * tem a permissão envia depois pela tela de templates.
+	 * comunicacao.publicar: sem ela só existe "salvar rascunho" (a API recusaria o envio); quem tem a
+	 * permissão envia depois pela tela de templates.
 	 */
 	canPublish: boolean;
 };
 const categoryOptions: TTemplateCategory[] = ["MARKETING", "UTILIDADE", "AUTENTICAÇÃO"];
-const statusOptions: TTemplateStatus[] = ["RASCUNHO", "ATIVO", "ARQUIVADO"];
 const headerTypeOptions: Array<{
 	id: TMessageTemplateDraft["cabecalho"]["tipo"];
 	label: string;
@@ -62,6 +64,7 @@ const headerTypeOptions: Array<{
 ];
 export default function MessageTemplateBuilder({
 	template,
+	duplicateDraft,
 	organizationId,
 	organizationName,
 	organizationLogoUrl,
@@ -89,7 +92,7 @@ export default function MessageTemplateBuilder({
 		emailWarnings,
 	} = useMessageTemplateState({
 		organizationName,
-		initialState: template ? { messageTemplate: template } : undefined,
+		initialState: template ? { messageTemplate: template } : duplicateDraft ? { messageTemplate: duplicateDraft } : undefined,
 	});
 	const organizationTheme = useMemo<OrganizationTemplateTheme>(
 		() => ({
@@ -109,11 +112,26 @@ export default function MessageTemplateBuilder({
 			organizationSecondaryForeground,
 		],
 	);
-	const { mutate: submitMessageMutation, isPending: isCreatingMessageTemplate } = useMutation({
+	const { data: whatsappConnections } = useWhatsappConnections();
+	const connectedPhoneNumbers = useMemo(
+		() => (whatsappConnections ?? []).flatMap((connection) => connection.telefones.map((phone) => phone.numero)),
+		[whatsappConnections],
+	);
+	// Um número já aprovou a versão atual: enviar de novo volta o template para análise.
+	const hasApprovedVersion = Object.values(template?.metadados?.porNumeroTelefone ?? {}).some((entry) => entry.status === "APROVADO");
+	const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+	const {
+		mutate: submitMessageMutation,
+		isPending: isSavingMessageTemplate,
+		variables: savingVariables,
+	} = useMutation({
 		mutationKey: ["submit-message-template", template?.id],
 		mutationFn: submitMessageTemplate,
 		onSuccess: (data) => {
-			toast.success(data.message);
+			const submission = data.data.submission;
+			if (submission && submission.falhas > 0) toast.warning(data.message);
+			else toast.success(data.message);
+			setSubmitDialogOpen(false);
 			router.push("/dashboard/communication");
 		},
 		onError: (error) => {
@@ -121,36 +139,53 @@ export default function MessageTemplateBuilder({
 			toast.error(msg);
 		},
 	});
-	function handleSave() {
+	const isSavingDraft = isSavingMessageTemplate && savingVariables?.submitWhatsapp === false;
+	const isSavingAndSubmitting = isSavingMessageTemplate && savingVariables?.submitWhatsapp === true;
+	function validateTemplate() {
 		if (!state.messageTemplate.nome.trim()) {
 			toast.error("Informe o nome do template.");
-			return;
+			return false;
 		}
 		if (!state.messageTemplate.conteudo.corpo.conteudo.trim()) {
 			toast.error("Informe o conteúdo do corpo.");
-			return;
+			return false;
 		}
 		if (unknownVariables.length > 0) {
 			toast.error("Existem variáveis fora do catálogo nativo.", {
 				description: unknownVariables.map((variable) => `{{${variable}}}`).join(", "),
 			});
-			return;
+			return false;
 		}
 		const invalidPresetButton = state.messageTemplate.conteudo.botoes.find((button) => button.tipo === "URL_PRESET" && !button.texto.trim());
 		if (invalidPresetButton) {
 			toast.error("Preencha o texto dos botões de preset.");
-			return;
+			return false;
 		}
 		if (!state.messageTemplate.conteudo.assunto.trim()) {
 			toast.error("Informe o assunto do e-mail.");
-			return;
+			return false;
 		}
-		return submitMessageMutation({
+		return true;
+	}
+	function save(submitWhatsapp: boolean) {
+		submitMessageMutation({
 			messageTemplateId: template?.id || null,
 			messageTemplate: state.messageTemplate,
-			submitWhatsapp: canPublish,
+			submitWhatsapp,
 		});
 	}
+	function handleSaveDraft() {
+		if (validateTemplate()) save(false);
+	}
+	function handleSaveAndSubmit() {
+		if (!validateTemplate()) return;
+		if (connectedPhoneNumbers.length === 0) {
+			toast.error("Nenhum número de WhatsApp conectado.", { description: "Salve como rascunho e envie depois de conectar um número." });
+			return;
+		}
+		setSubmitDialogOpen(true);
+	}
+	const isArchived = state.messageTemplate.status === "ARQUIVADO";
 	return (
 		<div className="flex w-full flex-col gap-4">
 			<div className="w-full flex flex-col gap-3  lg:flex-row lg:items-center lg:justify-between">
@@ -167,9 +202,21 @@ export default function MessageTemplateBuilder({
 					<Button variant="outline" type="button" className="gap-2" onClick={() => router.push("/dashboard/communication")}>
 						CANCELAR
 					</Button>
-					<LoadingButton type="button" className="gap-2" loading={isCreatingMessageTemplate} onClick={handleSave}>
-						<Save className="h-4 w-4" /> {canPublish ? "SALVAR TEMPLATE" : "SALVAR SEM ENVIAR À META"}
+					<LoadingButton
+						type="button"
+						variant={canPublish && !isArchived ? "secondary" : "default"}
+						className="gap-2"
+						loading={isSavingDraft}
+						disabled={isSavingMessageTemplate}
+						onClick={handleSaveDraft}
+					>
+						<Save className="h-4 w-4" /> {template && hasApprovedVersion ? "SALVAR SEM ENVIAR" : template ? "SALVAR" : "SALVAR RASCUNHO"}
 					</LoadingButton>
+					{canPublish && !isArchived ? (
+						<LoadingButton type="button" className="gap-2" loading={isSavingAndSubmitting} disabled={isSavingMessageTemplate} onClick={handleSaveAndSubmit}>
+							<Send className="h-4 w-4" /> SALVAR E ENVIAR PARA APROVAÇÃO
+						</LoadingButton>
+					) : null}
 				</div>
 			</div>
 			<div className="grid min-h-[calc(100vh-12rem)] gap-4 xl:grid-cols-[minmax(280px,0.8fr)_minmax(520px,1.5fr)_minmax(340px,1fr)]">
@@ -183,29 +230,6 @@ export default function MessageTemplateBuilder({
 							/>
 						</Field>
 						<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-							<Field label="Status">
-								<Select
-									items={[...statusOptions.map((status) => ({ value: status, label: status }))]}
-									value={state.messageTemplate.status}
-									onValueChange={(value) => {
-										if (value === null) return;
-										updateTemplate({ status: value as TTemplateStatus });
-									}}
-								>
-									<SelectTrigger className="w-full">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectGroup>
-											{statusOptions.map((status) => (
-												<SelectItem key={status} value={status}>
-													{status}
-												</SelectItem>
-											))}
-										</SelectGroup>
-									</SelectContent>
-								</Select>
-							</Field>
 							<Field label="Categoria">
 								<Select
 									items={[...categoryOptions.map((category) => ({ value: category, label: category }))]}
@@ -389,6 +413,16 @@ export default function MessageTemplateBuilder({
 					</div>
 				</BuilderPanel>
 			</div>
+			<SubmitMessageTemplateDialog
+				open={submitDialogOpen}
+				onOpenChange={setSubmitDialogOpen}
+				templateLabel={state.messageTemplate.nome || "o template"}
+				phoneNumbers={connectedPhoneNumbers}
+				hasApprovedVersion={hasApprovedVersion}
+				confirmLabel="SALVAR E ENVIAR"
+				loading={isSavingAndSubmitting}
+				onConfirm={() => save(true)}
+			/>
 		</div>
 	);
 }

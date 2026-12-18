@@ -16,6 +16,7 @@ import type {
 } from "@/app/api/message-templates/phones/route";
 import type { TSyncMessageTemplatesInput, TSyncMessageTemplatesOutput } from "@/app/api/message-templates/sync/route";
 import type { TTestMessageTemplateInput, TTestMessageTemplateOutput } from "@/app/api/message-templates/test/route";
+import type { TSubmitMessageTemplatesInput, TSubmitMessageTemplatesOutput } from "@/app/api/message-templates/submission/route";
 import axios from "axios";
 
 export async function createMessageTemplate(input: TCreateMessageTemplateInput) {
@@ -85,4 +86,14 @@ export async function submitMessageTemplate({
 		messageTemplate,
 		submitWhatsapp,
 	});
+}
+
+/** Envia à Meta, em todos os números conectados onde faz sentido, um ou mais templates já salvos. */
+export async function submitMessageTemplates(input: TSubmitMessageTemplatesInput) {
+	const { data } = await axios.post<TSubmitMessageTemplatesOutput>("/api/message-templates/submission", input);
+	return data;
+}
+
+export async function setMessageTemplateArchived({ messageTemplateId, archived }: { messageTemplateId: string; archived: boolean }) {
+	return updateMessageTemplate({ messageTemplateId, messageTemplate: { status: archived ? "ARQUIVADO" : "ATIVO" }, submitWhatsapp: false });
 }

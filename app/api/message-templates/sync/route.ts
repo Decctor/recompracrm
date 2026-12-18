@@ -2,7 +2,7 @@ import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { assertCanPublishCommunication } from "@/lib/communication/access";
 import type { TAuthUserSession } from "@/lib/authentication/types";
-import { lockConnectedWhatsappPhone, mergeMessageTemplatePhoneMetadataSql } from "@/lib/db-utils";
+import { persistMessageTemplateSyncForPhone } from "@/lib/message-templates/connected-phones";
 import { db } from "@/services/drizzle";
 import { messageTemplates } from "@/services/drizzle/schema";
 import { and, eq } from "drizzle-orm";
@@ -121,34 +121,14 @@ async function syncMessageTemplates({ input, session }: { input: TSyncMessageTem
 					connectionId: phone.id,
 					metaTemplate: remote,
 				});
-				const phoneMetadata = patch.metadados.porNumeroTelefone[phone.id];
-				if (!phoneMetadata) throw new Error("Patch de sincronização não produziu metadados para o telefone.");
 				const dataAtualizacao = new Date();
-
-				// A mescla dos metadados acontece dentro do UPDATE, sobre o valor atual da linha, e a condição
-				// do telefone descarta a gravação caso ele tenha sido desconectado durante a sincronização.
-				const persisted = await db.transaction(async (tx) => {
-					const connected = await lockConnectedWhatsappPhone({
-						trx: tx,
-						organizationId,
-						phoneId: phone.id,
-					});
-					if (!connected) return false;
-
-					const updatedRows = await tx
-						.update(messageTemplates)
-						.set({
-							nome: patch.nome,
-							categoria: patch.categoria,
-							linguagem: patch.linguagem,
-							conteudo: patch.conteudo,
-							metadados: mergeMessageTemplatePhoneMetadataSql({ entries: { [phone.id]: phoneMetadata }, mode: "replace" }),
-							alerta: patch.alerta,
-							dataAtualizacao,
-						})
-						.where(and(eq(messageTemplates.id, template.id), eq(messageTemplates.organizacaoId, organizationId)))
-						.returning({ id: messageTemplates.id });
-					return updatedRows.length > 0;
+				// Mescla sobre o valor atual da linha e descarta a gravação se o telefone foi desconectado;
+				// alterações locais ainda não enviadas à Meta não são sobrescritas pelo conteúdo de lá.
+				const { persisted, keepLocalContent, phoneMetadata } = await persistMessageTemplateSyncForPhone({
+					template,
+					organizationId,
+					phoneId: phone.id,
+					patch,
 				});
 
 				if (!persisted) {
@@ -160,9 +140,16 @@ async function syncMessageTemplates({ input, session }: { input: TSyncMessageTem
 					continue;
 				}
 
+				const nextMetadata = {
+					...template.metadados,
+					porNumeroTelefone: { ...template.metadados.porNumeroTelefone, [phone.id]: phoneMetadata },
+				};
 				templateStateById.set(template.id, {
 					...template,
-					...patch,
+					...(keepLocalContent
+						? {}
+						: { nome: patch.nome, categoria: patch.categoria, linguagem: patch.linguagem, conteudo: patch.conteudo, alerta: patch.alerta }),
+					metadados: nextMetadata,
 					dataAtualizacao,
 				});
 				updated += 1;

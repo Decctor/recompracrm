@@ -17,6 +17,7 @@ import {
 	syncMessageTemplateFromMetaForPhone,
 } from "@/lib/message-templates";
 import { getOrganizationWhatsappPhones } from "@/lib/whatsapp/organization-phones";
+import { persistMessageTemplateSyncForPhone } from "@/lib/message-templates/connected-phones";
 
 const MessageTemplatePhoneInputSchema = z.object({
 	messageTemplateId: z.string({ required_error: "ID do template não informado." }),
@@ -66,7 +67,7 @@ export async function createMessageTemplatePhone({ input, organizationId }: { in
 			.update(messageTemplates)
 			.set({
 				metadados: mergeMessageTemplatePhoneMetadataSql({
-					entries: { [phone.id]: buildWhatsappSubmissionPhoneMetadata(result.idExterno) },
+					entries: { [phone.id]: buildWhatsappSubmissionPhoneMetadata({ template, idExterno: result.idExterno }) },
 					mode: "replace",
 				}),
 				dataAtualizacao: new Date(),
@@ -96,28 +97,7 @@ async function createMessageTemplatePhoneRoute(request: NextRequest) {
 export async function syncMessageTemplatePhone({ input, organizationId }: { input: TSyncMessageTemplatePhoneInput; organizationId: string }) {
 	const { template, phone } = await getTemplateAndPhone({ input, organizationId });
 	const patch = await syncMessageTemplateFromMetaForPhone({ template, phone });
-	const phoneMetadata = patch.metadados.porNumeroTelefone[phone.id];
-	if (!phoneMetadata) throw new createHttpError.InternalServerError("Patch de sincronização não produziu metadados para o telefone.");
-
-	const persisted = await db.transaction(async (tx) => {
-		const connected = await lockConnectedWhatsappPhone({ trx: tx, organizationId, phoneId: phone.id });
-		if (!connected) return false;
-
-		const updatedRows = await tx
-			.update(messageTemplates)
-			.set({
-				nome: patch.nome,
-				categoria: patch.categoria,
-				linguagem: patch.linguagem,
-				conteudo: patch.conteudo,
-				metadados: mergeMessageTemplatePhoneMetadataSql({ entries: { [phone.id]: phoneMetadata }, mode: "replace" }),
-				alerta: patch.alerta,
-				dataAtualizacao: new Date(),
-			})
-			.where(and(eq(messageTemplates.id, template.id), eq(messageTemplates.organizacaoId, organizationId)))
-			.returning({ id: messageTemplates.id });
-		return updatedRows.length > 0;
-	});
+	const { persisted } = await persistMessageTemplateSyncForPhone({ template, organizationId, phoneId: phone.id, patch });
 	if (!persisted) throw new createHttpError.Conflict("O telefone foi desconectado durante a sincronização.");
 
 	return { data: { synced: true as const, templateName: patch.nome }, message: "Template sincronizado com a Meta." };

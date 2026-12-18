@@ -9,6 +9,7 @@ async function fetchMessageTemplates(input: Exclude<TGetMessageTemplatesInput, "
 	if (input.search) searchParams.set("search", input.search);
 	if (input.page) searchParams.set("page", input.page.toString());
 	if (input.pageSize) searchParams.set("pageSize", input.pageSize.toString());
+	if (input.lifecycleFilter) searchParams.set("lifecycleFilter", input.lifecycleFilter);
 	const { data } = await axios.get<TGetMessageTemplatesOutput>(`/api/message-templates?${searchParams.toString()}`);
 	const result = data.data.default;
 	if (!result) throw new Error("Templates não encontrados.");

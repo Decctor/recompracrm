@@ -2,7 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { SelectGroup, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { TTemplateCategory, TTemplateStatus } from "@/app/dashboard/communication/_components/template-draft-store";
+import type { TTemplateCategory } from "@/app/dashboard/communication/_components/template-draft-store";
 import type { TUseMessageTemplateState } from "@/state-hooks/use-message-template-state";
 import { Mail } from "lucide-react";
 import { MessageTemplateField } from "./MessageTemplateFields";
@@ -14,7 +14,6 @@ import { MessageTemplateVariablesEditor } from "./MessageTemplateVariablesEditor
 import { formatMessageTemplateName } from "@/lib/formatting";
 
 const categoryOptions: TTemplateCategory[] = ["MARKETING", "UTILIDADE", "AUTENTICAÇÃO"];
-const statusOptions: TTemplateStatus[] = ["RASCUNHO", "ATIVO", "ARQUIVADO"];
 
 export function MessageTemplateConfigurationSection({
 	state,
@@ -37,29 +36,6 @@ export function MessageTemplateConfigurationSection({
 				/>
 			</MessageTemplateField>
 			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-				<MessageTemplateField label="Status">
-					<Select
-						items={[...statusOptions.map((status) => ({ value: status, label: status }))]}
-						value={state.messageTemplate.status}
-						onValueChange={(value) => {
-							if (value === null) return;
-							updateTemplate({ status: value as TTemplateStatus });
-						}}
-					>
-						<SelectTrigger className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectGroup>
-								{statusOptions.map((status) => (
-									<SelectItem key={status} value={status}>
-										{status}
-									</SelectItem>
-								))}
-							</SelectGroup>
-						</SelectContent>
-					</Select>
-				</MessageTemplateField>
 				<MessageTemplateField label="Categoria">
 					<Select
 						items={[...categoryOptions.map((category) => ({ value: category, label: category }))]}

@@ -1,3 +1,4 @@
+import { resolveMessageTemplateForWhatsappPhone } from "@/lib/message-templates/lifecycle";
 import { appApiHandler } from "@/lib/app-api";
 import { getCurrentSessionUncached } from "@/lib/authentication/session";
 import { assertCanEditCommunication } from "@/lib/communication/access";
@@ -93,10 +94,6 @@ async function testMessageTemplate({ input, organizationId }: { input: TTestMess
 	const whatsappPhone = approvedPhones[0] ?? null;
 	const origin = getDefaultAppOrigin();
 
-	console.log("[TEST_MESSAGE_TEMPLATE] Debug:", {
-		templateMetadata: template.metadados,
-		organizationPhones: phones,
-	});
 	const results: Array<{
 		clientId: string;
 		clientName: string;
@@ -121,7 +118,8 @@ async function testMessageTemplate({ input, organizationId }: { input: TTestMess
 		} else {
 			try {
 				const payload = buildWhatsappTemplateSendPayload({
-					template,
+					// O teste mostra o que a campanha mandaria: o conteúdo aprovado neste número.
+					template: resolveMessageTemplateForWhatsappPhone({ template, phoneId: whatsappPhone.id }),
 					toPhoneNumber: client.telefone,
 					runtimeContext: {
 						origin,

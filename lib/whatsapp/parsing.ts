@@ -696,6 +696,10 @@ type ParsedTemplateStatusUpdate = {
 	messageTemplateLanguage: string;
 	status?: AppTemplateStatus;
 	reason?: string;
+	/** `other_info.title`: FIRST_PAUSE, SECOND_PAUSE, RATE_LIMITING_PAUSE, UNPAUSE, DISABLED. */
+	otherInfoTitle?: string;
+	/** Só em rejeições por INVALID_FORMAT. */
+	rejectionInfo?: { reason?: string; recommendation?: string };
 	timestamp: number;
 };
 
@@ -752,21 +756,25 @@ export function parseTemplateStatusUpdate(webhookPayload: unknown): ParsedTempla
 			return null;
 		}
 
-		// Get status and reason if this is an APPROVED or REJECTED event
+		// Status e motivo. `reason` vem em toda mudança ("NONE" quando não há motivo); `other_info` explica
+		// pausas e desativações; `rejection_info` detalha rejeições de formato.
 		let status: AppTemplateStatus | undefined;
-		let reason: string | undefined;
+		if (event === "APPROVED") status = "APROVADO";
+		else if (event === "REJECTED") status = "REJEITADO";
+		else if (event === "DISABLED") status = "DESABILITADO";
+		else if (event === "PAUSED") status = "PAUSADO";
+		else if (event === "PENDING") status = "PENDENTE";
 
-		if (event === "APPROVED") {
-			status = "APROVADO";
-		} else if (event === "REJECTED") {
-			status = "REJEITADO";
-			reason = value?.reason as string | undefined;
-		} else if (event === "DISABLED") {
-			status = "DESABILITADO";
-			reason = value?.disable_info as string | undefined;
-		} else if (event === "PAUSED") {
-			status = "PAUSADO";
-		}
+		const reason = typeof value?.reason === "string" ? value.reason : undefined;
+		const otherInfo = value?.other_info as { title?: unknown } | undefined;
+		const otherInfoTitle = typeof otherInfo?.title === "string" ? otherInfo.title : undefined;
+		const rawRejectionInfo = value?.rejection_info as { reason?: unknown; recommendation?: unknown } | undefined;
+		const rejectionInfo = rawRejectionInfo
+			? {
+					reason: typeof rawRejectionInfo.reason === "string" ? rawRejectionInfo.reason : undefined,
+					recommendation: typeof rawRejectionInfo.recommendation === "string" ? rawRejectionInfo.recommendation : undefined,
+				}
+			: undefined;
 
 		return {
 			event: event || "UNKNOWN",
@@ -775,6 +783,8 @@ export function parseTemplateStatusUpdate(webhookPayload: unknown): ParsedTempla
 			messageTemplateLanguage,
 			status,
 			reason,
+			otherInfoTitle,
+			rejectionInfo,
 			timestamp: Date.now(),
 		};
 	} catch (error) {

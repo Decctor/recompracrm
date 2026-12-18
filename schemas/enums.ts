@@ -92,6 +92,11 @@ export const MessageTemplatePhoneQualityEnum = z.enum(["PENDENTE", "ALTA", "MEDI
 	invalid_type_error: "Tipo não válido para a qualidade do template.",
 });
 export type TMessageTemplatePhoneQualityEnum = z.infer<typeof MessageTemplatePhoneQualityEnum>;
+// Filtros da listagem de templates, sobre o ciclo de vida derivado (lib/message-templates/lifecycle.ts).
+export const MessageTemplateLifecycleFilterEnum = z.enum(["TODOS", "ACAO", "RASCUNHO", "EM_ANALISE", "COM_PROBLEMA", "APROVADO", "ARQUIVADO"], {
+	invalid_type_error: "Tipo não válido para o filtro de templates.",
+});
+export type TMessageTemplateLifecycleFilterEnum = z.infer<typeof MessageTemplateLifecycleFilterEnum>;
 export const CashbackProgramAccumulationTypeEnum = z.enum(["FIXO", "PERCENTUAL"]);
 export type TCashbackProgramAccumulationTypeEnum = z.infer<typeof CashbackProgramAccumulationTypeEnum>;
 export const CashbackProgramTerminologyEnum = z.enum(["DINHEIRO", "PONTOS"]);

@@ -4,6 +4,7 @@ import type { TMessageTemplateContent, TMessageTemplateMetadata } from "@/schema
 import createHttpError from "http-errors";
 import type { TMessageTemplateEntityLike } from "../../types";
 import { validateMessageTemplateForWhatsapp } from "../../validation";
+import { buildSubmittedPhoneMetadata } from "../../lifecycle";
 import { buildWhatsappTemplateApprovalPayload } from "./approval-payload";
 import { createMetaWhatsappTemplate, deleteMetaWhatsappTemplate, editMetaWhatsappTemplate } from "./meta-client";
 
@@ -101,28 +102,33 @@ export async function submitMessageTemplateToWhatsappPhone({
 	return { phoneId: phone.id, success: true, idExterno: response.id, message: "Template criado na Meta." };
 }
 
-export function buildWhatsappSubmissionPhoneMetadata(idExterno: string | null): TMessageTemplateMetadata["porNumeroTelefone"][string] {
-	return {
-		idExterno: idExterno ?? "",
-		status: idExterno ? "PENDENTE" : "APROVADO",
-		qualidade: idExterno ? "PENDENTE" : "ALTA",
-	};
+/** Entrada do número logo depois do envio, com o registro do que foi enviado (ver `buildSubmittedPhoneMetadata`). */
+export function buildWhatsappSubmissionPhoneMetadata({
+	template,
+	idExterno,
+	at = new Date(),
+}: {
+	template: Pick<TMessageTemplateEntityLike, "conteudo" | "categoria">;
+	idExterno: string | null;
+	at?: Date;
+}): TMessageTemplateMetadata["porNumeroTelefone"][string] {
+	return buildSubmittedPhoneMetadata({ template, idExterno, at });
 }
 
 export function applyWhatsappSubmissionResultToMetadata({
-	metadata,
+	template,
 	phoneId,
 	idExterno,
 }: {
-	metadata: TMessageTemplateMetadata;
+	template: Pick<TMessageTemplateEntityLike, "conteudo" | "categoria" | "metadados">;
 	phoneId: string;
 	idExterno: string | null;
 }): TMessageTemplateMetadata {
 	return {
-		...metadata,
+		...template.metadados,
 		porNumeroTelefone: {
-			...metadata.porNumeroTelefone,
-			[phoneId]: buildWhatsappSubmissionPhoneMetadata(idExterno),
+			...template.metadados.porNumeroTelefone,
+			[phoneId]: buildWhatsappSubmissionPhoneMetadata({ template, idExterno }),
 		},
 	};
 }
