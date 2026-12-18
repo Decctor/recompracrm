@@ -5,8 +5,11 @@ import {
 	buildControlCustomFields,
 	CONTROL_SUCCESS_MILESTONES,
 	controlOrganizationReference,
+	firstMonthNpsKey,
 	isMilestoneEventDue,
+	lastNpsSentAt,
 	planControlLifecycleSync,
+	resolvePeriodicNpsNotice,
 	shouldBackfillSilently,
 	shouldMoveSuccessStage,
 	type TControlLifecycleSnapshot,
@@ -356,4 +359,31 @@ test("avisos de retenção: pagamento falhando por episódio e cancelamento só 
 
 	assert.equal(previousCommercialStanding(["primeira_venda", "comercial:FECHADO"]), "FECHADO");
 	assert.equal(previousCommercialStanding(["primeira_venda"]), null);
+});
+
+test("NPS periódico: quem nunca recebeu recebe já; depois a cada 90 dias do último", () => {
+	const base = ["boas_vindas", "primeira_campanha", "primeiro_mes"];
+	// Primeiro mês registrado pelo backfill (sem chave de NPS): nunca recebeu, sai agora.
+	assert.deepEqual(resolvePeriodicNpsNotice({ marcosEnviados: base, accountLive: true, now: NOW }), {
+		chave: "aviso:nps_periodico:2026-11-21",
+		evento: "nps_periodico",
+		ultimoNps: null,
+	});
+	// Recebeu o NPS do primeiro mês há 89 dias: ainda não; com 90, sai.
+	const firstMonth = firstMonthNpsKey(new Date(NOW.getTime() - 89 * DAY));
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: [...base, firstMonth], accountLive: true, now: NOW }), null);
+	const later = new Date(NOW.getTime() + DAY);
+	assert.equal(
+		resolvePeriodicNpsNotice({ marcosEnviados: [...base, firstMonth], accountLive: true, now: later })?.chave,
+		"aviso:nps_periodico:2026-11-22",
+	);
+	// O periódico conta a partir do mais recente, qualquer que seja o tipo.
+	const keys = [...base, firstMonthNpsKey(new Date("2026-01-10T12:00:00Z")), "aviso:nps_periodico:2026-10-01"];
+	assert.equal(lastNpsSentAt(keys)?.toISOString().slice(0, 10), "2026-10-01");
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: keys, accountLive: true, now: NOW }), null);
+});
+
+test("NPS periódico: só para conta viva que passou do primeiro mês", () => {
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: ["boas_vindas", "primeira_campanha"], accountLive: true, now: NOW }), null);
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: ["primeiro_mes"], accountLive: false, now: NOW }), null);
 });

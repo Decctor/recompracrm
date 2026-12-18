@@ -34,6 +34,7 @@ import {
 	CONTROL_SUCCESS_BOARD_NAME,
 	controlOrganizationReference,
 	isAccountLive,
+	firstMonthNpsKey,
 	isMilestoneEventDue,
 	normalizeStageName,
 	planControlLifecycleSync,
@@ -42,6 +43,7 @@ import {
 	resolveCommercialStageMove,
 	resolveCommercialStanding,
 	resolveEpisodeNotices,
+	resolvePeriodicNpsNotice,
 	resolveStuckNotices,
 	resolveSubscriptionNotices,
 	resolveTrialEndingNotice,
@@ -355,6 +357,9 @@ export async function syncControlLifecycle({
 		// evento, para nenhum workflow comemorar algo de meses atrás.
 		if (isMilestoneEventDue({ milestone, snapshot })) {
 			await sendEvent(milestone.evento, milestone.chave, { ...baseProperties, marco: milestone.chave }, occurredAt);
+			// O workflow 9 do Control responde a este evento com o NPS do primeiro mês; a data conta o
+			// intervalo do NPS periódico.
+			if (milestone.chave === "primeiro_mes") sent.add(firstMonthNpsKey(now));
 		}
 		actions.push({ tipo: "INTERACAO", titulo: milestone.titulo, chave: `interacao:${milestone.chave}` });
 		if (!dryRun && opportunityId) {
@@ -457,6 +462,21 @@ export async function syncControlLifecycle({
 		);
 		sent.add(notice.chave);
 		newMilestones.push(notice.chave);
+		await persist({ marcosEnviados: [...sent] });
+	}
+
+	// 3e'. NPS periódico: a cada 90 dias para quem passou do primeiro mês, já na primeira vez para
+	// quem nunca recebeu um (primeiro mês registrado pelo backfill silencioso).
+	const npsNotice = resolvePeriodicNpsNotice({ marcosEnviados: [...sent], accountLive, now });
+	if (npsNotice && !sent.has(npsNotice.chave)) {
+		await sendEvent(
+			npsNotice.evento,
+			npsNotice.chave,
+			{ ...baseProperties, aviso: npsNotice.evento, ultimoNps: npsNotice.ultimoNps ? npsNotice.ultimoNps.toISOString().slice(0, 10) : null },
+			now.toISOString(),
+		);
+		sent.add(npsNotice.chave);
+		newMilestones.push(npsNotice.chave);
 		await persist({ marcosEnviados: [...sent] });
 	}
 
