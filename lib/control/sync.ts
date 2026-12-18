@@ -38,6 +38,7 @@ import {
 	normalizeStageName,
 	planControlLifecycleSync,
 	previousCommercialStanding,
+	resolveClosedStandingNotice,
 	resolveCommercialStageMove,
 	resolveCommercialStanding,
 	resolveEpisodeNotices,
@@ -78,6 +79,9 @@ async function getCustomFieldKeys() {
 	customFieldKeysCache = { at: Date.now(), keys: await listControlOpportunityCustomFieldKeys() };
 	return customFieldKeysCache.keys;
 }
+
+/** Recusas do Control a um movimento de estágio: já ganha ou perdida (409), critérios ou estágio final (412). */
+const MOVE_REFUSED_STATUSES = new Set([409, 412]);
 
 function findBoard(boards: TControlBoard[], name: string) {
 	return boards.find((board) => normalizeStageName(board.nome) === normalizeStageName(name)) ?? null;
@@ -166,6 +170,7 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 export type TControlPlannedAction =
 	| { tipo: "CRIAR_OPORTUNIDADE"; quadro: string | null; estagio: string | null }
 	| { tipo: "MOVER_ESTAGIO"; quadro: string; de: string | null; para: string }
+	| { tipo: "ESTAGIO_RECUSADO"; quadro: string; para: string; motivo: string }
 	| { tipo: "REGISTRAR_ENTREGUE_SEM_EVENTO"; chaves: string[] }
 	| { tipo: "EVENTO"; evento: string; chave: string; propriedades: Record<string, unknown> }
 	| { tipo: "INTERACAO"; titulo: string; chave: string }
@@ -283,11 +288,26 @@ export async function syncControlLifecycle({
 		}
 		return boardId === commercialBoard?.id && trialStage ? trialStage.nome : null;
 	};
+	// Um movimento recusado pelo Control (estágio final, critérios de entrada) fica registrado como
+	// ação e não derruba a sincronização: sem isso, a recusa interrompia os passos seguintes (campos,
+	// situação comercial) e se repetia a cada hora para sempre.
 	const moveStage = async (board: TControlBoard, de: string | null, para: string, idempotencyKey: string) => {
+		const target = board.estagios.find((stage) => normalizeStageName(stage.nome) === normalizeStageName(para));
+		if (target?.final) {
+			actions.push({ tipo: "ESTAGIO_RECUSADO", quadro: board.nome, para, motivo: "Estágio final: o Control só fecha pelo fluxo de nova venda." });
+			return null;
+		}
 		actions.push({ tipo: "MOVER_ESTAGIO", quadro: board.nome, de, para });
 		if (dryRun || !opportunityId) return para;
-		const moved = await moveControlOpportunityStage(opportunityId, { quadroKanbanId: board.id, estagio: para }, idempotencyKey);
-		return moved.alterado ? moved.estagio : null;
+		try {
+			const moved = await moveControlOpportunityStage(opportunityId, { quadroKanbanId: board.id, estagio: para }, idempotencyKey);
+			return moved.alterado ? moved.estagio : null;
+		} catch (error) {
+			if (!(error instanceof ControlApiError) || !MOVE_REFUSED_STATUSES.has(error.status)) throw error;
+			actions.push({ tipo: "ESTAGIO_RECUSADO", quadro: board.nome, para, motivo: error.message });
+			console.warn("[CONTROL_LIFECYCLE] Movimento recusado pelo Control", organizationId, para, error.message);
+			return null;
+		}
 	};
 
 	// 2. Estágio no quadro de sucesso. Só consulta o Control quando há algo novo a decidir.
@@ -436,6 +456,27 @@ export async function syncControlLifecycle({
 	const standingKey = commercialStandingKey(situacaoComercial);
 	if (commercialBoard && !sent.has(standingKey)) {
 		const currentStage = await readStage(commercialBoard.id);
+		// Pagou: o cartão não vai sozinho para "Fechado" (estágio final, só pela venda). O evento é
+		// para o time registrar a venda, que marca o ganho e move o cartão no Control.
+		const closedNotice = resolveClosedStandingNotice({ situacaoComercial, accessReason: access.reason, estagioAtual: currentStage, now });
+		if (closedNotice && !sent.has(closedNotice.chave)) {
+			await sendEvent(
+				closedNotice.evento,
+				closedNotice.chave,
+				{
+					...baseProperties,
+					aviso: closedNotice.evento,
+					motivoAcesso: access.reason,
+					estagioAtual: currentStage,
+					stripeStatus: organization.stripeSubscriptionStatus,
+					cobranca: organization.assinaturaCobranca,
+					plano: organization.assinaturaPlano,
+				},
+				now.toISOString(),
+			);
+			sent.add(closedNotice.chave);
+			newMilestones.push(closedNotice.chave);
+		}
 		const target = resolveCommercialStageMove({ situacao: situacaoComercial, estagioAtual: currentStage });
 		const targetExists = target && commercialBoard.estagios.some((stage) => normalizeStageName(stage.nome) === normalizeStageName(target));
 		if (target && targetExists) {

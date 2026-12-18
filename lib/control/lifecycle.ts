@@ -500,8 +500,10 @@ export function commercialStandingKey(standing: TCommercialStanding) {
  * Para onde mover o cartão no "Funil Comercial RecompraCRM", a partir do estágio atual (null = fora
  * do quadro, não mexe). O funil é do time comercial, então a automação só faz as passagens óbvias:
  *
- * - Pagou: vai para "Fechado", de qualquer estágio. De "Fechado" nunca sai — cancelamento é
- *   conversa do time, não movimento automático.
+ * - Pagou: o cartão não se move. "Fechado" é o estágio final, e o Control só leva uma oportunidade
+ *   até ele pelo fluxo de nova venda ("uma automação não fecha negócio"): a API recusa o movimento.
+ *   Quem fecha é o time, avisado por `assinatura_ativa` (`resolveClosedStandingNotice`); a venda
+ *   registrada marca o ganho e move o cartão. De "Fechado" nunca sai.
  * - Teste e carência vencidos sem assinatura: "Teste grátis" → "Nutrição". Um cartão em
  *   "Negociação" (ou qualquer estágio que o time escolheu) fica onde está.
  * - Voltou a ter teste (prorrogação, cortesia): "Nutrição" → "Teste grátis".
@@ -517,7 +519,7 @@ export function resolveCommercialStageMove({
 	const current = normalizeStageName(estagioAtual);
 	const is = (name: string) => current === normalizeStageName(name);
 	if (is(CONTROL_COMMERCIAL_CLOSED_STAGE_NAME)) return null;
-	if (situacao === "FECHADO") return CONTROL_COMMERCIAL_CLOSED_STAGE_NAME;
+	if (situacao === "FECHADO") return null;
 	if (situacao === "EXPIRADO" && is(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME)) return CONTROL_COMMERCIAL_NURTURE_STAGE_NAME;
 	if (situacao === "EM_TESTE" && is(CONTROL_COMMERCIAL_NURTURE_STAGE_NAME)) return CONTROL_COMMERCIAL_TRIAL_STAGE_NAME;
 	return null;
@@ -531,6 +533,29 @@ export function previousCommercialStanding(marcosEnviados: Iterable<string>): TC
 		if (standing === "FECHADO" || standing === "EM_TESTE" || standing === "EXPIRADO") return standing;
 	}
 	return null;
+}
+
+/**
+ * Aviso de negócio fechado: a conta passou a pagar e o cartão está em outro estágio que não
+ * "Fechado". O Control só fecha pela venda, então o evento é para um workflow abrir a tarefa
+ * "registrar a venda" para o time. Uma vez por entrada em `FECHADO` (a chave leva o dia; sair e
+ * voltar a pagar é outro aviso). Isenção não tem venda a registrar, e cartão que já está em "Fechado"
+ * (venda registrada) não precisa de nada.
+ */
+export function resolveClosedStandingNotice({
+	situacaoComercial,
+	accessReason,
+	estagioAtual,
+	now,
+}: {
+	situacaoComercial: TCommercialStanding;
+	accessReason: TCommercialAccessReason;
+	estagioAtual: string | null;
+	now: Date;
+}): { chave: string; evento: "assinatura_ativa" } | null {
+	if (situacaoComercial !== "FECHADO" || accessReason === "ISENTO") return null;
+	if (estagioAtual !== null && normalizeStageName(estagioAtual) === normalizeStageName(CONTROL_COMMERCIAL_CLOSED_STAGE_NAME)) return null;
+	return { chave: `aviso:assinatura_ativa:${now.toISOString().slice(0, 10)}`, evento: "assinatura_ativa" };
 }
 
 export type TControlSubscriptionNotice = {
