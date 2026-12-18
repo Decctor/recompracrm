@@ -1,4 +1,5 @@
 import { Body, Button, Container, Head, Heading, Hr, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
+import { formatOrganizationInviteExpiration } from "@/lib/organizations/invite-template";
 import * as React from "react";
 
 type OrganizationInviteTemplateProps = {
@@ -22,10 +23,6 @@ const EMAIL_ASSETS_ORIGIN = "https://recompracrm.com.br";
 const BRAND_LOGO_URL = `${EMAIL_ASSETS_ORIGIN}/email/recompracrm-horizontal-badge.png`;
 const BRAND_LOGO_WIDTH = 176;
 const BRAND_LOGO_HEIGHT = 35;
-
-function formatHours(hours: number) {
-	return hours === 1 ? "1 hora" : `${hours} horas`;
-}
 
 function getFirstName(name: string) {
 	return name.trim().split(/\s+/)[0] ?? name;
@@ -52,7 +49,7 @@ export default function OrganizationInviteTemplate({
 }: OrganizationInviteTemplateProps) {
 	const organization = organizationName?.trim() || "sua equipe";
 	const inviter = inviterName?.trim() || null;
-	const expiresLabel = formatHours(expiresInHours);
+	const expiresLabel = formatOrganizationInviteExpiration(expiresInHours);
 	const organizationInitial = organization.charAt(0).toUpperCase();
 
 	return (
