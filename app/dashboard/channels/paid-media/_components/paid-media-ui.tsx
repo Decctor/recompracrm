@@ -4,7 +4,7 @@ import { Chip } from "@/components/ui/chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getDelta, getMetaStatusMeta, type TAdsStatusTone } from "@/lib/paid-media/format";
 import { cn } from "@/lib/utils";
-import { ArrowDownRight, ArrowUpRight, Info, Minus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CheckCircle2, CircleOff, CircleX, Clock3, Info, Minus, PauseCircle } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /**
@@ -66,11 +66,29 @@ const STATUS_CHIP_VARIANT: Record<TAdsStatusTone, "success" | "warning" | "destr
 	muted: "muted",
 };
 
+function renderAdsStatusIcon(tone: TAdsStatusTone) {
+	switch (tone) {
+		case "success":
+			return <CheckCircle2 />;
+		case "info":
+			return <Clock3 />;
+		case "warning":
+			return <PauseCircle />;
+		case "destructive":
+			return <CircleX />;
+		case "muted":
+			return <CircleOff />;
+	}
+}
+
 export function AdsStatusChip({ status, className }: { status: string | null | undefined; className?: string }) {
 	const meta = getMetaStatusMeta(status);
 	return (
-		<Chip.Root size="xs" shape="pill" variant={STATUS_CHIP_VARIANT[meta.tone]} className={cn("font-semibold", className)}>
-			{meta.label}
+		<Chip.Root size="sm" shape="xl" variant={STATUS_CHIP_VARIANT[meta.tone]} className={cn("py-1", className)}>
+			<Chip.Icon>{renderAdsStatusIcon(meta.tone)}</Chip.Icon>
+			<Chip.Label caps weight="bold">
+				{meta.label}
+			</Chip.Label>
 		</Chip.Root>
 	);
 }

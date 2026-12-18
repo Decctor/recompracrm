@@ -1,18 +1,29 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { InteractiveFilter, type InteractiveFilterOption } from "@/components/ui/interactive-filter";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
+	AlertCircle,
 	Archive,
 	ArchiveRestore,
-	ChevronDown,
+	CalendarPlus,
+	CheckCircle2,
+	CircleGauge,
+	CircleX,
+	Clock,
+	Clock3,
 	Copy,
 	Diamond,
 	Eye,
+	FilePenLine,
 	GitCompare,
 	Info,
+	ListFilter,
 	MoreHorizontal,
 	Pencil,
 	Phone,
@@ -43,17 +54,16 @@ import { CompareMessageTemplateVersions } from "@/components/Modals/MessageTempl
 import { SubmitMessageTemplateDialog } from "@/components/MessageTemplates/SubmitMessageTemplateDialog";
 import {
 	MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS,
-	MESSAGE_TEMPLATE_PHONE_STATUS_LABELS,
-	MESSAGE_TEMPLATE_PHONE_STATUS_TONES,
 	MESSAGE_TEMPLATE_QUALITY_LABELS,
 	MessageTemplateLifecycleBadge,
+	MessageTemplatePhoneStatusBadge,
 	getMessageTemplateLifecycleActionLabel,
-	getMessageTemplateLifecycleDetail,
 	getMessageTemplateLifecycleTone,
 } from "@/components/MessageTemplates/lifecycle-view";
 import { LoadingButton } from "@/components/loading-button";
 import { deleteMessageTemplate, setMessageTemplateArchived, submitMessageTemplates, syncMessageTemplates } from "@/lib/mutations/message-templates";
 import type { TCommunicationPermissions } from "@/lib/permissions/communication";
+import type { TMessageTemplateLifecycleAction } from "@/lib/message-templates/lifecycle";
 import type { TMessageTemplateLifecycleFilterEnum } from "@/schemas/enums";
 import type { TSubmitMessageTemplatesOutput } from "@/app/api/message-templates/submission/route";
 import { appRoutes } from "@/lib/navigation/routes";
@@ -78,10 +88,92 @@ type CommunicationTemplatesPageProps = {
 	permissions: TCommunicationPermissions;
 };
 
-type TTemplateListItem = TGetMessageTemplatesOutputDefault["messageTemplates"][number];
+export type TTemplateListItem = TGetMessageTemplatesOutputDefault["messageTemplates"][number];
 
 const BUILDER_PATH = "/dashboard/communication/builder";
-const FILTER_ORDER: TMessageTemplateLifecycleFilterEnum[] = ["TODOS", "ACAO", "RASCUNHO", "EM_ANALISE", "COM_PROBLEMA", "APROVADO", "ARQUIVADO"];
+const LIFECYCLE_FILTER_OPTIONS_ORDER: Exclude<TMessageTemplateLifecycleFilterEnum, "TODOS">[] = [
+	"ACAO",
+	"RASCUNHO",
+	"EM_ANALISE",
+	"COM_PROBLEMA",
+	"APROVADO",
+	"ARQUIVADO",
+];
+
+function renderLifecycleFilterIcon(filter: Exclude<TMessageTemplateLifecycleFilterEnum, "TODOS">) {
+	switch (filter) {
+		case "ACAO":
+			return <AlertCircle className="size-4 text-warning-surface-foreground" />;
+		case "RASCUNHO":
+			return <FilePenLine className="size-4 text-muted-foreground" />;
+		case "EM_ANALISE":
+			return <Clock3 className="size-4 text-info-surface-foreground" />;
+		case "COM_PROBLEMA":
+			return <CircleX className="size-4 text-destructive-surface-foreground" />;
+		case "APROVADO":
+			return <CheckCircle2 className="size-4 text-success-surface-foreground" />;
+		case "ARQUIVADO":
+			return <Archive className="size-4 text-muted-foreground" />;
+	}
+}
+
+export type TemplatesInlineFiltersProps = {
+	activeFilter: TMessageTemplateLifecycleFilterEnum;
+	counts: Partial<Record<TMessageTemplateLifecycleFilterEnum, number>> | null;
+	onFilterChange: (nextFilter: TMessageTemplateLifecycleFilterEnum) => void;
+};
+
+export function TemplatesInlineFilters({ activeFilter, counts, onFilterChange }: TemplatesInlineFiltersProps) {
+	const options = useMemo<InteractiveFilterOption<Exclude<TMessageTemplateLifecycleFilterEnum, "TODOS">>[]>(() => {
+		return LIFECYCLE_FILTER_OPTIONS_ORDER.filter((filter) => {
+			if (filter === "ARQUIVADO" && !counts?.ARQUIVADO && activeFilter !== "ARQUIVADO") return false;
+			return true;
+		}).map((filter) => {
+			const count = counts?.[filter];
+			const baseLabel = MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS[filter];
+			return {
+				id: filter,
+				value: filter,
+				label: typeof count === "number" ? `${baseLabel} (${count})` : baseLabel,
+				startContent: renderLifecycleFilterIcon(filter),
+				keywords: [baseLabel, filter],
+			};
+		});
+	}, [counts, activeFilter]);
+
+	const activeCount = activeFilter !== "TODOS" ? counts?.[activeFilter] : undefined;
+	const activeLabel =
+		activeFilter !== "TODOS"
+			? `${MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS[activeFilter].toUpperCase()}${typeof activeCount === "number" ? ` (${activeCount})` : ""}`
+			: null;
+
+	return (
+		<div className="flex w-full flex-wrap items-center gap-2">
+			<InteractiveFilter.Root className="w-fit">
+				<InteractiveFilter.Trigger>
+					<InteractiveFilter.Icon>
+						<ListFilter className="h-4 w-4 min-h-4 min-w-4" />
+						<InteractiveFilter.Label>SITUAÇÃO</InteractiveFilter.Label>
+					</InteractiveFilter.Icon>
+					<InteractiveFilter.Value>{activeLabel ? <strong>{activeLabel}</strong> : <span>TODOS</span>}</InteractiveFilter.Value>
+					{activeFilter !== "TODOS" ? <InteractiveFilter.Clear onClear={() => onFilterChange("TODOS")} /> : null}
+				</InteractiveFilter.Trigger>
+				<InteractiveFilter.Content className="w-72 p-0">
+					<InteractiveFilter.SingleContent
+						options={options}
+						value={activeFilter === "TODOS" ? null : activeFilter}
+						onChange={(nextFilter) => onFilterChange(nextFilter)}
+						onClear={() => onFilterChange("TODOS")}
+						isCleared={activeFilter === "TODOS"}
+						clearLabel={typeof counts?.TODOS === "number" ? `Todos (${counts.TODOS})` : "Todos"}
+						searchPlaceholder="Buscar situação..."
+						emptyLabel="Nenhuma situação encontrada."
+					/>
+				</InteractiveFilter.Content>
+			</InteractiveFilter.Root>
+		</div>
+	);
+}
 
 function getWhatsappConnectionPhones(whatsappConnections: TGetWhatsappConnectionsOutput["data"]) {
 	return whatsappConnections.flatMap((connection) =>
@@ -93,12 +185,30 @@ function getWhatsappConnectionPhones(whatsappConnections: TGetWhatsappConnection
 		})),
 	);
 }
-type TWhatsappConnectionPhones = ReturnType<typeof getWhatsappConnectionPhones>;
+export type TWhatsappConnectionPhones = ReturnType<typeof getWhatsappConnectionPhones>;
 
 /** A mensagem do servidor já nomeia o que falhou; aqui só se escolhe o tom. */
 function notifySubmissionResult(response: TSubmitMessageTemplatesOutput) {
 	if (response.data.failed > 0) toast.warning(response.message);
 	else toast.success(response.message);
+}
+
+function renderPrimaryActionIcon(action: TMessageTemplateLifecycleAction | null) {
+	switch (action) {
+		case "ENVIAR":
+		case "TESTAR":
+			return <Send className="size-3.5" />;
+		case "CORRIGIR":
+			return <Pencil className="size-3.5" />;
+		case "DUPLICAR":
+			return <Copy className="size-3.5" />;
+		case "ATUALIZAR":
+			return <RefreshCw className="size-3.5" />;
+		case "DESARQUIVAR":
+			return <ArchiveRestore className="size-3.5" />;
+		default:
+			return null;
+	}
 }
 
 export default function CommunicationTemplatesPage({
@@ -195,8 +305,8 @@ export default function CommunicationTemplatesPage({
 	}
 
 	return (
-		<div className="flex h-full w-full flex-col gap-3">
-			<div className="flex w-full flex-col gap-3">
+		<div className="text-numeric flex h-full w-full flex-col gap-3">
+			<div className="flex w-full flex-col gap-2">
 				{showSyncAction || showCreateAction ? (
 					<div className="flex w-full flex-wrap items-center justify-end gap-2">
 						{showSyncAction ? (
@@ -223,14 +333,14 @@ export default function CommunicationTemplatesPage({
 					</div>
 				) : null}
 				{showNoPhoneBanner ? (
-					<div className="flex w-full flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+					<div className="flex w-full flex-col gap-2 rounded-xl border border-warning/35 bg-warning-surface px-3.5 py-2.5 text-warning-surface-foreground sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-start gap-2">
-							<TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
-							<p className="text-xs leading-relaxed">
+							<TriangleAlert className="mt-0.5 size-4 shrink-0" />
+							<p className="text-xs leading-relaxed font-medium">
 								Nenhum número de WhatsApp conectado. Os templates funcionam por e-mail, mas só vão para a Meta depois que um número for conectado.
 							</p>
 						</div>
-						<Button size="sm" variant="secondary" asChild>
+						<Button size="sm" variant="outline" className="shrink-0 bg-card text-foreground" asChild>
 							<Link href={appRoutes.channels.whatsapp()}>CONECTAR WHATSAPP</Link>
 						</Button>
 					</div>
@@ -241,45 +351,18 @@ export default function CommunicationTemplatesPage({
 					onChange={(e) => updateParams({ search: e.target.value, page: 1 })}
 					className="w-full rounded-xl"
 				/>
-				<div className="flex w-full flex-wrap items-center gap-1.5">
-					{FILTER_ORDER.map((filter) => {
-						const count = counts?.[filter];
-						if (filter === "ARQUIVADO" && !count && activeFilter !== "ARQUIVADO") return null;
-						const active = activeFilter === filter;
-						const highlight = filter === "ACAO" && !!count;
-						return (
-							<button
-								key={filter}
-								type="button"
-								onClick={() => {
-									updateParams({ lifecycleFilter: filter, page: 1 });
-									setSelectedIds([]);
-								}}
-								className={cn(
-									"flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-									active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-accent",
-									!active && highlight && "border-amber-500/60",
-								)}
-							>
-								{MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS[filter]}
-								{typeof count === "number" ? (
-									<span
-										className={cn(
-											"rounded-full px-1.5 text-[0.65rem] font-bold",
-											active ? "bg-primary-foreground/20" : highlight ? "bg-amber-500 text-white" : "bg-muted",
-										)}
-									>
-										{count}
-									</span>
-								) : null}
-							</button>
-						);
-					})}
-				</div>
+				<TemplatesInlineFilters
+					activeFilter={activeFilter}
+					counts={counts}
+					onFilterChange={(lifecycleFilter) => {
+						updateParams({ lifecycleFilter, page: 1 });
+						setSelectedIds([]);
+					}}
+				/>
 			</div>
 			{selectableTemplates.length > 0 ? (
-				<div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
-					<label className="flex items-center gap-2 text-xs font-medium">
+				<div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2 shadow-2xs">
+					<label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
 						<Checkbox
 							checked={selectedTemplates.length > 0 && selectedTemplates.length === selectableTemplates.length}
 							onCheckedChange={(checked) => setSelectedIds(checked ? selectableTemplates.map((template) => template.id) : [])}
@@ -312,10 +395,10 @@ export default function CommunicationTemplatesPage({
 				itemsMatchedText={templatesMatched === 1 ? "1 template encontrado" : `${templatesMatched} templates encontrados`}
 				itemsShowingText={`mostrando ${templates.length}`}
 			/>
-			{isLoading ? <p className="w-full flex items-center justify-center animate-pulse">Carregando templates...</p> : null}
+			{isLoading ? <p className="flex w-full items-center justify-center animate-pulse">Carregando templates...</p> : null}
 			{isError ? <ErrorComponent msg={getErrorMessage(error)} /> : null}
 			{isSuccess ? (
-				<div className="w-full flex flex-col gap-1.5">
+				<div className="flex w-full flex-col gap-1.5">
 					{templates.length > 0 ? (
 						templates.map((template) => (
 							<TemplateCard
@@ -330,7 +413,7 @@ export default function CommunicationTemplatesPage({
 							/>
 						))
 					) : (
-						<p className="w-full flex items-center justify-center py-6 text-sm text-muted-foreground">
+						<p className="flex w-full items-center justify-center py-6 text-sm text-muted-foreground">
 							{activeFilter === "ACAO" ? "Nenhum template precisa de ação agora." : "Nenhum template encontrado."}
 						</p>
 					)}
@@ -349,7 +432,7 @@ export default function CommunicationTemplatesPage({
 	);
 }
 
-type TemplateCardProps = {
+export type TemplateCardProps = {
 	template: TTemplateListItem;
 	whatsappConnectionPhones: TWhatsappConnectionPhones;
 	permissions: TCommunicationPermissions;
@@ -364,13 +447,11 @@ type TemplateCardProps = {
 	};
 };
 
-function TemplateCard({ template, whatsappConnectionPhones, permissions, selectable, selected, onSelectedChange, callbacks }: TemplateCardProps) {
+export function TemplateCard({ template, whatsappConnectionPhones, permissions, selectable, selected, onSelectedChange, callbacks }: TemplateCardProps) {
 	const router = useRouter();
 	const { ciclo } = template;
 	const [testingTemplate, setTestingTemplate] = useState(false);
 	const [viewPhoneTelefoneId, setViewPhoneTelefoneId] = useState<string | null>(null);
-	const [showPhones, setShowPhones] = useState(false);
-	const [showPreview, setShowPreview] = useState(false);
 	const [comparing, setComparing] = useState(false);
 	const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -380,8 +461,8 @@ function TemplateCard({ template, whatsappConnectionPhones, permissions, selecta
 	const ownTemplate = !!template.organizacaoId;
 	const canEdit = ownTemplate && permissions.editar;
 	const canPublish = ownTemplate && permissions.publicar;
+	const isArchived = ciclo.estado === "ARQUIVADO";
 	const tone = getMessageTemplateLifecycleTone(ciclo);
-	const detail = getMessageTemplateLifecycleDetail(ciclo);
 	const actionLabel = getMessageTemplateLifecycleActionLabel(ciclo);
 	const phoneNumberById = useMemo(
 		() => new Map(whatsappConnectionPhones.map((phone) => [phone.phoneId, phone.phoneNumber])),
@@ -391,6 +472,9 @@ function TemplateCard({ template, whatsappConnectionPhones, permissions, selecta
 		.filter((phone) => phone.paraEnviar)
 		.map((phone) => phoneNumberById.get(phone.telefoneId) ?? phone.telefoneId);
 	const wasSent = ciclo.telefones.some((phone) => phone.status !== "NAO_ENVIADO" && phone.status !== "RASCUNHO");
+	const showQuality = ciclo.telefonesAprovados > 0 && template.qualidadeGeral !== "PENDENTE";
+	const showUnsentBadge = ciclo.alteracoesNaoEnviadas && ciclo.estado !== "RASCUNHO";
+	const hasApprovedUnsentDiff = ciclo.alteracoesNaoEnviadas && ciclo.telefonesAprovados > 0;
 
 	const { mutate: submitMutation, isPending: isSubmitting } = useMutation({
 		mutationKey: ["submit-message-templates", template.id],
@@ -454,150 +538,280 @@ function TemplateCard({ template, whatsappConnectionPhones, permissions, selecta
 		}
 	}
 	const primaryAction = resolvePrimaryAction();
+	const showInlineEdit = canEdit && !isArchived && ciclo.acao !== "CORRIGIR" && ciclo.acao !== "DUPLICAR";
+	const showInlineCompare = canEdit && hasApprovedUnsentDiff && ciclo.estado === "APROVADO";
+	const showOverflowMenu = canEdit || (canPublish && wasSent);
+	const isApprovedInSync = ciclo.acao === "TESTAR";
 
 	return (
-		<div className={cn("bg-card border-border flex w-full flex-col gap-2.5 rounded-xl border border-l-4 px-3 py-3 shadow-2xs", tone.border)}>
-			<div className="flex w-full items-start justify-between gap-2">
-				<div className="flex min-w-0 items-start gap-2">
-					{selectable ? <Checkbox className="mt-0.5" checked={selected} onCheckedChange={(checked) => onSelectedChange(checked === true)} /> : null}
-					<div className="flex min-w-0 flex-col gap-1">
-						<div className="flex flex-wrap items-center gap-2">
-							<p className="truncate font-mono text-sm font-bold tracking-tight">{template.nome}</p>
-							<MessageTemplateLifecycleBadge ciclo={ciclo} />
-							{ciclo.alteracoesNaoEnviadas && ciclo.estado !== "RASCUNHO" ? (
-								<span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.65rem] font-bold text-amber-800 dark:text-amber-300">
+		<div
+			className={cn(
+				"bg-card border-border text-numeric flex w-full flex-col gap-2 rounded-xl border px-3.5 py-3.5 shadow-2xs transition-colors",
+				selected && "border-primary/45 ring-1 ring-primary/15",
+				isArchived && "opacity-75",
+			)}
+		>
+			<div className="flex w-full flex-col gap-2">
+				<div className="flex w-full flex-wrap items-center justify-between gap-2">
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
+						{selectable ? (
+							<Checkbox
+								checked={selected}
+								onCheckedChange={(checked) => onSelectedChange(checked === true)}
+								aria-label={`Selecionar ${template.nome}`}
+							/>
+						) : null}
+						<span className="text-xs leading-none font-extrabold tracking-wide text-foreground">TEMPLATE</span>
+						<p className="max-w-full truncate rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium text-foreground">{template.nome}</p>
+						{showUnsentBadge ? (
+							<Chip.Root variant="warning" size="sm" shape="xl" className="py-1">
+								<Chip.Icon>
+									<GitCompare />
+								</Chip.Icon>
+								<Chip.Label caps weight="bold">
 									ALTERAÇÕES NÃO ENVIADAS
-								</span>
-							) : null}
-						</div>
-						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-							<span className="flex items-center gap-1">
-								<Diamond className="size-3.5" />
-								{template.categoria}
-							</span>
-							<span>criado em {formatDateAsLocale(template.dataInsercao)}</span>
-						</div>
+								</Chip.Label>
+							</Chip.Root>
+						) : null}
+					</div>
+					<div className="flex shrink-0 flex-wrap items-center gap-1.5">
+						<Popover>
+							<PopoverTrigger
+								render={
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										className="-ml-2 h-8 gap-1.5 px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground sm:ml-0"
+									>
+										<Eye className="size-3.5" />
+										PREVIEW
+									</Button>
+								}
+							/>
+							<PopoverContent
+								className="max-h-[70vh] w-[360px] max-w-[calc(100vw-2rem)] overflow-auto p-2 scrollbar-thin scrollbar-track-primary/10 scrollbar-thumb-primary/30"
+								side="bottom"
+								align="end"
+							>
+								<TemplatePreview content={template.conteudo} />
+							</PopoverContent>
+						</Popover>
+
+						{template.alerta ? (
+							<Popover>
+								<PopoverTrigger
+									type="button"
+									className="rounded-xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+								>
+									<Chip.Root variant="warning" size="md" shape="xl">
+										<Chip.Icon>
+											<TriangleAlert />
+										</Chip.Icon>
+										<Chip.Label caps weight="bold">
+											ALERTA
+										</Chip.Label>
+									</Chip.Root>
+								</PopoverTrigger>
+								<PopoverContent className="w-80 max-w-[calc(100vw-2rem)] gap-1.5 p-3" side="bottom" align="end">
+									<p className="text-xs font-bold tracking-tight">Atenção na sincronização</p>
+									<p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{template.alerta}</p>
+								</PopoverContent>
+							</Popover>
+						) : null}
+
+						{ciclo.telefonesConectados > 0 ? (
+							<Popover>
+								<PopoverTrigger
+									type="button"
+									className="inline-flex items-center gap-2 rounded-xl px-1.5 py-0.5 transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+									aria-label={`Ver status nos ${ciclo.telefonesConectados} números conectados`}
+								>
+									<span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+										<Phone className="size-3.5" />
+										<span>
+											{ciclo.telefonesAprovados}/{ciclo.telefonesConectados}
+										</span>
+									</span>
+									<MessageTemplateLifecycleBadge ciclo={ciclo} compact />
+								</PopoverTrigger>
+								<PopoverContent className="flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2.5 p-3" side="bottom" align="end">
+									<div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+										<h3 className="text-xs font-bold tracking-tight">TELEFONES CONECTADOS</h3>
+										<span className="text-[0.65rem] font-medium text-muted-foreground">
+											{ciclo.telefonesAprovados}/{ciclo.telefonesConectados} aprovados
+										</span>
+									</div>
+									<div className="flex max-h-[min(50vh,280px)] w-full flex-col gap-2 overflow-y-auto scrollbar-thin scrollbar-track-primary/10 scrollbar-thumb-primary/30">
+										{ciclo.telefones.map((phone) => {
+											const quality = phone.qualidade ? MESSAGE_TEMPLATE_QUALITY_LABELS[phone.qualidade] : null;
+											const phoneMeta = [
+												quality,
+												phone.alteracoesNaoEnviadas ? "alterações não enviadas" : null,
+												phone.dataEnvio ? `enviado em ${formatDateAsLocale(phone.dataEnvio, true)}` : null,
+											]
+												.filter(Boolean)
+												.join(" · ");
+
+											return (
+												<div
+													key={phone.telefoneId}
+													className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-muted/30 p-2.5"
+												>
+													<div className="flex items-center justify-between gap-2">
+														<div className="flex min-w-0 items-center gap-1.5">
+															<Phone className="size-3.5 shrink-0 text-muted-foreground" />
+															<span className="truncate text-xs font-medium text-foreground">
+																{phoneNumberById.get(phone.telefoneId) ?? phone.telefoneId}
+															</span>
+														</div>
+														<MessageTemplatePhoneStatusBadge status={phone.status} />
+													</div>
+													{phoneMeta || phone.status !== "NAO_ENVIADO" ? (
+														<div className="flex items-center justify-between gap-2">
+															<span className="text-[0.65rem] leading-snug text-muted-foreground">{phoneMeta || "Sem envio registrado"}</span>
+															{phone.status !== "NAO_ENVIADO" ? (
+																<Button
+																	type="button"
+																	size="xs"
+																	variant="ghost"
+																	className="h-6 shrink-0 px-2 text-[0.65rem] font-semibold"
+																	onClick={() => setViewPhoneTelefoneId(phone.telefoneId)}
+																>
+																	DETALHES
+																</Button>
+															) : null}
+														</div>
+													) : null}
+													{phone.motivo ? (
+														<p className="text-[0.65rem] leading-relaxed text-destructive-surface-foreground">{phone.motivo.texto}</p>
+													) : null}
+												</div>
+											);
+										})}
+									</div>
+								</PopoverContent>
+							</Popover>
+						) : (
+							<MessageTemplateLifecycleBadge ciclo={ciclo} />
+						)}
 					</div>
 				</div>
-				<TemplateMenu
-					canEdit={canEdit}
-					canPublish={canPublish}
-					archived={ciclo.estado === "ARQUIVADO"}
-					hasUnsentChanges={ciclo.alteracoesNaoEnviadas && ciclo.telefonesAprovados > 0}
-					showPreview={showPreview}
-					onTogglePreview={() => setShowPreview((value) => !value)}
-					editHref={editHref}
-					duplicateHref={duplicateHref}
-					onCompare={() => setComparing(true)}
-					onTest={() => setTestingTemplate(true)}
-					onSync={wasSent ? () => syncMutation({ messageTemplateId: template.id }) : null}
-					onArchive={() => archiveMutation({ messageTemplateId: template.id, archived: ciclo.estado !== "ARQUIVADO" })}
-					onDelete={() => {
-						setDeleteFromMeta(false);
-						setDeleteDialogOpen(true);
-					}}
-				/>
-			</div>
 
-			<div className="flex flex-col gap-0.5">
-				<p className="text-sm">{detail.principal}</p>
-				{detail.apoio ? <p className="text-xs text-muted-foreground">{detail.apoio}</p> : null}
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground">
+					<span className="inline-flex items-center gap-1 text-foreground/80">
+						<Diamond className="size-3.5 shrink-0" />
+						{template.categoria}
+					</span>
+					{showQuality ? (
+						<span className="inline-flex items-center gap-1 text-foreground/80">
+							<CircleGauge className="size-3.5 shrink-0" />
+							{template.qualidadeGeral}
+						</span>
+					) : null}
+					{ciclo.estado === "EM_ANALISE" && ciclo.dataEnvio ? (
+						<span className="inline-flex items-center gap-1">
+							<Clock className="size-3.5 shrink-0" />
+							Enviado em {formatDateAsLocale(ciclo.dataEnvio, true)}
+						</span>
+					) : null}
+				</div>
 			</div>
 
 			{ciclo.motivo ? (
-				<div className="flex flex-col gap-1 rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2">
-					<div className="flex items-start gap-2">
-						<Info className="mt-0.5 size-3.5 shrink-0 text-red-600" />
-						<p className="text-xs leading-relaxed">{ciclo.motivo.texto}</p>
+				<div className={cn("flex items-start gap-2 rounded-lg border px-2.5 py-2", tone.surface)}>
+					<Info className="mt-0.5 size-3.5 shrink-0" />
+					<div className="flex min-w-0 flex-col gap-0.5">
+						<p className="text-xs leading-relaxed font-medium">{ciclo.motivo.texto}</p>
+						{ciclo.motivo.detalheMeta ? (
+							<p className="text-[0.7rem] leading-relaxed opacity-85">Meta: “{ciclo.motivo.detalheMeta}”</p>
+						) : null}
+						{ciclo.motivo.codigo || ciclo.motivo.data ? (
+							<p className="text-[0.65rem] opacity-75">
+								{[ciclo.motivo.codigo, ciclo.motivo.data ? formatDateAsLocale(ciclo.motivo.data, true) : null].filter(Boolean).join(" · ")}
+							</p>
+						) : null}
 					</div>
-					{ciclo.motivo.detalheMeta ? (
-						<p className="pl-5.5 text-[0.7rem] leading-relaxed text-muted-foreground">Meta: “{ciclo.motivo.detalheMeta}”</p>
+				</div>
+			) : null}
+
+			<div className="flex w-full flex-wrap items-center justify-between gap-2 pt-0.5">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+					<CalendarPlus className="size-3.5 shrink-0" />
+					<span>{formatDateAsLocale(template.dataInsercao, true)}</span>
+				</div>
+
+				<div className="flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto">
+					{isApprovedInSync && primaryAction && actionLabel ? (
+						<LoadingButton
+							size="sm"
+							variant="ghost"
+							onClick={primaryAction.onClick}
+							loading={primaryAction.loading}
+							disabled={primaryAction.loading}
+							className="h-8 gap-1.5 text-xs font-semibold"
+						>
+							{renderPrimaryActionIcon(ciclo.acao)}
+							{actionLabel}
+						</LoadingButton>
 					) : null}
-					{ciclo.motivo.codigo || ciclo.motivo.data ? (
-						<p className="pl-5.5 text-[0.65rem] text-muted-foreground">
-							{[ciclo.motivo.codigo, ciclo.motivo.data ? formatDateAsLocale(ciclo.motivo.data, true) : null].filter(Boolean).join(" · ")}
-						</p>
+
+					{showInlineCompare ? (
+						<Button size="sm" variant="ghost" className="hidden h-8 gap-1.5 text-xs font-semibold sm:inline-flex" onClick={() => setComparing(true)}>
+							<GitCompare className="size-3.5" />
+							COMPARAR
+						</Button>
+					) : null}
+
+					{showInlineEdit ? (
+						<Button
+							variant="ghost"
+							className={cn("h-8 gap-1.5 text-xs font-semibold", !isApprovedInSync && primaryAction && "hidden sm:inline-flex")}
+							size="sm"
+							asChild
+						>
+							<Link href={editHref}>
+								<Pencil className="size-3.5" />
+								EDITAR
+							</Link>
+						</Button>
+					) : null}
+
+					{!isApprovedInSync && primaryAction && actionLabel ? (
+						<LoadingButton
+							size="sm"
+							variant={ciclo.precisaAcao ? "default" : "ghost"}
+							onClick={primaryAction.onClick}
+							loading={primaryAction.loading}
+							disabled={primaryAction.loading}
+							className="h-8 gap-1.5 text-xs font-semibold"
+						>
+							{renderPrimaryActionIcon(ciclo.acao)}
+							{actionLabel}
+						</LoadingButton>
+					) : null}
+
+					{showOverflowMenu ? (
+						<TemplateMenu
+							canEdit={canEdit}
+							canPublish={canPublish}
+							archived={isArchived}
+							hasUnsentChanges={hasApprovedUnsentDiff}
+							showTest={canEdit && !isArchived && !isApprovedInSync}
+							editHref={editHref}
+							duplicateHref={duplicateHref}
+							onCompare={() => setComparing(true)}
+							onTest={() => setTestingTemplate(true)}
+							onSync={wasSent && ciclo.acao !== "ATUALIZAR" ? () => syncMutation({ messageTemplateId: template.id }) : null}
+							onArchive={() => archiveMutation({ messageTemplateId: template.id, archived: !isArchived })}
+							onDelete={() => {
+								setDeleteFromMeta(false);
+								setDeleteDialogOpen(true);
+							}}
+						/>
 					) : null}
 				</div>
-			) : null}
-
-			{template.alerta ? (
-				<div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2">
-					<TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-					<p className="whitespace-pre-line text-xs leading-relaxed">{template.alerta}</p>
-				</div>
-			) : null}
-
-			{showPreview ? (
-				<div className="max-w-[380px] rounded-lg border border-border/60 p-2">
-					<TemplatePreview content={template.conteudo} />
-				</div>
-			) : null}
-
-			<div className="flex w-full flex-wrap items-center justify-between gap-2">
-				{ciclo.telefonesConectados > 0 ? (
-					<button
-						type="button"
-						onClick={() => setShowPhones((value) => !value)}
-						className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
-						aria-expanded={showPhones}
-					>
-						<Phone className="size-3.5" />
-						{ciclo.telefonesAprovados}/{ciclo.telefonesConectados} número{ciclo.telefonesConectados === 1 ? "" : "s"} aprovado
-						{ciclo.telefonesAprovados === 1 ? "" : "s"}
-						<ChevronDown className={cn("size-3.5 transition-transform", showPhones && "rotate-180")} />
-					</button>
-				) : (
-					<span />
-				)}
-				{primaryAction && actionLabel ? (
-					<LoadingButton
-						size="sm"
-						variant={ciclo.precisaAcao ? "default" : "secondary"}
-						onClick={primaryAction.onClick}
-						loading={primaryAction.loading}
-						disabled={primaryAction.loading}
-						className="flex items-center gap-1.5"
-					>
-						{actionLabel}
-					</LoadingButton>
-				) : null}
 			</div>
-
-			{showPhones ? (
-				<div className="flex flex-col divide-y divide-border/60 rounded-lg border border-border/60">
-					{ciclo.telefones.map((phone) => {
-						const quality = phone.qualidade ? MESSAGE_TEMPLATE_QUALITY_LABELS[phone.qualidade] : null;
-						return (
-							<div key={phone.telefoneId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-								<div className="flex min-w-0 flex-col gap-0.5">
-									<p className="text-xs font-medium">{phoneNumberById.get(phone.telefoneId) ?? phone.telefoneId}</p>
-									<p className="text-[0.65rem] text-muted-foreground">
-										{[
-											quality,
-											phone.alteracoesNaoEnviadas ? "alterações não enviadas" : null,
-											phone.dataEnvio ? `enviado em ${formatDateAsLocale(phone.dataEnvio, true)}` : null,
-										]
-											.filter(Boolean)
-											.join(" · ") || "—"}
-									</p>
-									{phone.motivo ? <p className="text-[0.65rem] text-red-700 dark:text-red-300">{phone.motivo.texto}</p> : null}
-								</div>
-								<div className="flex items-center gap-1.5">
-									<span className={cn("rounded-full px-2 py-0.5 text-[0.6rem] font-bold", MESSAGE_TEMPLATE_PHONE_STATUS_TONES[phone.status])}>
-										{MESSAGE_TEMPLATE_PHONE_STATUS_LABELS[phone.status]}
-									</span>
-									{phone.status !== "NAO_ENVIADO" ? (
-										<Button size="sm" variant="ghost" onClick={() => setViewPhoneTelefoneId(phone.telefoneId)}>
-											DETALHES
-										</Button>
-									) : null}
-								</div>
-							</div>
-						);
-					})}
-				</div>
-			) : null}
 
 			{viewPhoneTelefoneId ? (
 				<ViewMessageTemplatePhone
@@ -665,8 +879,7 @@ type TemplateMenuProps = {
 	canPublish: boolean;
 	archived: boolean;
 	hasUnsentChanges: boolean;
-	showPreview: boolean;
-	onTogglePreview: () => void;
+	showTest: boolean;
 	editHref: string;
 	duplicateHref: string;
 	onCompare: () => void;
@@ -681,8 +894,7 @@ function TemplateMenu({
 	canPublish,
 	archived,
 	hasUnsentChanges,
-	showPreview,
-	onTogglePreview,
+	showTest,
 	editHref,
 	duplicateHref,
 	onCompare,
@@ -696,17 +908,13 @@ function TemplateMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
-					<Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Mais ações">
+					<Button size="icon-sm" variant="ghost" className="shrink-0" aria-label="Mais ações">
 						<MoreHorizontal className="size-4" />
 					</Button>
 				}
 			/>
-			<DropdownMenuContent align="end" className="min-w-56">
+			<DropdownMenuContent align="end" className="min-w-52">
 				<DropdownMenuGroup>
-					<DropdownMenuItem onClick={onTogglePreview}>
-						<Eye />
-						{showPreview ? "Ocultar prévia" : "Ver prévia"}
-					</DropdownMenuItem>
 					{hasUnsentChanges ? (
 						<DropdownMenuItem onClick={onCompare}>
 							<GitCompare />
@@ -725,7 +933,7 @@ function TemplateMenu({
 							Duplicar
 						</DropdownMenuItem>
 					) : null}
-					{canEdit && !archived ? (
+					{showTest ? (
 						<DropdownMenuItem onClick={onTest}>
 							<Send />
 							Testar

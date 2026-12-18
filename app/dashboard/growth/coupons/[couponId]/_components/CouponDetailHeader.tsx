@@ -1,9 +1,9 @@
 "use client";
 
 import type { TGetCouponsOutputById } from "@/app/api/coupons/route";
+import { CouponStatusChip } from "@/components/Coupons/CouponStatusChip";
 import { LoadingButton } from "@/components/loading-button";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getErrorMessage } from "@/lib/errors";
 import { formatDateAsLocale, formatDecimalPlaces, formatToMoney } from "@/lib/formatting";
@@ -50,14 +50,6 @@ function formatCouponBenefit(coupon: TGetCouponsOutputById): string {
 	if (coupon.beneficioTipo === "FRETE_GRATIS") return "Frete grátis";
 	return "Brinde";
 }
-
-const STATUS_CHIP_VARIANT = {
-	success: "success",
-	warning: "warning",
-	info: "info",
-	danger: "destructive",
-	neutral: "muted",
-} as const;
 
 function formatCouponPeriod(coupon: TGetCouponsOutputById): string {
 	if (coupon.vigenciaInicio && coupon.vigenciaFim) return `${formatDateAsLocale(coupon.vigenciaInicio)} — ${formatDateAsLocale(coupon.vigenciaFim)}`;
@@ -139,11 +131,7 @@ export default function CouponDetailHeader({ coupon, canEdit, callbacks }: Coupo
 						<span className="rounded-lg bg-secondary px-2.5 py-1 text-[0.65rem] font-bold uppercase italic tracking-tight text-foreground/80">
 							{coupon.codigo}
 						</span>
-						<Chip.Root variant={STATUS_CHIP_VARIANT[status.tone]} size="sm" shape="pill" title={status.hint}>
-							<Chip.Label weight="semibold" caps>
-								{status.label}
-							</Chip.Label>
-						</Chip.Root>
+						<CouponStatusChip status={status} />
 					</div>
 
 					{coupon.descricao ? <p className="max-w-[62ch] text-sm text-muted-foreground">{coupon.descricao}</p> : null}

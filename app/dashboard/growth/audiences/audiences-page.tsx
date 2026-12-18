@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { NewAudience } from "@/components/Modals/Internal/Audiences/NewAudience";
 import { ControlAudience } from "@/components/Modals/Internal/Audiences/ControlAudience";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link2, Pencil, Plus, RefreshCw, Trash2, Unlink, Users } from "lucide-react";
+import { CheckCircle2, CircleX, Clock3, Link2, Pencil, Plus, RefreshCw, Trash2, Unlink, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -71,6 +71,17 @@ const STATUS_CHIP_VARIANT: Record<string, "success" | "muted" | "destructive"> =
 	PENDENTE: "muted",
 	ERRO: "destructive",
 };
+
+function renderDestinationStatusIcon(status: string) {
+	switch (status) {
+		case "SINCRONIZADO":
+			return <CheckCircle2 />;
+		case "ERRO":
+			return <CircleX />;
+		default:
+			return <Clock3 />;
+	}
+}
 
 function AudienceCard({
 	audience,
@@ -146,7 +157,8 @@ function AudienceCard({
 					<div key={destino.id} className="flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0">
 						<div className="flex items-center justify-between gap-2">
 							<span className="truncate text-xs font-bold text-foreground">{accountName(destino.integracaoId)}</span>
-							<Chip.Root variant={STATUS_CHIP_VARIANT[destino.status] ?? "muted"} size="xs" shape="pill">
+							<Chip.Root variant={STATUS_CHIP_VARIANT[destino.status] ?? "muted"} size="sm" shape="xl" className="py-1">
+								<Chip.Icon>{renderDestinationStatusIcon(destino.status)}</Chip.Icon>
 								<Chip.Label caps weight="bold">
 									{destino.status}
 								</Chip.Label>

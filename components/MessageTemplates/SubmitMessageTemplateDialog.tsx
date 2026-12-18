@@ -57,8 +57,8 @@ export function SubmitMessageTemplateDialog({
 					)}
 				</ul>
 				{hasApprovedVersion ? (
-					<div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
-						<TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+					<div className="flex gap-2 rounded-lg border border-warning/35 bg-warning-surface p-3 text-xs leading-relaxed text-warning-surface-foreground">
+						<TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
 						<p>Ele já está aprovado. Ao enviar, volta para análise, e a Meta limita quantas vezes um template aprovado pode ser editado.</p>
 					</div>
 				) : (

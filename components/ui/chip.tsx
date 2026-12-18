@@ -14,8 +14,8 @@ const chipVariants = cva("inline-flex w-fit shrink-0 items-center border border-
 			muted: "bg-muted text-muted-foreground",
 			ghost: "border-transparent bg-transparent text-primary",
 			brand: "bg-brand text-brand-foreground",
-			destructive: "bg-destructive/12 text-destructive dark:bg-destructive/20 dark:text-destructive",
-			success: "bg-green-200 text-green-600 dark:bg-green-200/25 dark:text-green-600",
+			destructive: "bg-destructive-surface text-destructive-surface-foreground",
+			success: "bg-success-surface text-success-surface-foreground",
 			// Tons semânticos suaves dos tokens (DESIGN.md §2). `warning` substitui os
 			// `bg-amber-500 text-white` passados por className: ouro é cor de marca e um chip
 			// dourado sólido rouba a hierarquia do CTA primário na proporção 1:3.

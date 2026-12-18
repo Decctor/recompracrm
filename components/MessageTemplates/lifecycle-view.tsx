@@ -1,15 +1,39 @@
+"use client";
+
+import { Chip, type ChipSize } from "@/components/ui/chip";
 import type { TMessageTemplateLifecycle, TMessageTemplateLifecycleState } from "@/lib/message-templates/lifecycle";
 import { cn } from "@/lib/utils";
 import type { TMessageTemplateLifecycleFilterEnum } from "@/schemas/enums";
+import { Archive, Ban, CheckCircle2, CircleDashed, CircleX, Clock3, FilePenLine, PauseCircle } from "lucide-react";
 
 type TTone = "neutral" | "info" | "success" | "warning" | "danger";
 
-const TONE_CLASSES: Record<TTone, { badge: string; dot: string; border: string }> = {
-	neutral: { badge: "bg-muted text-muted-foreground", dot: "bg-muted-foreground", border: "border-l-muted-foreground/60" },
-	info: { badge: "bg-blue-500/12 text-blue-700 dark:text-blue-300", dot: "bg-blue-500", border: "border-l-blue-500" },
-	success: { badge: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-500", border: "border-l-emerald-500" },
-	warning: { badge: "bg-amber-500/15 text-amber-800 dark:text-amber-300", dot: "bg-amber-500", border: "border-l-amber-500" },
-	danger: { badge: "bg-red-500/12 text-red-700 dark:text-red-300", dot: "bg-red-500", border: "border-l-red-500" },
+const TONE_CLASSES: Record<TTone, { badge: string; dot: string; surface: string }> = {
+	neutral: {
+		badge: "bg-muted text-muted-foreground",
+		dot: "bg-muted-foreground",
+		surface: "border-border bg-muted/40 text-muted-foreground",
+	},
+	info: {
+		badge: "bg-info-surface text-info-surface-foreground",
+		dot: "bg-info",
+		surface: "border-info/20 bg-info-surface text-info-surface-foreground",
+	},
+	success: {
+		badge: "bg-success-surface text-success-surface-foreground",
+		dot: "bg-success",
+		surface: "border-success/20 bg-success-surface text-success-surface-foreground",
+	},
+	warning: {
+		badge: "bg-warning-surface text-warning-surface-foreground",
+		dot: "bg-warning",
+		surface: "border-warning/35 bg-warning-surface text-warning-surface-foreground",
+	},
+	danger: {
+		badge: "bg-destructive-surface text-destructive-surface-foreground",
+		dot: "bg-destructive",
+		surface: "border-destructive/20 bg-destructive-surface text-destructive-surface-foreground",
+	},
 };
 
 const STATE_TONES: Record<TMessageTemplateLifecycleState, TTone> = {
@@ -24,6 +48,48 @@ const STATE_TONES: Record<TMessageTemplateLifecycleState, TTone> = {
 	APROVADO: "success",
 };
 
+function renderLifecycleIcon(estado: TMessageTemplateLifecycleState) {
+	switch (estado) {
+		case "APROVADO":
+			return <CheckCircle2 />;
+		case "EM_ANALISE":
+			return <Clock3 />;
+		case "PARCIAL":
+			return <CircleDashed />;
+		case "PAUSADO":
+			return <PauseCircle />;
+		case "REJEITADO":
+			return <CircleX />;
+		case "DESABILITADO":
+			return <Ban />;
+		case "ARQUIVADO":
+			return <Archive />;
+		case "SEM_NUMERO":
+		case "RASCUNHO":
+			return <FilePenLine />;
+	}
+}
+
+type TPhoneStatus = TMessageTemplateLifecycle["telefones"][number]["status"];
+
+function renderPhoneStatusIcon(status: TPhoneStatus) {
+	switch (status) {
+		case "APROVADO":
+			return <CheckCircle2 />;
+		case "PENDENTE":
+			return <Clock3 />;
+		case "PAUSADO":
+			return <PauseCircle />;
+		case "REJEITADO":
+			return <CircleX />;
+		case "DESABILITADO":
+			return <Ban />;
+		case "NAO_ENVIADO":
+		case "RASCUNHO":
+			return <FilePenLine />;
+	}
+}
+
 export const MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS: Record<TMessageTemplateLifecycleFilterEnum, string> = {
 	TODOS: "Todos",
 	ACAO: "Precisam de ação",
@@ -34,7 +100,7 @@ export const MESSAGE_TEMPLATE_LIFECYCLE_FILTER_LABELS: Record<TMessageTemplateLi
 	ARQUIVADO: "Arquivados",
 };
 
-export function getMessageTemplateLifecycleLabel(ciclo: TMessageTemplateLifecycle) {
+export function getMessageTemplateLifecycleLabel(ciclo: TMessageTemplateLifecycle, options?: { compact?: boolean }) {
 	switch (ciclo.estado) {
 		case "ARQUIVADO":
 			return "ARQUIVADO";
@@ -44,13 +110,13 @@ export function getMessageTemplateLifecycleLabel(ciclo: TMessageTemplateLifecycl
 		case "REJEITADO":
 			return "REJEITADO";
 		case "DESABILITADO":
-			return "DESATIVADO PELA META";
+			return "DESATIVADO";
 		case "PAUSADO":
-			return "PAUSADO PELA META";
+			return "PAUSADO";
 		case "EM_ANALISE":
-			return "EM ANÁLISE NA META";
+			return "EM ANÁLISE";
 		case "PARCIAL":
-			return `APROVADO EM ${ciclo.telefonesAprovados} DE ${ciclo.telefonesConectados}`;
+			return options?.compact ? "PARCIAL" : `APROVADO EM ${ciclo.telefonesAprovados} DE ${ciclo.telefonesConectados}`;
 		case "APROVADO":
 			return "APROVADO";
 	}
@@ -60,13 +126,44 @@ export function getMessageTemplateLifecycleTone(ciclo: TMessageTemplateLifecycle
 	return TONE_CLASSES[STATE_TONES[ciclo.estado]];
 }
 
-export function MessageTemplateLifecycleBadge({ ciclo, className }: { ciclo: TMessageTemplateLifecycle; className?: string }) {
+export function MessageTemplateLifecycleBadge({
+	ciclo,
+	compact = false,
+	size = "md",
+	className,
+}: {
+	ciclo: TMessageTemplateLifecycle;
+	compact?: boolean;
+	size?: ChipSize;
+	className?: string;
+}) {
 	const tone = getMessageTemplateLifecycleTone(ciclo);
 	return (
-		<span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.65rem] font-bold tracking-wide", tone.badge, className)}>
-			<span className={cn("size-1.5 rounded-full", tone.dot)} />
-			{getMessageTemplateLifecycleLabel(ciclo)}
-		</span>
+		<Chip.Root size={size} shape="xl" className={cn(tone.badge, className)}>
+			<Chip.Icon>{renderLifecycleIcon(ciclo.estado)}</Chip.Icon>
+			<Chip.Label caps weight="bold">
+				{getMessageTemplateLifecycleLabel(ciclo, { compact })}
+			</Chip.Label>
+		</Chip.Root>
+	);
+}
+
+export function MessageTemplatePhoneStatusBadge({
+	status,
+	size = "sm",
+	className,
+}: {
+	status: TPhoneStatus;
+	size?: ChipSize;
+	className?: string;
+}) {
+	return (
+		<Chip.Root size={size} shape="xl" className={cn(MESSAGE_TEMPLATE_PHONE_STATUS_TONES[status], "py-1", className)}>
+			<Chip.Icon>{renderPhoneStatusIcon(status)}</Chip.Icon>
+			<Chip.Label caps weight="bold">
+				{MESSAGE_TEMPLATE_PHONE_STATUS_LABELS[status]}
+			</Chip.Label>
+		</Chip.Root>
 	);
 }
 
@@ -149,7 +246,7 @@ export function getMessageTemplateLifecycleDetail(ciclo: TMessageTemplateLifecyc
 	}
 }
 
-export const MESSAGE_TEMPLATE_PHONE_STATUS_LABELS: Record<TMessageTemplateLifecycle["telefones"][number]["status"], string> = {
+export const MESSAGE_TEMPLATE_PHONE_STATUS_LABELS: Record<TPhoneStatus, string> = {
 	NAO_ENVIADO: "NÃO ENVIADO",
 	RASCUNHO: "RASCUNHO",
 	PENDENTE: "EM ANÁLISE",
@@ -159,7 +256,7 @@ export const MESSAGE_TEMPLATE_PHONE_STATUS_LABELS: Record<TMessageTemplateLifecy
 	DESABILITADO: "DESATIVADO",
 };
 
-export const MESSAGE_TEMPLATE_PHONE_STATUS_TONES: Record<TMessageTemplateLifecycle["telefones"][number]["status"], string> = {
+export const MESSAGE_TEMPLATE_PHONE_STATUS_TONES: Record<TPhoneStatus, string> = {
 	NAO_ENVIADO: TONE_CLASSES.neutral.badge,
 	RASCUNHO: TONE_CLASSES.neutral.badge,
 	PENDENTE: TONE_CLASSES.info.badge,

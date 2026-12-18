@@ -405,13 +405,16 @@ Sizes:
 
 ### Badges / Pills
 
-Pill-shaped (rounded-full) at small sizes. 11–12px bold, generous horizontal padding (`px-3 py-1`).
+Use `Chip` (`components/ui/chip.tsx` — `Chip.Root`, `Chip.Icon`, `Chip.Label`) instead of hand-rolled `<span>` elements.
 
-- **Default** — Azul fill, white text. Status emphasis.
-- **Brand** — Ouro fill, near-black text. Loyalty highlights.
-- **Soft blue** — `bg-blue/10 border-blue/20 text-blue` — secondary tag.
-- **Soft amber** — `bg-amber/18 border-amber/35 text-carbono` — featured tag.
-- **Outline** — transparent fill, 1px border, muted text.
+- **Dashboard status badges**: `size="md" shape="xl"` (`px-3 py-1.5`, `rounded-xl`) on list cards (or `size="sm"` inside dense rows/popovers), always paired with a Lucide icon in `Chip.Icon` and uppercase bold text in `Chip.Label` (`caps weight="bold"`). Never replace the icon with a decorative colored dot.
+- **Semantic status colors**: use the closed surface tokens (`bg-success-surface`, `bg-info-surface`, `bg-warning-surface`, `bg-destructive-surface`, `bg-muted` with matching foregrounds) rather than ad-hoc Tailwind hues.
+- **Marketing / general pills**: pill-shaped (`shape="pill"`), 11–12px bold, generous horizontal padding (`px-3 py-1`):
+  - **Default** — Azul fill, white text. Status emphasis.
+  - **Brand** — Ouro fill, near-black text. Loyalty highlights.
+  - **Soft blue** — `bg-blue/10 border-blue/20 text-blue` — secondary tag.
+  - **Soft amber** — `bg-amber/18 border-amber/35 text-carbono` — featured tag.
+  - **Outline** — transparent fill, 1px border, muted text.
 
 ### Cards
 
@@ -429,6 +432,14 @@ Don't stack heavy shadows. Don't add gradient backgrounds. Don't put colored acc
 - 44px height (h-11), 16px body type for legibility.
 - Focus: 3px ring at `rgba(36,84,156,0.15)` + border color shift to Azul. Soft, not loud.
 - Error: Destrutivo border, no fill change.
+
+### List Filters
+
+Dashboard list screens filter with `InteractiveFilter` (`components/ui/interactive-filter.tsx`) in a horizontal row directly below the search `Input` (`flex w-full flex-wrap items-center gap-2`), never with a row of clickable filter pills.
+
+- Primary facets stay visible as `InteractiveFilter.Root` (`Icon` + uppercase `Label` + current `Value` + optional `Clear`), backed by `SingleContent`, `MultiContent`, `BooleanContent`, or `DateRangeContent`.
+- Secondary facets tuck behind `InteractiveFilter.AddFilterRoot` ("ADICIONAR FILTRO") until active.
+- Option lists in `SingleContent`/`MultiContent` carry Lucide icons (`startContent`) and optional item counts in the label (e.g., `Precisam de ação (6)`). Reference implementations: `campaigns-database-view.tsx`, `ProductsInlineFilters.tsx`, `entries-page.tsx`.
 
 ### Navigation
 

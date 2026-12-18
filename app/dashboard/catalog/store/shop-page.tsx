@@ -2,13 +2,13 @@
 
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { getErrorMessage } from "@/lib/errors";
 import { getShopAvailability } from "@/lib/shop/availability";
 import { copyToClipboard } from "@/lib/utils";
 import { useShopSettings } from "@/lib/queries/shop";
-import { Clock3, Copy, ExternalLink, QrCode } from "lucide-react";
+import { AlertTriangle, CircleOff, Clock3, Copy, ExternalLink, QrCode, Store } from "lucide-react";
 import ShopSettingsEmptyState from "./components/ShopSettingsEmptyState";
 import ShopSettingsPanel from "./components/ShopSettingsPanel";
 
@@ -76,19 +76,26 @@ export default function ShopPage({ slug, canConfigure }: { slug: string | null; 
 }
 
 function AvailabilityBadge({ status, motivo }: { status: "ABERTA" | "FECHADA" | "INDISPONIVEL"; motivo: string }) {
+	const isIncomplete = status === "FECHADA" && motivo === "SEM_HORARIO";
 	const label =
 		status === "ABERTA"
 			? "Aberta agora"
 			: status === "INDISPONIVEL"
 				? "Inativa"
-				: motivo === "SEM_HORARIO"
+				: isIncomplete
 					? "Configuração incompleta"
 					: "Fechada agora";
+	const variant = status === "ABERTA" ? "success" : isIncomplete ? "warning" : "muted";
+	const icon =
+		status === "ABERTA" ? <Store /> : status === "INDISPONIVEL" ? <CircleOff /> : isIncomplete ? <AlertTriangle /> : <Clock3 />;
+
 	return (
-		<Badge variant={status === "ABERTA" ? "default" : "outline"} className="gap-1.5">
-			<span className={`size-1.5 rounded-full ${status === "ABERTA" ? "bg-primary-foreground" : "bg-muted-foreground"}`} />
-			{label}
-		</Badge>
+		<Chip.Root variant={variant} size="md" shape="xl">
+			<Chip.Icon>{icon}</Chip.Icon>
+			<Chip.Label caps weight="bold">
+				{label}
+			</Chip.Label>
+		</Chip.Root>
 	);
 }
 

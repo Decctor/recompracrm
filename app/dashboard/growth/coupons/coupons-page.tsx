@@ -1,5 +1,6 @@
 "use client";
 import type { TGetCouponsOutputDefault } from "@/app/api/coupons/route";
+import { CouponStatusChip } from "@/components/Coupons/CouponStatusChip";
 import ErrorComponent from "@/components/Layouts/ErrorComponent";
 import LoadingComponent from "@/components/Layouts/LoadingComponent";
 import GeneralPaginationComponent from "@/components/Utils/Pagination";
@@ -132,14 +133,6 @@ function capitalize(text: string) {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const STATUS_CHIP_VARIANT = {
-	success: "success",
-	warning: "warning",
-	info: "info",
-	danger: "destructive",
-	neutral: "muted",
-} as const;
-
 /** Um item da linha de metadados: ícone + texto em caixa normal, para a linha ler como frase. */
 function CouponMeta({ icon: Icon, children, className }: { icon: LucideIcon; children: ReactNode; className?: string }) {
 	return (
@@ -176,11 +169,7 @@ function CouponCard({
 								{coupon.codigo}
 							</Chip.Label>
 						</Chip.Root>
-						<Chip.Root variant={STATUS_CHIP_VARIANT[status.tone]} size="xs" shape="pill" title={status.hint}>
-							<Chip.Label weight="semibold" caps>
-								{status.label}
-							</Chip.Label>
-						</Chip.Root>
+						<CouponStatusChip status={status} size="sm" />
 					</div>
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
 						<CouponMeta icon={BadgePercent} className="font-medium text-foreground">

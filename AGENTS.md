@@ -132,6 +132,8 @@ When building a new admin feature, create files in this order:
 - **Don't write `precoVenda` of `products`/`productVariants` directly in an update.** Spread `buildSalePriceUpdate` (`lib/products/price-snapshot.ts`) into the `.set(...)`, reading the current `precoVenda`/`precoVendaAnterior` first (inside the transaction, `FOR UPDATE` when the route already locks). It records the previous price that promotions ("De / Por") are inferred from. `npm run test:product-pricing` fails on a write path that skips it.
 - **Don't call Stripe without knowing which account owns the object.** Platform billing spans two Stripe accounts (`SYNCRONIZA` legacy, `RECOMPRACRM` for new sales). Use `getStripeClient(resolveStripeAccount(row.stripeConta))` for anything that already exists; only creating a customer uses `getStripeSalesAccount()`, and it writes `stripeConta` alongside `stripeCustomerId`. Never compare invoice prices against the current env price IDs alone. See *Platform Billing (Stripe) Conventions* in CLAUDE.md.
 - **Don't translate entity fields when they enter a function signature or an API payload.** A computed block attached to an entity extends it, so it stays Portuguese: `valores.custoTotal`, not `valuation.totalCost`. Type and function **names** are English; their **fields** follow the data. See *Portuguese vs. English* in CLAUDE.md.
+- **Don't build clickable pill rows to filter dashboard listings.** Use `InteractiveFilter` (`components/ui/interactive-filter.tsx`) below the search input (`SingleContent`, `MultiContent`, `DateRangeContent`, `AddFilterRoot`), following `campaigns-database-view.tsx` and `ProductsInlineFilters.tsx`. See *List Filters* in DESIGN.md.
+- **Don't hand-roll `<span>` status badges or colored status dots.** Use `Chip.Root` + `Chip.Icon` + `Chip.Label` (`components/ui/chip.tsx`) with Lucide icons and closed semantic surface tokens (`DESIGN.md`).
 
 ---
 
@@ -159,6 +161,8 @@ When building a new admin feature, create files in this order:
 | `ResponsiveMenuSection` | `/components/Utils/ResponsiveMenuSection.tsx` | Visual section grouping inside modals         |
 | `LoadingButton`         | `/components/loading-button.tsx`              | Button with loading spinner                   |
 | `SectionWrapper`        | `/components/ui/section-wrapper.tsx`          | Titled content section                        |
+| `InteractiveFilter`     | `/components/ui/interactive-filter.tsx`       | Inline filter bar for dashboard listings      |
+| `Chip`                  | `/components/ui/chip.tsx`                     | Status badges and tags (`Chip.Root/Icon/Label`) |
 | `VideoInput`            | `/components/Inputs/VideoInput.tsx`           | File picker with video preview                |
 | `TextInput`             | `/components/Inputs/TextInput.tsx`            | Labeled text input                            |
 | `TextareaInput`         | `/components/Inputs/TextareaInput.tsx`        | Labeled textarea input                        |
