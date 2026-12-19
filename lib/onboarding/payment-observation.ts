@@ -35,3 +35,31 @@ export function shouldReconcileAfterPaymentObservation({
 	if (lastReconcileAt === undefined) return true;
 	return now - lastReconcileAt >= UNCHANGED_PAYMENT_RECONCILE_INTERVAL_MS;
 }
+
+/**
+ * Com o status inalterado, regravar o pagamento só para avançar `atualizadoEm` uma vez por janela.
+ * Num disparo cada `delivered`/`read` passava por um UPDATE na mesma linha do telefone (milhares
+ * por campanha, ~150 mil no acumulado de 13/12/2026), ocupando conexões do pooler sem mudar nada.
+ *
+ * A guarda de ordem continua valendo: um PENDENTE atrasado só sobrescreve um VERIFICADO gravado
+ * antes dele. O que a janela abre é um PENDENTE atrasado em até REFRESH_MS depois do último
+ * VERIFICADO gravado — o próximo `delivered` muda o status de volta.
+ */
+export const UNCHANGED_PAYMENT_REFRESH_MS = 2 * 60 * 1000;
+
+export function shouldWritePaymentObservation({
+	previousStatus,
+	previousUpdatedAt,
+	payment,
+	observedAt,
+}: {
+	previousStatus: string | null | undefined;
+	previousUpdatedAt: string | null | undefined;
+	payment: string;
+	observedAt: number;
+}) {
+	if (previousStatus !== payment) return true;
+	const previous = previousUpdatedAt ? Date.parse(previousUpdatedAt) : Number.NaN;
+	if (!Number.isFinite(previous)) return true;
+	return observedAt - previous >= UNCHANGED_PAYMENT_REFRESH_MS;
+}

@@ -77,6 +77,10 @@ async function postWhatsappWebhookRoute(req: NextRequest) {
 			eventId: archived.id,
 			run: () => processMetaWebhookBody(body),
 			resolveOrganizationId: () => organizationIdPromise,
+			// Rajadas de status (campanhas grandes) esgotam o pooler; as gravações de status e de
+			// mensagens são idempotentes (guardas de rank/timestamp e índice de wamid), então
+			// repetir após a rajada é seguro. Incidente de 11/12/2026.
+			retryOnPoolerCapacityError: true,
 		}),
 	);
 	return NextResponse.json({ success: true }, { status: 200 });
