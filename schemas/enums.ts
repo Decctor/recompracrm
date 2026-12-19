@@ -1788,3 +1788,10 @@ export const WhatsappBusinessVerticalEnum = z.enum(
 	{ required_error: "Categoria não informada.", invalid_type_error: "Tipo inválido para categoria." },
 );
 export type TWhatsappBusinessVerticalEnum = z.infer<typeof WhatsappBusinessVerticalEnum>;
+
+// Canal do primeiro toque de quem criou a organização (lib/acquisition/first-touch.ts).
+export const AcquisitionChannelEnum = z.enum(
+	["PAGO_GOOGLE", "PAGO_META", "PAGO_OUTRO", "PARCEIRO", "IA", "BUSCA_ORGANICA", "SOCIAL", "CAMPANHA", "REFERENCIA", "DIRETO"],
+	{ required_error: "Canal de aquisição não informado.", invalid_type_error: "Tipo inválido para canal de aquisição." },
+);
+export type TAcquisitionChannelEnum = z.infer<typeof AcquisitionChannelEnum>;

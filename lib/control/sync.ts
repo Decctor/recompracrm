@@ -34,13 +34,16 @@ import {
 	CONTROL_SUCCESS_BOARD_NAME,
 	controlOrganizationReference,
 	isAccountLive,
+	firstMonthNpsKey,
 	isMilestoneEventDue,
 	normalizeStageName,
 	planControlLifecycleSync,
 	previousCommercialStanding,
+	resolveClosedStandingNotice,
 	resolveCommercialStageMove,
 	resolveCommercialStanding,
 	resolveEpisodeNotices,
+	resolvePeriodicNpsNotice,
 	resolveStuckNotices,
 	resolveSubscriptionNotices,
 	resolveTrialEndingNotice,
@@ -79,6 +82,9 @@ async function getCustomFieldKeys() {
 	return customFieldKeysCache.keys;
 }
 
+/** Recusas do Control a um movimento de estágio: já ganha ou perdida (409), critérios ou estágio final (412). */
+const MOVE_REFUSED_STATUSES = new Set([409, 412]);
+
 function findBoard(boards: TControlBoard[], name: string) {
 	return boards.find((board) => normalizeStageName(board.nome) === normalizeStageName(name)) ?? null;
 }
@@ -99,6 +105,7 @@ async function loadOrganization(organizationId: string) {
 			...SUBSCRIPTION_ACCESS_ORGANIZATION_COLUMNS,
 			dataInsercao: true,
 			dataOnboardingConclusao: true,
+			aquisicao: true,
 		},
 		with: { autor: { columns: { nome: true, email: true, telefone: true } } },
 	});
@@ -157,6 +164,14 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 		whatsapp: readiness.whatsapp.numero,
 		campanhas_ativas: campaignCounts?.ativas ?? 0,
 		envios_campanha_14d: activity.envios.entregas14Dias,
+		// Primeiro toque de quem criou a conta (organizations.aquisicao). Nulo nas criadas antes
+		// da captura e nas criadas pelo admin.
+		aquisicao_canal: organization.aquisicao?.canal ?? null,
+		aquisicao_origem: organization.aquisicao?.origem ?? null,
+		aquisicao_midia: organization.aquisicao?.midia ?? null,
+		aquisicao_campanha: organization.aquisicao?.campanha ?? null,
+		aquisicao_referenciador: organization.aquisicao?.referenciador ?? null,
+		aquisicao_pagina_entrada: organization.aquisicao?.paginaEntrada ?? null,
 	};
 
 	return { snapshot, customFields };
@@ -166,6 +181,7 @@ async function loadSnapshot(organization: TSyncOrganization, now: Date) {
 export type TControlPlannedAction =
 	| { tipo: "CRIAR_OPORTUNIDADE"; quadro: string | null; estagio: string | null }
 	| { tipo: "MOVER_ESTAGIO"; quadro: string; de: string | null; para: string }
+	| { tipo: "ESTAGIO_RECUSADO"; quadro: string; para: string; motivo: string }
 	| { tipo: "REGISTRAR_ENTREGUE_SEM_EVENTO"; chaves: string[] }
 	| { tipo: "EVENTO"; evento: string; chave: string; propriedades: Record<string, unknown> }
 	| { tipo: "INTERACAO"; titulo: string; chave: string }
@@ -222,6 +238,8 @@ export async function syncControlLifecycle({
 		segmento: snapshot.ativacao?.segmento ?? null,
 		ativado: snapshot.ativacao?.ativado ?? false,
 		proximaAcao: snapshot.ativacao?.proximaAcao ?? null,
+		// E pelo canal que trouxe a loja (boas-vindas de quem veio de anúncio ≠ de quem veio de parceiro).
+		canalAquisicao: organization.aquisicao?.canal ?? null,
 	};
 
 	const actions: TControlPlannedAction[] = [];
@@ -283,11 +301,26 @@ export async function syncControlLifecycle({
 		}
 		return boardId === commercialBoard?.id && trialStage ? trialStage.nome : null;
 	};
+	// Um movimento recusado pelo Control (estágio final, critérios de entrada) fica registrado como
+	// ação e não derruba a sincronização: sem isso, a recusa interrompia os passos seguintes (campos,
+	// situação comercial) e se repetia a cada hora para sempre.
 	const moveStage = async (board: TControlBoard, de: string | null, para: string, idempotencyKey: string) => {
+		const target = board.estagios.find((stage) => normalizeStageName(stage.nome) === normalizeStageName(para));
+		if (target?.final) {
+			actions.push({ tipo: "ESTAGIO_RECUSADO", quadro: board.nome, para, motivo: "Estágio final: o Control só fecha pelo fluxo de nova venda." });
+			return null;
+		}
 		actions.push({ tipo: "MOVER_ESTAGIO", quadro: board.nome, de, para });
 		if (dryRun || !opportunityId) return para;
-		const moved = await moveControlOpportunityStage(opportunityId, { quadroKanbanId: board.id, estagio: para }, idempotencyKey);
-		return moved.alterado ? moved.estagio : null;
+		try {
+			const moved = await moveControlOpportunityStage(opportunityId, { quadroKanbanId: board.id, estagio: para }, idempotencyKey);
+			return moved.alterado ? moved.estagio : null;
+		} catch (error) {
+			if (!(error instanceof ControlApiError) || !MOVE_REFUSED_STATUSES.has(error.status)) throw error;
+			actions.push({ tipo: "ESTAGIO_RECUSADO", quadro: board.nome, para, motivo: error.message });
+			console.warn("[CONTROL_LIFECYCLE] Movimento recusado pelo Control", organizationId, para, error.message);
+			return null;
+		}
 	};
 
 	// 2. Estágio no quadro de sucesso. Só consulta o Control quando há algo novo a decidir.
@@ -324,6 +357,9 @@ export async function syncControlLifecycle({
 		// evento, para nenhum workflow comemorar algo de meses atrás.
 		if (isMilestoneEventDue({ milestone, snapshot })) {
 			await sendEvent(milestone.evento, milestone.chave, { ...baseProperties, marco: milestone.chave }, occurredAt);
+			// O workflow 9 do Control responde a este evento com o NPS do primeiro mês; a data conta o
+			// intervalo do NPS periódico.
+			if (milestone.chave === "primeiro_mes") sent.add(firstMonthNpsKey(now));
 		}
 		actions.push({ tipo: "INTERACAO", titulo: milestone.titulo, chave: `interacao:${milestone.chave}` });
 		if (!dryRun && opportunityId) {
@@ -429,6 +465,21 @@ export async function syncControlLifecycle({
 		await persist({ marcosEnviados: [...sent] });
 	}
 
+	// 3e'. NPS periódico: a cada 90 dias para quem passou do primeiro mês, já na primeira vez para
+	// quem nunca recebeu um (primeiro mês registrado pelo backfill silencioso).
+	const npsNotice = resolvePeriodicNpsNotice({ marcosEnviados: [...sent], accountLive, now });
+	if (npsNotice && !sent.has(npsNotice.chave)) {
+		await sendEvent(
+			npsNotice.evento,
+			npsNotice.chave,
+			{ ...baseProperties, aviso: npsNotice.evento, ultimoNps: npsNotice.ultimoNps ? npsNotice.ultimoNps.toISOString().slice(0, 10) : null },
+			now.toISOString(),
+		);
+		sent.add(npsNotice.chave);
+		newMilestones.push(npsNotice.chave);
+		await persist({ marcosEnviados: [...sent] });
+	}
+
 	// 3f. Funil comercial: só consulta o Control quando a situação mudou desde a última vez. A
 	// situação fica registrada mesmo sem movimento (cartão em "Negociação", fora do quadro), para o
 	// time poder arrastar o cartão sem a automação brigar com ele toda hora.
@@ -436,6 +487,27 @@ export async function syncControlLifecycle({
 	const standingKey = commercialStandingKey(situacaoComercial);
 	if (commercialBoard && !sent.has(standingKey)) {
 		const currentStage = await readStage(commercialBoard.id);
+		// Pagou: o cartão não vai sozinho para "Fechado" (estágio final, só pela venda). O evento é
+		// para o time registrar a venda, que marca o ganho e move o cartão no Control.
+		const closedNotice = resolveClosedStandingNotice({ situacaoComercial, accessReason: access.reason, estagioAtual: currentStage, now });
+		if (closedNotice && !sent.has(closedNotice.chave)) {
+			await sendEvent(
+				closedNotice.evento,
+				closedNotice.chave,
+				{
+					...baseProperties,
+					aviso: closedNotice.evento,
+					motivoAcesso: access.reason,
+					estagioAtual: currentStage,
+					stripeStatus: organization.stripeSubscriptionStatus,
+					cobranca: organization.assinaturaCobranca,
+					plano: organization.assinaturaPlano,
+				},
+				now.toISOString(),
+			);
+			sent.add(closedNotice.chave);
+			newMilestones.push(closedNotice.chave);
+		}
 		const target = resolveCommercialStageMove({ situacao: situacaoComercial, estagioAtual: currentStage });
 		const targetExists = target && commercialBoard.estagios.some((stage) => normalizeStageName(stage.nome) === normalizeStageName(target));
 		if (target && targetExists) {

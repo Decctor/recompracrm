@@ -5,8 +5,11 @@ import {
 	buildControlCustomFields,
 	CONTROL_SUCCESS_MILESTONES,
 	controlOrganizationReference,
+	firstMonthNpsKey,
 	isMilestoneEventDue,
+	lastNpsSentAt,
 	planControlLifecycleSync,
+	resolvePeriodicNpsNotice,
 	shouldBackfillSilently,
 	shouldMoveSuccessStage,
 	type TControlLifecycleSnapshot,
@@ -229,12 +232,13 @@ test("situação comercial pela decisão de acesso", async () => {
 	assert.equal(resolveCommercialStanding({ accessActive: false, accessReason: "BLOQUEADO", cobrancaManual: true }), "EXPIRADO");
 });
 
-test("funil comercial: pagou vai para Fechado, vencido vai para Nutrição, Negociação e Fechado são do time", async () => {
+test("funil comercial: pagou não move (Fechado é só pela venda), vencido vai para Nutrição, Negociação e Fechado são do time", async () => {
 	const { resolveCommercialStageMove } = await import("./lifecycle");
 	const move = (situacao: "FECHADO" | "EM_TESTE" | "EXPIRADO", estagioAtual: string | null) => resolveCommercialStageMove({ situacao, estagioAtual });
-	assert.equal(move("FECHADO", "Teste grátis"), "Fechado");
-	assert.equal(move("FECHADO", "Negociação"), "Fechado");
-	assert.equal(move("FECHADO", "Nutrição"), "Fechado");
+	// "Fechado" é o estágio final: o Control recusa o movimento pela API sem a venda registrada.
+	assert.equal(move("FECHADO", "Teste grátis"), null);
+	assert.equal(move("FECHADO", "Negociação"), null);
+	assert.equal(move("FECHADO", "Nutrição"), null);
 	assert.equal(move("FECHADO", "Fechado"), null);
 	assert.equal(move("FECHADO", null), null);
 	assert.equal(move("EXPIRADO", " teste  GRÁTIS "), "Nutrição");
@@ -243,6 +247,23 @@ test("funil comercial: pagou vai para Fechado, vencido vai para Nutrição, Nego
 	assert.equal(move("EM_TESTE", "Nutrição"), "Teste grátis");
 	assert.equal(move("EM_TESTE", "Teste grátis"), null);
 	assert.equal(move("EM_TESTE", "Qualificação"), null);
+});
+
+test("negócio fechado: assinatura_ativa uma vez por dia de entrada, nunca para isento nem cartão já em Fechado", async () => {
+	const { resolveClosedStandingNotice } = await import("./lifecycle");
+	const notice = (
+		situacaoComercial: "FECHADO" | "EM_TESTE" | "EXPIRADO",
+		accessReason: "PAGO" | "ISENTO" | "GRACE_COBRANCA_MANUAL" | "TRIAL",
+		estagioAtual: string | null,
+	) => resolveClosedStandingNotice({ situacaoComercial, accessReason, estagioAtual, now: NOW });
+	assert.deepEqual(notice("FECHADO", "PAGO", "Teste grátis"), { chave: "aviso:assinatura_ativa:2026-11-21", evento: "assinatura_ativa" });
+	assert.equal(notice("FECHADO", "GRACE_COBRANCA_MANUAL", "Nutrição")?.evento, "assinatura_ativa");
+	// Fora do quadro comercial também avisa: o time decide onde a venda entra.
+	assert.equal(notice("FECHADO", "PAGO", null)?.evento, "assinatura_ativa");
+	assert.equal(notice("FECHADO", "PAGO", " fechado "), null);
+	assert.equal(notice("FECHADO", "ISENTO", "Teste grátis"), null);
+	assert.equal(notice("EM_TESTE", "TRIAL", "Teste grátis"), null);
+	assert.equal(notice("EXPIRADO", "TRIAL", "Nutrição"), null);
 });
 
 test("avisos por episódio: onboarding parado, regressão por episódio e pagante sem uso", async () => {
@@ -338,4 +359,31 @@ test("avisos de retenção: pagamento falhando por episódio e cancelamento só 
 
 	assert.equal(previousCommercialStanding(["primeira_venda", "comercial:FECHADO"]), "FECHADO");
 	assert.equal(previousCommercialStanding(["primeira_venda"]), null);
+});
+
+test("NPS periódico: quem nunca recebeu recebe já; depois a cada 90 dias do último", () => {
+	const base = ["boas_vindas", "primeira_campanha", "primeiro_mes"];
+	// Primeiro mês registrado pelo backfill (sem chave de NPS): nunca recebeu, sai agora.
+	assert.deepEqual(resolvePeriodicNpsNotice({ marcosEnviados: base, accountLive: true, now: NOW }), {
+		chave: "aviso:nps_periodico:2026-11-21",
+		evento: "nps_periodico",
+		ultimoNps: null,
+	});
+	// Recebeu o NPS do primeiro mês há 89 dias: ainda não; com 90, sai.
+	const firstMonth = firstMonthNpsKey(new Date(NOW.getTime() - 89 * DAY));
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: [...base, firstMonth], accountLive: true, now: NOW }), null);
+	const later = new Date(NOW.getTime() + DAY);
+	assert.equal(
+		resolvePeriodicNpsNotice({ marcosEnviados: [...base, firstMonth], accountLive: true, now: later })?.chave,
+		"aviso:nps_periodico:2026-11-22",
+	);
+	// O periódico conta a partir do mais recente, qualquer que seja o tipo.
+	const keys = [...base, firstMonthNpsKey(new Date("2026-01-10T12:00:00Z")), "aviso:nps_periodico:2026-10-01"];
+	assert.equal(lastNpsSentAt(keys)?.toISOString().slice(0, 10), "2026-10-01");
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: keys, accountLive: true, now: NOW }), null);
+});
+
+test("NPS periódico: só para conta viva que passou do primeiro mês", () => {
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: ["boas_vindas", "primeira_campanha"], accountLive: true, now: NOW }), null);
+	assert.equal(resolvePeriodicNpsNotice({ marcosEnviados: ["primeiro_mes"], accountLive: false, now: NOW }), null);
 });

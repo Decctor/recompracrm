@@ -500,8 +500,10 @@ export function commercialStandingKey(standing: TCommercialStanding) {
  * Para onde mover o cartão no "Funil Comercial RecompraCRM", a partir do estágio atual (null = fora
  * do quadro, não mexe). O funil é do time comercial, então a automação só faz as passagens óbvias:
  *
- * - Pagou: vai para "Fechado", de qualquer estágio. De "Fechado" nunca sai — cancelamento é
- *   conversa do time, não movimento automático.
+ * - Pagou: o cartão não se move. "Fechado" é o estágio final, e o Control só leva uma oportunidade
+ *   até ele pelo fluxo de nova venda ("uma automação não fecha negócio"): a API recusa o movimento.
+ *   Quem fecha é o time, avisado por `assinatura_ativa` (`resolveClosedStandingNotice`); a venda
+ *   registrada marca o ganho e move o cartão. De "Fechado" nunca sai.
  * - Teste e carência vencidos sem assinatura: "Teste grátis" → "Nutrição". Um cartão em
  *   "Negociação" (ou qualquer estágio que o time escolheu) fica onde está.
  * - Voltou a ter teste (prorrogação, cortesia): "Nutrição" → "Teste grátis".
@@ -517,7 +519,7 @@ export function resolveCommercialStageMove({
 	const current = normalizeStageName(estagioAtual);
 	const is = (name: string) => current === normalizeStageName(name);
 	if (is(CONTROL_COMMERCIAL_CLOSED_STAGE_NAME)) return null;
-	if (situacao === "FECHADO") return CONTROL_COMMERCIAL_CLOSED_STAGE_NAME;
+	if (situacao === "FECHADO") return null;
 	if (situacao === "EXPIRADO" && is(CONTROL_COMMERCIAL_TRIAL_STAGE_NAME)) return CONTROL_COMMERCIAL_NURTURE_STAGE_NAME;
 	if (situacao === "EM_TESTE" && is(CONTROL_COMMERCIAL_NURTURE_STAGE_NAME)) return CONTROL_COMMERCIAL_TRIAL_STAGE_NAME;
 	return null;
@@ -531,6 +533,29 @@ export function previousCommercialStanding(marcosEnviados: Iterable<string>): TC
 		if (standing === "FECHADO" || standing === "EM_TESTE" || standing === "EXPIRADO") return standing;
 	}
 	return null;
+}
+
+/**
+ * Aviso de negócio fechado: a conta passou a pagar e o cartão está em outro estágio que não
+ * "Fechado". O Control só fecha pela venda, então o evento é para um workflow abrir a tarefa
+ * "registrar a venda" para o time. Uma vez por entrada em `FECHADO` (a chave leva o dia; sair e
+ * voltar a pagar é outro aviso). Isenção não tem venda a registrar, e cartão que já está em "Fechado"
+ * (venda registrada) não precisa de nada.
+ */
+export function resolveClosedStandingNotice({
+	situacaoComercial,
+	accessReason,
+	estagioAtual,
+	now,
+}: {
+	situacaoComercial: TCommercialStanding;
+	accessReason: TCommercialAccessReason;
+	estagioAtual: string | null;
+	now: Date;
+}): { chave: string; evento: "assinatura_ativa" } | null {
+	if (situacaoComercial !== "FECHADO" || accessReason === "ISENTO") return null;
+	if (estagioAtual !== null && normalizeStageName(estagioAtual) === normalizeStageName(CONTROL_COMMERCIAL_CLOSED_STAGE_NAME)) return null;
+	return { chave: `aviso:assinatura_ativa:${now.toISOString().slice(0, 10)}`, evento: "assinatura_ativa" };
 }
 
 export type TControlSubscriptionNotice = {
@@ -577,4 +602,54 @@ export function resolveSubscriptionNotices({
 		notices.push({ chave: `aviso:assinatura_cancelada:${day(now)}`, evento: "assinatura_cancelada", desde: null });
 	}
 	return notices;
+}
+
+// ------------------------------------------------------------------ NPS
+
+/** Intervalo entre duas pesquisas de NPS para a mesma loja. */
+export const PERIODIC_NPS_INTERVAL_DAYS = 90;
+
+/**
+ * Registro de que a loja recebeu o NPS do primeiro mês: o workflow 9 do Control envia o `rcrm_nps`
+ * quando chega o evento `primeiro_mes_de_uso`, então a data é a do evento. Um `primeiro_mes`
+ * registrado pelo backfill silencioso não tem esta chave — a loja nunca recebeu NPS.
+ */
+export function firstMonthNpsKey(now: Date) {
+	return `nps_primeiro_mes:${now.toISOString().slice(0, 10)}`;
+}
+
+const NPS_SENT_KEY_PATTERN = /^(?:nps_primeiro_mes|aviso:nps_periodico):(\d{4}-\d{2}-\d{2})$/;
+
+/** O NPS mais recente que a loja recebeu (primeiro mês ou periódico), pelas chaves entregues. */
+export function lastNpsSentAt(marcosEnviados: Iterable<string>): Date | null {
+	let latest: string | null = null;
+	for (const key of marcosEnviados) {
+		const day = NPS_SENT_KEY_PATTERN.exec(key)?.[1];
+		if (day && (latest === null || day > latest)) latest = day;
+	}
+	return latest ? new Date(`${latest}T00:00:00.000Z`) : null;
+}
+
+export type TControlNpsNotice = { chave: string; evento: "nps_periodico"; ultimoNps: Date | null };
+
+/**
+ * `nps_periodico`: pesquisa de NPS a cada 90 dias para quem já usa. Sai para conta viva que passou do
+ * marco "primeiro mês" (um mês com campanha enviando) quando o último NPS tem 90 dias ou mais — ou
+ * quando ela nunca recebeu um, que é o caso das lojas cujo primeiro mês foi registrado em silêncio.
+ * A chave leva o dia do envio, e a data dela é o que conta o próximo intervalo. Não move o cartão.
+ */
+export function resolvePeriodicNpsNotice({
+	marcosEnviados,
+	accountLive,
+	now,
+}: {
+	marcosEnviados: readonly string[];
+	accountLive: boolean;
+	now: Date;
+}): TControlNpsNotice | null {
+	if (!accountLive) return null;
+	if (!marcosEnviados.includes("primeiro_mes")) return null;
+	const ultimoNps = lastNpsSentAt(marcosEnviados);
+	if (ultimoNps && now.getTime() - ultimoNps.getTime() < PERIODIC_NPS_INTERVAL_DAYS * DAY_MS) return null;
+	return { chave: `aviso:nps_periodico:${now.toISOString().slice(0, 10)}`, evento: "nps_periodico", ultimoNps };
 }

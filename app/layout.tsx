@@ -1,4 +1,5 @@
 import "@/styles/globals.css";
+import { AcquisitionCapture } from "@/components/Marketing/AcquisitionCapture";
 import { MarketingTrackingScript } from "@/components/Marketing/MarketingTrackingScript";
 import ProvidersWrapper from "@/components/Providers/Wrapper";
 import { cn } from "@/lib/utils";
@@ -91,6 +92,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 					<Toaster position="bottom-right" visibleToasts={4} gap={12} />
 				</ProvidersWrapper>
 				<MarketingTrackingScript />
+				<AcquisitionCapture />
 				<Analytics />
 				<GoogleTagManagerScript gtmId="GTM-KHTDGQL4" />
 			</body>

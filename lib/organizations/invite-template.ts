@@ -8,7 +8,11 @@
 export const ORGANIZATION_INVITE_TEMPLATE_NAME = "recompracrm_organization_invite";
 export const ORGANIZATION_INVITE_TEMPLATE_LANGUAGE = "pt_BR";
 
-export const ORGANIZATION_INVITE_EXPIRES_IN_HOURS = 24;
+/**
+ * Três dias: o convite chega pelo WhatsApp ou e-mail e muitas vezes só é aberto no próximo turno da
+ * pessoa. Com 24 horas, 8 de 49 convites venceram sem uso.
+ */
+export const ORGANIZATION_INVITE_EXPIRES_IN_HOURS = 72;
 
 export const ORGANIZATION_INVITE_PARAM_NAMES = {
 	convidadoNome: "convidado_nome",
@@ -41,6 +45,15 @@ export function buildOrganizationInviteAcceptUrl({ origin, invitationId }: { ori
 	return `${origin.replace(/\/+$/, "")}${ORGANIZATION_INVITE_ACCEPT_PATH}?invitationId=${invitationId}`;
 }
 
+/** "3 dias" quando o prazo fecha em dias inteiros, senão "N horas". */
+export function formatOrganizationInviteExpiration(hours: number) {
+	if (hours >= 24 && hours % 24 === 0) {
+		const days = hours / 24;
+		return days === 1 ? "1 dia" : `${days} dias`;
+	}
+	return hours === 1 ? "1 hora" : `${hours} horas`;
+}
+
 export function getOrganizationInviteExpirationLabel() {
-	return `${ORGANIZATION_INVITE_EXPIRES_IN_HOURS} horas`;
+	return formatOrganizationInviteExpiration(ORGANIZATION_INVITE_EXPIRES_IN_HOURS);
 }

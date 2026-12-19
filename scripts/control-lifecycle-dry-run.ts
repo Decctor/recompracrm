@@ -36,6 +36,8 @@ function describe(action: TControlPlannedAction) {
 			return `criar oportunidade${action.quadro ? ` em ${action.quadro} › ${action.estagio}` : " (sem quadro)"}`;
 		case "MOVER_ESTAGIO":
 			return `mover em ${action.quadro}: ${action.de ?? "(fora do quadro)"} → ${action.para}`;
+		case "ESTAGIO_RECUSADO":
+			return `não move em ${action.quadro} → ${action.para}: ${action.motivo}`;
 		case "REGISTRAR_ENTREGUE_SEM_EVENTO":
 			return `backfill silencioso: ${action.chaves.join(", ")}`;
 		case "EVENTO":

@@ -129,3 +129,13 @@ export function resolveMessageTemplateButtonPresetFromWhatsappUrl(url: string): 
 export function getDefaultAppOrigin() {
 	return process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_URL || "https://www.recompracrm.com.br";
 }
+
+/**
+ * O valor de exemplo que a Meta recebe no cadastro do template. O verificador de links da Meta abre
+ * a URL do botão com esse valor (de servidores nos EUA, sem usuário), então ele chega ao
+ * `/redirects` de tempos em tempos e não indica falha nenhuma.
+ */
+export function isMessageTemplateButtonExampleParameter(value: string | null | undefined) {
+	if (!value) return false;
+	return MESSAGE_TEMPLATE_BUTTON_PRESET_IDS.some((id) => MESSAGE_TEMPLATE_BUTTON_PRESETS[id].resolveWhatsappParameterExample() === value);
+}

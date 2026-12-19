@@ -1,6 +1,13 @@
-import { createSession, deleteSession, deleteSessionTokenCookie, generateSessionToken, setSetSessionCookie } from "@/lib/authentication/session";
+import {
+	createSession,
+	deleteSessionTokenCookie,
+	generateSessionToken,
+	getCurrentSessionUncached,
+	setSetSessionCookie,
+} from "@/lib/authentication/session";
 import { createEmailMatchCondition } from "@/lib/authentication/email";
 import { formatAsSlug, normalizeEmail } from "@/lib/formatting";
+import { resolveInvitationAcceptance, type TInviteErrorReason } from "@/lib/organizations/invite-acceptance";
 import { generateOperatorPassword } from "@/lib/sellers/operator-access/password-generator";
 import { db } from "@/services/drizzle";
 import { organizationMembers, organizationMembershipInvitations, sellers, users } from "@/services/drizzle/schema";
@@ -10,10 +17,10 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-function buildInviteErrorRedirect(request: NextRequest, message: string) {
+function buildInviteErrorRedirect(request: NextRequest, motivo: TInviteErrorReason) {
 	const url = new URL(request.url);
 	url.pathname = "/auth/invites/error";
-	url.search = `?message=${encodeURIComponent(message)}`;
+	url.search = `?motivo=${motivo}`;
 	return NextResponse.redirect(url);
 }
 
@@ -22,32 +29,44 @@ export async function GET(request: NextRequest) {
 	const invitationId = searchParams.get("invitationId");
 
 	if (!invitationId || typeof invitationId !== "string") {
-		return buildInviteErrorRedirect(request, "Convite inválido.");
+		return buildInviteErrorRedirect(request, "INVALIDO");
 	}
 
 	console.log("[INFO] [INVITE ACCEPT] Invitation ID:", invitationId);
 	const invitation = await db.query.organizationMembershipInvitations.findFirst({
 		where: (fields, { eq }) => eq(fields.id, invitationId),
 	});
-	if (!invitation) {
-		return buildInviteErrorRedirect(request, "Convite não encontrado.");
-	}
+
+	const invitedEmail = invitation ? normalizeEmail(invitation.email) : null;
+	const existingUser = invitedEmail
+		? await db.query.users.findFirst({
+				where: (fields) => createEmailMatchCondition(fields.email, invitedEmail),
+				columns: { id: true },
+			})
+		: null;
+	const existingMembership =
+		invitation && existingUser
+			? await db.query.organizationMembers.findFirst({
+					where: (fields, { and, eq }) => and(eq(fields.usuarioId, existingUser.id), eq(fields.organizacaoId, invitation.organizacaoId)),
+					columns: { id: true },
+				})
+			: null;
+	const currentSession = await getCurrentSessionUncached();
 
 	const now = dayjs();
-	const expirationDate = dayjs(invitation.dataExpiracao);
-	if (now.isAfter(expirationDate)) {
-		return buildInviteErrorRedirect(request, "Convite expirado.");
-	}
-	if (invitation.dataEfetivacao) {
-		return buildInviteErrorRedirect(request, "Convite já utilizado.");
-	}
-
-	let invitedUserId: string | null = null;
-	const invitedEmail = normalizeEmail(invitation.email);
-	const existingUser = await db.query.users.findFirst({
-		where: (fields) => createEmailMatchCondition(fields.email, invitedEmail),
+	const decision = resolveInvitationAcceptance({
+		invitation: invitation ?? null,
+		now: now.toDate(),
+		invitedUserId: existingUser?.id ?? null,
+		invitedUserIsMember: !!existingMembership,
+		sessionUserId: currentSession?.user.id ?? null,
 	});
-	if (!existingUser) {
+	if (decision.tipo === "PAINEL") return NextResponse.redirect(new URL("/dashboard", request.url));
+	if (decision.tipo === "ERRO") return buildInviteErrorRedirect(request, decision.motivo);
+	if (!invitation || !invitedEmail) return buildInviteErrorRedirect(request, "INVALIDO");
+
+	let invitedUserId: string | null = existingUser?.id ?? null;
+	if (!invitedUserId) {
 		const insertedUserResponse = await db
 			.insert(users)
 			.values({
@@ -61,20 +80,21 @@ export async function GET(request: NextRequest) {
 			.returning({ id: users.id });
 		invitedUserId = insertedUserResponse[0]?.id ?? null;
 		if (!invitedUserId) {
-			return buildInviteErrorRedirect(request, "Não foi possível criar o usuário.");
+			return buildInviteErrorRedirect(request, "FALHA");
 		}
-	} else {
-		invitedUserId = existingUser.id;
+	}
+
+	// Já membro (entrou por outro convite ou foi adicionado direto): o convite só é marcado como usado
+	// e a sessão é aberta; vínculo, vendedor e permissões que ele já tem ficam como estão.
+	if (decision.jaMembro) {
+		await db
+			.update(organizationMembershipInvitations)
+			.set({ dataEfetivacao: now.toDate() })
+			.where(eq(organizationMembershipInvitations.id, invitation.id));
+		return startInvitedUserSession(request, invitedUserId);
 	}
 
 	console.log("[INFO] [INVITE ACCEPT] Creating membership for user ID:", invitedUserId);
-	const existingMembership = await db.query.organizationMembers.findFirst({
-		where: (fields, { and, eq }) => and(eq(fields.usuarioId, invitedUserId), eq(fields.organizacaoId, invitation.organizacaoId)),
-	});
-	if (existingMembership) {
-		return buildInviteErrorRedirect(request, "Este usuário já faz parte da organização.");
-	}
-
 	await db.insert(organizationMembers).values({
 		usuarioId: invitedUserId,
 		organizacaoId: invitation.organizacaoId,
@@ -113,11 +133,15 @@ export async function GET(request: NextRequest) {
 			.set({ permissoes: { ...invitation.permissoes, resultados: { ...invitation.permissoes.resultados, escopo: [invitedUserId] } } })
 			.where(and(eq(organizationMembers.usuarioId, invitedUserId), eq(organizationMembers.organizacaoId, invitation.organizacaoId)));
 	}
+	return startInvitedUserSession(request, invitedUserId);
+}
+
+async function startInvitedUserSession(request: NextRequest, userId: string) {
 	await deleteSessionTokenCookie();
 	const sessionToken = await generateSessionToken();
 	const session = await createSession({
 		token: sessionToken,
-		userId: invitedUserId,
+		userId,
 	});
 	try {
 		setSetSessionCookie({
@@ -126,7 +150,7 @@ export async function GET(request: NextRequest) {
 		});
 	} catch (error) {
 		console.log("[ERROR] [INVITE ACCEPT] Error setting session cookie", error);
-		return buildInviteErrorRedirect(request, "Não foi possível iniciar a sessão.");
+		return buildInviteErrorRedirect(request, "FALHA");
 	}
 
 	return redirect("/dashboard");
